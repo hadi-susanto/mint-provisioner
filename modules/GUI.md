@@ -23,6 +23,7 @@ Graphical applications for productivity, file management, security, and everyday
 - [onedriver](#onedriver-onedriver)
 - [OTPClient](#otpclient-otpclient)
 - [Qmmp](#qmmp-qmmp)
+- [Rusty Teams](#rusty-teams-rusty-teams-alias-teams)
 - [Sunflower](#sunflower-sunflower)
 - [TLP UI](#tlp-ui-tlp-ui)
 
@@ -608,6 +609,29 @@ Configures the `forkotov02/ppa` Launchpad PPA, which tracks the latest Qmmp rele
 ### Official Website
 
 https://qmmp.ylsoftware.com/
+
+---
+
+## Rusty Teams (`rusty-teams`) [alias: `teams`]
+
+Rusty Teams is a fast, native Microsoft Teams chat client. It supports chats, channels, meetings and calls with video
+and screen sharing, desktop notifications, and a tray icon. Sign-in happens through a Teams web page in a browser, so the
+app never sees the password.
+
+### Installation Method
+
+**GitHub latest release (.deb)**
+
+Downloads the latest `rusty-teams-*-linux-x86_64.deb` package from the official GitHub releases page, stores the downloaded package path in a module state file, then installs the package using APT.
+
+### Cleanup
+
+- Removes the downloaded `.deb` package.
+- Removes the module state file.
+
+### Official Website
+
+https://github.com/danieldaeschle/rusty-teams
 
 ---
 

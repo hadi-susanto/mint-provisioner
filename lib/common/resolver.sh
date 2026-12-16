@@ -37,6 +37,7 @@ declare -Ar __MINT_PROVISIONER_MODULE_ALIASES=(
     [pgadmin]="db/pg-admin"
     [plvl10k]="term/power-level-10k"
     [syskit]="sys/system-toolkit"
+    [teams]="gui/rusty-teams"
     [vbox]="misc/virtual-box"
 )
 
