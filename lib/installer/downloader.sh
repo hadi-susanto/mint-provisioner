@@ -53,7 +53,9 @@ curl_download() {
 ##
 # aria2c_download
 #
-# Downloads an artifact with four aria2 connections
+# Downloads an artifact with four aria2 connections. Sends a
+# "mint-provisioner" User-Agent because SourceForge answers aria2's default
+# "aria2/<version>" agent with HTTP 403.
 #
 # Parameters:
 #   canonical_id    Module canonical ID used for logging.
@@ -87,6 +89,7 @@ aria2c_download() {
     tlog_info "$tag" "Destination: %s" "$output_file"
 
     if ! aria2c \
+        --user-agent="mint-provisioner" \
         --allow-overwrite=true \
         --auto-file-renaming=false \
         --max-connection-per-server=4 \
