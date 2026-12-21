@@ -82,15 +82,16 @@ Out of scope:
 
 Functions that match patterns or depend on sort order (`conf_read`, `category_ids`, `category_load`) declare
 `local LC_ALL=C`. `[A-Z]` then means ASCII uppercase in every user locale, and glob results come in byte order without
-a `sort` process. The harness pins `LC_ALL=C`, so one test runs these functions under `C.UTF-8` to prove the local
-setting does the work.
+a `sort` process. The harness pins `LC_ALL=C`, so tests run these functions under a UTF-8 locale to prove the local
+setting does the work: `en_US.UTF-8` for sorting when it is installed (it sorts `a1` before `a-b`; `C.UTF-8` sorts in
+byte order, so it cannot show a difference), otherwise `C.UTF-8`.
 
 ## Tests
 
 | File | Covers |
 |---|---|
-| `test_conf.sh` | Every line form; blank lines of spaces and tabs; indented comment, indented key and spaces around `=` rejected; quoting rules, including the same quote inside and the other quote allowed; inline comment message; empty value rejected for normal and repeatable keys, unquoted and quoted; unknown key listing the allowed keys; duplicate key naming the first line; repeatable keys and their order; `file:line` reports; all errors listed; CRLF reported once; missing file; empty file; last line without newline; result reset between calls; real caller variable names; `C.UTF-8` locale |
-| `test_category.sh` | Discovery rules (symlinks, other names and suffixes, dotfiles with `dotglob`, no match with `nullglob` off); byte-order sorting under `C.UTF-8`; required keys; `ICON` optional; unknown category; invalid ID such as `../x`; symlinked file refused; `MP_CATEGORIES` unset |
+| `test_conf.sh` | Every line form; blank lines of spaces and tabs; indented comment, indented key and spaces around `=` rejected; quoting rules, including the same quote inside and the other quote allowed; inline comment message; empty value rejected for normal and repeatable keys, unquoted and quoted; unknown key listing the allowed keys; duplicate key naming the first line; repeatable keys and their order; `file:line` reports; all errors listed; CRLF reported once; missing file; empty file; last line without newline; result reset between calls; real caller variable names; `C.UTF-8` locale, restored after the call |
+| `test_category.sh` | Discovery rules (symlinks, other names and suffixes, dotfiles with `dotglob`, no match with `nullglob` off); byte-order sorting under `en_US.UTF-8`; required keys; `ICON` optional; unknown category; invalid ID such as `../x`; symlinked file refused; `MP_CATEGORIES` unset |
 
 ## Decisions
 
