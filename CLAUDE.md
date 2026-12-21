@@ -69,8 +69,9 @@ categories/             one <category-id>.conf per category: NAME, DESCRIPTION, 
 modules/<id>/           module.conf and optional hooks
 ui/mp-ui                whiptail frontend over mp
 tools/gen-catalog       writes docs/catalog/; --check fails when stale
-tools/shellcheck-all    shellcheck -x on every Bash file (used by CI)
-.github/workflows/ci.yml ShellCheck on push and pull request
+tools/shellcheck-all    shellcheck -x on every Bash file
+tools/check             shellcheck-all, then tests/run.sh; the single developer and CI check
+.github/workflows/ci.yml tools/check on push and pull request
 tests/                  run.sh, lib/harness.sh, mocks/, fixtures/, test_<area>.sh
 completion/             bash and zsh completion shims
 docs/                   design, specs/ (one per phase), user docs, generated catalog
@@ -94,10 +95,9 @@ The general rules are in `AGENTS.md`. Specific to this project:
 
 Follow the checklist in `AGENTS.md`. In addition:
 
-- Run `tools/shellcheck-all`. CI (`.github/workflows/ci.yml`) runs it with ShellCheck 0.11.0 on every push to `main`
-  or `main-v2` and every pull request; `tests/run.sh` joins CI when it exists.
-- Run `tests/run.sh`. It must pass. It includes the contract tests over every module and
-  `tools/gen-catalog --check`.
+- Run `tools/check`: `tools/shellcheck-all`, then `tests/run.sh`, stopping at the first failure. It must pass. CI
+  (`.github/workflows/ci.yml`) runs it with ShellCheck 0.11.0 on every push to `main` or `main-v2` and every pull
+  request. The tests include the contract tests over every module, and later `tools/gen-catalog --check`.
 - Check `README.md`, `docs/` and this file against the change.
 
 ## Implementation Order

@@ -10,7 +10,7 @@ env:
   SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
 
 jobs:
-  shellcheck:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,6 +25,7 @@ jobs:
           install -m 755 "shellcheck-${SHELLCHECK_VERSION}/shellcheck" "$HOME/.local/bin/shellcheck"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: ShellCheck
-        # Finds every Bash file itself (*.sh and Bash shebangs), so new files need no change here.
-        run: tools/shellcheck-all
+      - name: Check
+        # ShellCheck on every Bash file, then tests/run.sh. Both find their files themselves, so new files need no
+        # change here.
+        run: tools/check
