@@ -21,6 +21,11 @@ test_sandbox_unsets_xdg_and_color_variables() {
     assert_eq "" "${NO_COLOR:-}${FORCE_COLOR:-}"
 }
 
+test_sandbox_points_categories_to_empty_sandbox_folder() {
+    assert_eq "$SANDBOX/categories" "$MP_CATEGORIES"
+    assert_eq "" "$(ls -A -- "$MP_CATEGORIES")"
+}
+
 test_sandbox_unsets_caller_environment() {
     run_cmd env MP_FOO=1 HARNESS_TIMEOUT=5 NO_COLOR=1 XDG_CONFIG_HOME=/nowhere \
         "$HARNESS_TESTS_DIR/run.sh" "$(__fixture test_env.sh)"
