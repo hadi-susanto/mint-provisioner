@@ -25,8 +25,9 @@ Update the Status column in the same change that changes a spec's status.
 - **Decisions:** numbered `D1`, `D2`, … across all specs, never per file. Take the next free number; never renumber or
   reuse one. A decision that is replaced stays in place, marked `Superseded by D42`. Code comments, tests and later
   specs cite decisions by number.
-- **One source of truth:** when a spec changes something `docs/v2-design.md` says, update the design doc in the same
-  change. A spec never silently contradicts it.
+- **One source of truth:** a spec that changes something `docs/v2-design.md` says lists it under "Design changes".
+  Those changes are applied to the design doc on `main-v2` once the spec is accepted, and the section then says so.
+  A spec never silently contradicts the design doc.
 - **Planning, not reference:** once a phase is implemented, the code, `CLAUDE.md` and the user docs are authoritative.
   Implemented specs are kept as history and are not updated for later changes.
 
@@ -56,6 +57,10 @@ The test files and cases that must exist and pass, including contract tests and 
 ## Decisions
 
 - **D<n>:** decision. Why.
+
+## Design changes
+
+What `docs/v2-design.md` must change once this spec is accepted.
 
 ## Open questions
 

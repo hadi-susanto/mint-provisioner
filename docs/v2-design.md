@@ -78,6 +78,7 @@ answers) uses `jq`, and only for the modules a command actually targets.
 | `SOURCE` | yes | Where the version and artifact come from (below) |
 | `STRATEGY` | yes | How the artifact is installed (below) |
 | `UPDATE` | no | `none` opts out of `mp outdated` and `mp upgrade` |
+| `PURGE_PATH` | no, repeatable | Path relative to `$HOME`, may end in a glob (`.config/JetBrains/IntelliJIdea*`); deleted by `mp remove --purge`. Paths that escape `$HOME` are refused. |
 
 ### Categories
 
@@ -107,20 +108,23 @@ category file no module uses.
 
 | `SOURCE` | Extra keys | Latest version | Artifact |
 |---|---|---|---|
-| `native` | `PACKAGE` | `apt-cache policy` | APT |
+| `native` | `PACKAGE` (repeatable) | `apt-cache policy` | APT |
 | `ppa` | `PPA`, `PACKAGE` | `apt-cache policy` | APT, after adding the PPA |
 | `apt` | `REPO_KEY_URL`, `REPO_URL`, `REPO_SUITE`, `REPO_COMPONENT`, `PACKAGE` | `apt-cache policy` | APT, after adding the repository and key |
-| `github` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET`, `ASSET_EXTRA` (repeatable) | Latest release tag | Release asset matching `ASSET` |
+| `github` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET`, `ASSET_EXTRA` (repeatable) | Latest release tag | The one release asset matching the glob `ASSET`, which may contain `{VERSION}` |
 | `gitlab` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET` | Latest gitlab.com release | Release asset |
 | `external` | `RESOLVER` or a `resolve.sh` hook | Printed by the resolver | URL printed by the resolver |
-| `git` | `REPOSITORY_URL`, optional `BRANCH` | `git ls-remote` | Clone |
+| `pypi` | `PIPX_PACKAGE` | PyPI `info.version` | `pipx install` |
+| `git` | `REPOSITORY_URL`, optional `BRANCH`, `SHALLOW` (`1` default) | `git ls-remote` | Clone |
 
-`PACKAGE` may be comma-separated; every installed candidate is checked and upgraded.
+`PACKAGE` is repeatable, one package per line; every line is installed. The registry records the installed packages,
+and detection, upgrade and removal use that record (a package installed outside `mp` is adopted by `mp install`).
 
 `external` resolution:
 
-- `RESOLVER=jetbrains` (with `PRODUCT_CODE=IIU`) or `RESOLVER=hashicorp` (with `PRODUCT=vault`) selects a shared
-  resolver in `lib/vendor/`.
+- `RESOLVER=jetbrains` (with `PRODUCT_CODE=IIU`, optional `RELEASE_TYPE=release|eap`) or `RESOLVER=hashicorp` (with
+  `PRODUCT=vault`) selects a shared resolver in `lib/vendor/`. JetBrains products then use `STRATEGY=archive` with
+  `ARCHIVE_ROOT="*"`.
 - Without `RESOLVER`, the module ships `resolve.sh`, a read-only script that prints `KEY=value` lines: `VERSION`,
   `URL`, optional `SHA256`, and optional `EXTRA_URL` (repeatable). The same output serves `mp outdated` and the
   download, so v1's separate `latest.sh` and resolver files merge into one.
@@ -133,10 +137,10 @@ category file no module uses.
 |---|---|---|---|---|---|
 | `package` | `native`, `ppa`, `apt` | none | `apt-get install` | `apt-get install --only-upgrade` | `apt-get remove` (`purge` with `--purge`) and drop the PPA or repository |
 | `deb` | `github`, `gitlab`, `external` | `DEB_PACKAGE` (dpkg name, for removal) | Install the downloaded `.deb` | Same | `apt-get remove DEB_PACKAGE` |
-| `archive` | same as `deb` | `ARCHIVE_ROOT`, `BIN` (repeatable), `DESKTOP`, `KEEP` (repeatable) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP` paths over; refused while a process runs from the dir | Delete what the registry recorded |
+| `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` (repeatable, `<path>` or `<path>:<link name>`), `DESKTOP_EXEC`, `DESKTOP_ICON`, `DESKTOP_CATEGORIES`, `DESKTOP_WM_CLASS`, `KEEP` (repeatable) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP` paths over; refused while a process runs from the dir | Delete what the registry recorded |
 | `binary` | same as `deb` | `BIN_NAME` | Place the binary, link it | Replace the binary | Delete what the registry recorded |
-| `pipx` | `native` (PyPI) | `PIPX_PACKAGE` | `pipx install` | `pipx upgrade` | `pipx uninstall` |
-| `git` | `git` | `BUILD` (optional hook name) | Clone | `pull --ff-only`, refusing tracked edits; roll back on a failed `post-install.sh` | Delete the clone |
+| `pipx` | `pypi`, `github` | `PIPX_PACKAGE`, `PIPX_INJECT` (repeatable), `PIPX_PYTHON` | `pipx install <pkg>==<version>`, then injections | `pipx install --force` of the new version, injections again | `pipx uninstall` |
+| `git` | `git` | none (builds run in `post-install.sh`) | Clone | `pull --ff-only`, refusing tracked edits; roll back on a failed `post-install.sh` | Delete the clone |
 | `script` | any | none | Module `install.sh` | Module `upgrade.sh` | Module `remove.sh` |
 
 Every strategy records in the registry what it created: install path, links, desktop entries, packages, PPAs and
@@ -171,14 +175,17 @@ A module ships a script only to add behavior. All hooks are optional except the 
 | `install.sh`, `upgrade.sh`, `remove.sh` | `STRATEGY=script` only | Full control |
 
 Hooks run with strict mode and receive `MP_ID`, `MP_ACTION`, `MP_PURGE`, `MP_VERSION`, `MP_DOWNLOAD_DIR`,
-`MP_INSTALL_DIR` and one `ANSWER_<NAME>` per question. They source libraries through `MP_LIB`. Temporary state
+`MP_STATE`, `MP_INSTALL_DIR`, `MP_SYSTEM_ROOT` and one `ANSWER_<NAME>` per question. They source libraries through
+`MP_LIB`. Anything a hook creates is recorded through `lib/core/hook-api.sh` (`mp_record_version`, `mp_record_path`,
+`mp_record_file`, `mp_record_link`, `mp_record_desktop`), committed to the registry only when the module succeeds, so
+removal stays generic. Temporary state
 cleanup belongs to the framework, so v1's 104 `cleanup.sh` files disappear.
 
 Helpers shared by one module's hooks go in `modules/<id>/lib.sh`, sourced only by that module's hooks. Code two
 modules need goes to `lib/`.
 
-Default detection when there is no `installed.sh`: `package`, `deb` and `pipx` ask dpkg or pipx; the other strategies
-check that the registry exists and its install path is still present.
+Default detection when there is no `installed.sh`: a module is installed only when its registry file exists and what
+it records is still present (packages per dpkg, the pipx venv, the install path).
 
 ## Questions and answers
 
@@ -263,7 +270,7 @@ Every answer is known before sudo is cached and before any download. Each is res
 5. The question's `default`. A question with no default and no answer is an error.
 
 Secrets are never accepted through `--set` (visible in `ps`) and never recorded. They come from a terminal prompt or
-`--set-file <id>.<name>=<path>`.
+`--set-file <id>.<name>=<path>` (`/dev/fd/N` works, which is how `mp-ui` passes them).
 
 Confirmations that belong to `mp` itself (the install plan, upgrades, `PURGE` for `mp remove --purge`) stay in the
 core and are skipped with `-y`; without a terminal and without `-y` they exit 2.
@@ -275,12 +282,12 @@ core and are skipped with `-y`; without a terminal and without `-y` they exit 2.
 | `mp install <id\|alias>...` | Plan, ask, confirm, install | |
 | `mp plan <...>` | Show what `install` would do, read-only | `--porcelain` |
 | `mp remove <...> [--purge]` | Remove what the registry recorded | |
-| `mp outdated [<...>]` | Compare installed and latest versions | `--porcelain` |
+| `mp outdated [<...>] [--jobs N]` | Compare installed and latest versions, N parallel workers (1–9, default 6) | `--porcelain` |
 | `mp upgrade [<...>] [-y]` | Upgrade outdated modules | |
 | `mp list [--category C] [--tag T] [--vendor V] [--installed]` | List modules | `--porcelain` |
 | `mp info <...>` | Metadata, registry, questions | `--porcelain` |
 | `mp questions <...>` | Questions that `install` would ask, with current defaults | `--json` |
-| `mp doctor [--offline]` | Environment checks | |
+| `mp doctor [--offline]` | Environment checks: tools, distribution, links and `PATH`, writable directories, APT list age, GitHub rate limit (not with `--offline`), registry files, leftover run state | |
 | `mp self-update` | Update `mp` itself | |
 | `mp help [command]` | Help | |
 
@@ -291,6 +298,8 @@ when the clone has tracked edits or cannot fast-forward, and never touches insta
 Re-running `install.sh` does the same fast-forward.
 
 `--porcelain` prints tab-separated rows on stdout, logs only on stderr, never prompts, and is covered by tests.
+Columns are only ever appended. `mp list --porcelain`: `id`, `category`, `name`, `vendor`, `tags`, `aliases`,
+`source`, `strategy`, `description` (lists comma-joined). `mp info --porcelain`: `id<TAB>key<TAB>value` rows.
 `mp questions --json` follows the same rules but prints one JSON document, `{ "modules": [ { "id", "questions" } ] }`,
 with each question as in `questions.json` plus resolved `choices` and the current `default`, because questions do not
 fit in rows. These two are the only interfaces other programs may rely on.
@@ -340,7 +349,7 @@ Options: `[--dir DIR] [--branch B] [--bin-dir DIR] [-y] [--no-deps] [--force] [-
 README.md               user docs landing page
 AGENTS.md               Bash coding rules for every script
 CLAUDE.md               agent context: doc map, layout, validation
-mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES; execs cmd/main.sh
+mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES, MP_CATEGORIES; execs cmd/main.sh
 install.sh              curl | bash installer
 cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, args, conf parser, module loader, resolver, registry, state, answers, prompt
@@ -369,10 +378,16 @@ directory creation), and every directory comes from a function that honors an ov
 | `MP_CONFIG_DIR` | `$XDG_CONFIG_HOME/mint-provisioner` | Optional `mp.conf` and answers files |
 | `MP_STATE_DIR` | `$XDG_STATE_HOME/mint-provisioner` | `registry/<id>.conf`, per-run state |
 | `MP_CACHE_DIR` | `$XDG_CACHE_HOME/mint-provisioner` | Downloads |
+| `MP_BIN_DIR` | `~/.local/bin` | Links to `mp`, `mp-ui` and module commands |
 | `MP_INSTALL_DIR` | `~/.local/opt` | Where `archive`, `binary` and `git` modules install, one folder per module (`~/.local/opt/<id>`). Independent of the clone location. |
 
-A registry file uses the `module.conf` format: `VERSION`, `INSTALL_PATH`, repeatable `LINK`, `DESKTOP`, `PACKAGE`,
-`APT_SOURCE`, and one `ANSWER_<NAME>` per non-secret answer.
+`MP_MODULES` and `MP_CATEGORIES` default to the clone's `modules/` and `categories/`; `mp` keeps a preset value, so
+tests and local catalogs can point elsewhere. `MP_SYSTEM_ROOT` (tests only, empty for users) prefixes every system
+path `mp` writes, so no test can touch `/etc`.
+
+A registry file uses the `module.conf` format: `VERSION`, `INSTALLED_AT`, `SOURCE`, `STRATEGY`, `INSTALL_PATH`,
+repeatable `PACKAGE`, `PPA`, `APT_SOURCE`, `APT_KEY`, `LINK`, `DESKTOP`, `FILE`, and one `ANSWER_<NAME>` per
+non-secret answer.
 
 ## Tests
 
