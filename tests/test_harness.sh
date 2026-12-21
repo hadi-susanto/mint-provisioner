@@ -21,9 +21,11 @@ test_sandbox_unsets_xdg_and_color_variables() {
     assert_eq "" "${NO_COLOR:-}${FORCE_COLOR:-}"
 }
 
-test_sandbox_points_categories_to_empty_sandbox_folder() {
+test_sandbox_points_catalog_to_empty_sandbox_folders() {
     assert_eq "$SANDBOX/categories" "$MP_CATEGORIES"
     assert_eq "" "$(ls -A -- "$MP_CATEGORIES")"
+    assert_eq "$SANDBOX/modules" "$MP_MODULES"
+    assert_eq "" "$(ls -A -- "$MP_MODULES")"
 }
 
 test_sandbox_unsets_caller_environment() {
