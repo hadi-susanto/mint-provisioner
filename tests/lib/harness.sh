@@ -1,0 +1,404 @@
+#!/usr/bin/env bash
+#
+# Test harness, sourced by every test file. run_tests runs each test_* function in its own subshell and process
+# group, inside a fresh sandbox (every MP_* unset, temporary HOME, guard mocks first on PATH), with a timeout, and
+# reports ok/FAIL. See tests/README.md.
+#
+# Unlike lib/, the harness owns the test process: it sets the INT/TERM trap so a test file stops at once when
+# interrupted, and it sources nothing from lib/, so a broken library cannot break the harness.
+
+if [[ -n "${__MP_TEST_HARNESS_LOADED:-}" ]]; then
+    return 0
+fi
+
+readonly __MP_TEST_HARNESS_LOADED=1
+
+HARNESS_TESTS_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+HARNESS_REPO_DIR="$(cd -- "$HARNESS_TESTS_DIR/.." && pwd -P)"
+readonly HARNESS_TESTS_DIR HARNESS_REPO_DIR
+
+# Executables replaced by tests/mocks/mock in every sandbox. Calling one fails the test.
+readonly -a HARNESS_MOCKS=(
+    sudo apt-get apt-cache dpkg dpkg-query add-apt-repository curl aria2c wget git gpg pipx xdg-desktop-menu
+)
+
+# Results of the last run_cmd, mp_run or run_tty call.
+RUN_STDOUT=""
+RUN_STDERR=""
+RUN_STATUS=0
+
+# Sandbox of the current test, set inside the test's subshell.
+SANDBOX=""
+
+__harness_tmp=""
+__harness_own_tmp=0
+__harness_test_pid=""
+__harness_watchdog_pid=""
+__harness_reason=""
+
+trap '__harness_stop; exit 130' INT TERM
+
+##
+# run_tests
+#
+# Runs every test_* function of the sourcing file, each in a subshell with `set -e`, its own process group and a fresh
+# sandbox, killed after HARNESS_TIMEOUT seconds (default 10). A test also fails when it called a guard mock.
+#
+# Output:
+#   Prints "ok   <file>::<test>" or "FAIL <file>::<test> (<reason>)" followed by the test's output.
+#
+# Returns:
+#   1 when a test failed or the file defines no tests.
+#
+run_tests() {
+    local -a harness_tests=()
+    local harness_file="${0##*/}"
+    local harness_timeout="${HARNESS_TIMEOUT:-10}"
+    local harness_name
+    local harness_sandbox
+    local harness_failed=0
+
+    __harness_init_tmp
+
+    while read -r _ _ harness_name; do
+        if [[ "$harness_name" == test_* ]]; then
+            harness_tests+=("$harness_name")
+        fi
+    done < <(declare -F)
+
+    if (( ${#harness_tests[@]} == 0 )); then
+        printf 'FAIL %s: no test_* functions\n' "$harness_file"
+        __harness_record fail "$harness_file: no test_* functions"
+
+        return 1
+    fi
+
+    for harness_name in "${harness_tests[@]}"; do
+        harness_sandbox="$(mktemp -d "$__harness_tmp/$harness_name.XXXXXX")"
+        __harness_run_one "$harness_name" "$harness_sandbox" "$harness_timeout"
+
+        if [[ -z "$__harness_reason" ]]; then
+            printf 'ok   %s::%s\n' "$harness_file" "$harness_name"
+            __harness_record pass "$harness_file::$harness_name"
+            continue
+        fi
+
+        harness_failed=1
+        printf 'FAIL %s::%s (%s)\n' "$harness_file" "$harness_name" "$__harness_reason"
+        sed 's/^/     | /' "$harness_sandbox.out"
+        __harness_record fail "$harness_file::$harness_name"
+    done
+
+    if (( harness_failed )); then
+        return 1
+    fi
+}
+
+##
+# use_lib <path>...
+#
+# Exports MP_ROOT, MP_CMD and MP_LIB for the checkout under test and sources lib/<path>, so a test can call library
+# functions directly.
+#
+# Parameters:
+#   path    Library path under lib/, such as core/log.sh.
+#
+use_lib() {
+    local lib_path
+
+    export MP_ROOT="$HARNESS_REPO_DIR"
+    export MP_CMD="$HARNESS_REPO_DIR/cmd"
+    export MP_LIB="$HARNESS_REPO_DIR/lib"
+
+    for lib_path in "$@"; do
+        # shellcheck source=/dev/null
+        source "$MP_LIB/$lib_path"
+    done
+}
+
+##
+# run_cmd <command> [arg...]
+#
+# Runs a command or function with stdin from /dev/null and stores its stdout, stderr and exit status in RUN_STDOUT,
+# RUN_STDERR and RUN_STATUS. Never fails itself.
+#
+# Parameters:
+#   command    Command or function to run, followed by its arguments.
+#
+run_cmd() {
+    local run_out="$SANDBOX/.run.out"
+    local run_err="$SANDBOX/.run.err"
+
+    RUN_STATUS=0
+    "$@" </dev/null >"$run_out" 2>"$run_err" || RUN_STATUS=$?
+    RUN_STDOUT="$(cat -- "$run_out")"
+    RUN_STDERR="$(cat -- "$run_err")"
+}
+
+##
+# mp_run [arg...]
+#
+# Runs the checkout's mp entrypoint through run_cmd.
+#
+mp_run() {
+    run_cmd "$HARNESS_REPO_DIR/mp" "$@"
+}
+
+##
+# run_tty <input> <command> [arg...]
+#
+# Runs a command on a pseudo-terminal through `script`, typing input into it. The terminal merges stdout and stderr,
+# so everything shown ends up in RUN_STDOUT (carriage returns removed); RUN_STDERR is empty. RUN_STATUS is the
+# command's exit status. Never fails itself.
+#
+# Parameters:
+#   input      Keystrokes to type, such as $'y\n', or empty.
+#   command    Command to run, followed by its arguments.
+#
+run_tty() {
+    local input="$1"
+    shift
+
+    local tty_command
+
+    printf -v tty_command '%q ' "$@"
+
+    RUN_STATUS=0
+    RUN_STDERR=""
+    RUN_STDOUT="$(printf '%s' "$input" | SHELL=/bin/bash script -qec "$tty_command" /dev/null 2>&1)" || RUN_STATUS=$?
+    RUN_STDOUT="${RUN_STDOUT//$'\r'/}"
+}
+
+##
+# assert_eq <expected> <actual> [message]
+#
+# Returns:
+#   1 when the values differ; prints both to stderr.
+#
+assert_eq() {
+    local expected="$1"
+    local actual="$2"
+    local message="${3:-values differ}"
+
+    if [[ "$expected" == "$actual" ]]; then
+        return 0
+    fi
+
+    __harness_fail "$message" "expected: $(printf '%q' "$expected")" "actual:   $(printf '%q' "$actual")"
+
+    return 1
+}
+
+##
+# assert_status <expected>
+#
+# Checks RUN_STATUS of the last run.
+#
+# Returns:
+#   1 when the status differs; prints the captured output to stderr.
+#
+assert_status() {
+    local expected="$1"
+
+    if [[ "$RUN_STATUS" == "$expected" ]]; then
+        return 0
+    fi
+
+    __harness_fail "exit status differs" "expected: $expected" "actual:   $RUN_STATUS" \
+        "stdout: $RUN_STDOUT" "stderr: $RUN_STDERR"
+
+    return 1
+}
+
+##
+# assert_contains <text> <needle> [message]
+#
+# Returns:
+#   1 when needle is not a substring of text.
+#
+assert_contains() {
+    local text="$1"
+    local needle="$2"
+    local message="${3:-text not found}"
+
+    if [[ "$text" == *"$needle"* ]]; then
+        return 0
+    fi
+
+    __harness_fail "$message" "missing: $(printf '%q' "$needle")" "in:      $(printf '%q' "$text")"
+
+    return 1
+}
+
+##
+# assert_not_contains <text> <needle> [message]
+#
+# Returns:
+#   1 when needle is a substring of text.
+#
+assert_not_contains() {
+    local text="$1"
+    local needle="$2"
+    local message="${3:-unexpected text found}"
+
+    if [[ "$text" != *"$needle"* ]]; then
+        return 0
+    fi
+
+    __harness_fail "$message" "found: $(printf '%q' "$needle")" "in:    $(printf '%q' "$text")"
+
+    return 1
+}
+
+##
+# __harness_run_one <test> <sandbox> <timeout>
+#
+# Runs one test as a job-control background job, so it has its own process group, and a watchdog that kills that
+# group after the timeout. The test never runs inside `if` or `||`, which would turn `set -e` off within it. Its
+# output goes to <sandbox>.out. Runs in the harness's own shell, never in `$(...)`, so the INT/TERM trap knows
+# the running test.
+#
+# Sets __harness_reason to the failure reason, or empty when the test passed.
+#
+__harness_run_one() {
+    local test_name="$1"
+    local sandbox="$2"
+    local timeout="$3"
+    local status
+
+    set +e
+    set -m
+    (
+        __harness_enter_sandbox "$sandbox"
+        set -e
+        "$test_name"
+    ) </dev/null >"$sandbox.out" 2>&1 &
+    __harness_test_pid=$!
+    (
+        sleep "$timeout"
+        : > "$sandbox.timeout"
+        kill -TERM -- "-$__harness_test_pid" 2>/dev/null
+        sleep 1
+        kill -KILL -- "-$__harness_test_pid" 2>/dev/null
+    ) </dev/null >/dev/null 2>&1 &
+    __harness_watchdog_pid=$!
+    set +m
+
+    { wait "$__harness_test_pid"; } 2>/dev/null
+    status=$?
+    kill -TERM -- "-$__harness_watchdog_pid" 2>/dev/null
+    { wait "$__harness_watchdog_pid"; } 2>/dev/null
+    __harness_test_pid=""
+    __harness_watchdog_pid=""
+    set -e
+
+    __harness_reason=""
+
+    if [[ -e "$sandbox.timeout" ]]; then
+        __harness_reason="timed out after ${timeout}s"
+
+        return 0
+    fi
+
+    if [[ -s "$sandbox/mock.log" ]]; then
+        {
+            printf 'unexpected mock calls:\n'
+            sed 's/^/  /' "$sandbox/mock.log"
+        } >> "$sandbox.out"
+        __harness_reason="called a guard mock"
+
+        return 0
+    fi
+
+    if (( status != 0 )); then
+        __harness_reason="status $status"
+    fi
+}
+
+# Runs inside the test's subshell, so every change stays local to the test.
+__harness_enter_sandbox() {
+    local sandbox="$1"
+    local mp_var
+    local mock_name
+
+    set +m
+
+    for mp_var in "${!MP_@}"; do
+        unset "$mp_var"
+    done
+
+    unset HARNESS_TMP HARNESS_RESULTS HARNESS_TIMEOUT
+    unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_RUNTIME_DIR
+    unset NO_COLOR FORCE_COLOR
+
+    export SANDBOX="$sandbox"
+    export HOME="$SANDBOX/home"
+    export TMPDIR="$SANDBOX/tmp"
+    export LC_ALL=C
+    export MOCK_LOG="$SANDBOX/mock.log"
+
+    mkdir -p -- "$HOME" "$TMPDIR" "$SANDBOX/bin"
+    : > "$MOCK_LOG"
+
+    for mock_name in "${HARNESS_MOCKS[@]}"; do
+        ln -s -- "$HARNESS_TESTS_DIR/mocks/mock" "$SANDBOX/bin/$mock_name"
+    done
+
+    export PATH="$SANDBOX/bin:$PATH"
+    cd -- "$SANDBOX"
+}
+
+# Uses the runner's temporary root when present, otherwise creates one that is removed when the test file exits
+# (running a test file directly).
+__harness_init_tmp() {
+    if [[ -n "${HARNESS_TMP:-}" && -d "$HARNESS_TMP" ]]; then
+        __harness_tmp="$(mktemp -d "$HARNESS_TMP/${0##*/}.XXXXXX")"
+
+        return 0
+    fi
+
+    __harness_tmp="$(mktemp -d "${TMPDIR:-/tmp}/mp-tests.XXXXXX")"
+    __harness_own_tmp=1
+    trap '__harness_cleanup' EXIT
+}
+
+__harness_cleanup() {
+    if (( __harness_own_tmp )) && [[ -d "$__harness_tmp" ]]; then
+        rm -rf -- "$__harness_tmp"
+    fi
+}
+
+# Kills the running test and its watchdog, each with its whole process group. Called from the INT/TERM trap.
+__harness_stop() {
+    trap - INT TERM
+
+    if [[ -n "$__harness_test_pid" ]]; then
+        kill -TERM -- "-$__harness_test_pid" 2>/dev/null || true
+        { wait "$__harness_test_pid"; } 2>/dev/null || true
+    fi
+
+    if [[ -n "$__harness_watchdog_pid" ]]; then
+        kill -TERM -- "-$__harness_watchdog_pid" 2>/dev/null || true
+        { wait "$__harness_watchdog_pid"; } 2>/dev/null || true
+    fi
+}
+
+__harness_record() {
+    local kind="$1"
+    local name="$2"
+
+    if [[ -n "${HARNESS_RESULTS:-}" ]]; then
+        printf '%s %s\n' "$kind" "$name" >> "$HARNESS_RESULTS"
+    fi
+}
+
+__harness_fail() {
+    local line
+
+    printf 'assertion failed at %s:%s: %s\n' "${BASH_SOURCE[2]##*/}" "${BASH_LINENO[1]}" "$1" >&2
+    shift
+
+    for line in "$@"; do
+        printf '  %s\n' "$line" >&2
+    done
+}
