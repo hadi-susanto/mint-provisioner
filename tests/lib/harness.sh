@@ -315,7 +315,8 @@ __harness_run_one() {
     fi
 }
 
-# Runs inside the test's subshell, so every change stays local to the test.
+# Runs inside the test's subshell, so every change stays local to the test. After every MP_* variable is unset,
+# the catalog variables point to empty sandbox folders, so no test reads the real catalog by accident.
 __harness_enter_sandbox() {
     local sandbox="$1"
     local mp_var
@@ -336,8 +337,9 @@ __harness_enter_sandbox() {
     export TMPDIR="$SANDBOX/tmp"
     export LC_ALL=C
     export MOCK_LOG="$SANDBOX/mock.log"
+    export MP_CATEGORIES="$SANDBOX/categories"
 
-    mkdir -p -- "$HOME" "$TMPDIR" "$SANDBOX/bin"
+    mkdir -p -- "$HOME" "$TMPDIR" "$SANDBOX/bin" "$MP_CATEGORIES"
     : > "$MOCK_LOG"
 
     for mock_name in "${HARNESS_MOCKS[@]}"; do

@@ -45,11 +45,12 @@ run_tests
 
 ## Sandbox
 
-Each test runs in a fresh sandbox: every `MP_*` variable unset, `HOME` and `TMPDIR` inside `$SANDBOX`, `XDG_*`,
-`NO_COLOR` and `FORCE_COLOR` unset, `LC_ALL=C`, stdin `/dev/null`, cwd `$SANDBOX`. `tests/mocks/mock` is linked first
-on `PATH` under every name in `HARNESS_MOCKS` (`sudo`, `apt-get`, `curl`, `aria2c`, `git`, ...). A call to one of them
-is logged to `$MOCK_LOG` and fails the test, even when the code under test ignores the exit status. Tests never reach
-the network, the real system or the real `mp` state.
+Each test runs in a fresh sandbox: every `MP_*` variable unset, then `MP_CATEGORIES` pointing to an empty
+`$SANDBOX/categories`; `HOME` and `TMPDIR` inside `$SANDBOX`; `XDG_*`, `NO_COLOR` and `FORCE_COLOR` unset;
+`LC_ALL=C`, stdin `/dev/null`, cwd `$SANDBOX`. `tests/mocks/mock` is linked first on `PATH` under every name in
+`HARNESS_MOCKS` (`sudo`, `apt-get`, `curl`, `aria2c`, `git`, ...). A call to one of them is logged to `$MOCK_LOG` and
+fails the test, even when the code under test ignores the exit status. Tests never reach the network, the real system
+or the real `mp` state.
 
 ## Helpers
 
