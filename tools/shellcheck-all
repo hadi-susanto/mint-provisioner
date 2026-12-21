@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Runs ShellCheck on every Bash file of the repository: tracked and untracked (not ignored) files that end in `.sh`
+# or start with a Bash shebang. Extra arguments go to shellcheck before the file list.
+#
+# Usage: tools/shellcheck-all [shellcheck option...]
+#
+# Exit status: shellcheck's status, or 2 when this is not a git checkout or shellcheck is missing.
+
+##
+# __is_bash_file <file>
+#
+# Returns:
+#   1 when the file is not a regular file, or neither ends in `.sh` nor starts with a Bash shebang.
+#
+__is_bash_file() {
+    local file="$1"
+    local first_line
+
+    if [[ ! -f "$file" || -L "$file" ]]; then
+        return 1
+    fi
+
+    if [[ "$file" == *.sh ]]; then
+        return 0
+    fi
+
+    first_line="$(head -n 1 -- "$file")"
+
+    [[ "$first_line" == '#!/usr/bin/env bash' || "$first_line" == '#!/bin/bash' ]]
+}
+
+main() {
+    local tools_dir
+    local root
+    local file
+    local -a files=()
+
+    tools_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+
+    if ! root="$(git -C "$tools_dir" rev-parse --show-toplevel 2>/dev/null)"; then
+        printf '[ERR ] Not inside a git checkout: %s\n' "$tools_dir" >&2
+
+        return 2
+    fi
+
+    if ! command -v shellcheck >/dev/null 2>&1; then
+        printf '[ERR ] shellcheck is not installed\n' >&2
+
+        return 2
+    fi
+
+    cd -- "$root"
+
+    while IFS= read -r -d '' file; do
+        if __is_bash_file "$file"; then
+            files+=("$file")
+        fi
+    done < <(git ls-files -z --cached --others --exclude-standard)
+
+    if (( ${#files[@]} == 0 )); then
+        printf '[INFO] No Bash files to check\n' >&2
+
+        return 0
+    fi
+
+    printf '[INFO] ShellCheck %s on %d file(s)\n' "$(shellcheck --version | sed -n 's/^version: //p')" "${#files[@]}" >&2
+    shellcheck -x "$@" "${files[@]}"
+}
+
+main "$@"

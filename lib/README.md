@@ -1,0 +1,18 @@
+# lib
+
+Libraries sourced by commands, strategies and module hooks through `$MP_LIB`. They never run on their own, never
+change shell options, have a `__MP_<AREA>_<NAME>_LOADED` guard and no side effects when sourced (see `AGENTS.md`).
+
+| Folder | Owns |
+|---|---|
+| `core/` | Logging, argument helpers, the `KEY=value` conf parser, module loader and validation, ID and alias resolver, registry, run state, answers, and the only prompt library (`prompt.sh`) |
+| `fetch/` | Artifact downloads (aria2c), text and API fetches (curl), SHA256 checks, and release lookups for GitHub and GitLab |
+| `pkg/` | Package tools: APT, PPAs, third-party APT repositories and keys, dpkg, pipx, git clones |
+| `integrate/` | Desktop entries, symlinks, PATH entries, fonts |
+| `strategy/` | One file per `STRATEGY` (`package`, `deb`, `archive`, `binary`, `pipx`, `git`, `script`): install, upgrade, removal and detection |
+| `vendor/` | Shared `RESOLVER`s for `SOURCE=external` (`jetbrains`, `hashicorp`) |
+
+Dependency direction: `core` ← `fetch`, `pkg`, `integrate` ← `strategy`, `vendor`. A library never sources one from a
+later group, and `fetch`, `pkg` and `integrate` do not source each other.
+
+Helpers used by a single module do not belong here: they go in that module's folder.

@@ -1,0 +1,107 @@
+# CLAUDE.md
+
+Mint Provisioner v2 (`mp`): a pure-Bash framework that installs, upgrades and removes software on Linux Mint and
+Ubuntu. Each module is a folder `modules/<id>/` with a `module.conf` that picks a `SOURCE` (where the version and
+artifact come from) and a `STRATEGY` (how it is installed), plus optional hooks. There is no build step. Tests are
+plain Bash under `tests/` and run with `tests/run.sh`.
+
+Read `AGENTS.md` first. It holds the binding Bash rules (strict mode, `main "$@"`, guard clauses, blank line before
+`return`/`exit`, function docs, `1`/`0` booleans, namerefs, safety, validation). Do not duplicate them here.
+
+## Status
+
+Rewrite in progress on the orphan branch `main-v2`; v1 lives on `main`. v2 is a breaking release: nothing from v1
+(IDs, registry, state, options, modules) is read or migrated, and no v1 code is copied without being rewritten to
+these rules.
+
+`docs/v2-design.md` is the overview spec, and `docs/specs/NN-<topic>.md` details each phase. Until a part exists
+they are authoritative; once it is implemented the source is authoritative: update the design doc, this file and the
+user docs whenever behavior changes. Implemented specs stay as history.
+
+## Doc Map
+
+| File | Scope |
+|---|---|
+| `AGENTS.md` | Global Bash rules, safety, validation |
+| `docs/v2-design.md` | v2 spec: IDs, `module.conf`, sources, strategies, hooks, questions, downloads, commands, `mp-ui`, `install.sh`, tests, milestones, open questions |
+| `README.md` | User docs landing page and repository layout |
+| `<dir>/README.md` | What belongs in each top-level folder |
+| `docs/specs/` | One spec per phase (`NN-<topic>.md`), decisions numbered `D1`… across all specs; conventions and template in its `README.md` |
+| `docs/catalog/` | Generated module catalog (`tools/gen-catalog`); never edit by hand |
+
+## Key Rules
+
+- **Flat IDs.** A module ID is its folder name under `modules/`. Category, vendor and tags are `module.conf` fields;
+  nothing else (paths, registry, docs) may depend on them.
+- **Modules resolve by ID or alias only.** Any other argument, a category name included, is "module not found"
+  (exit 2) before any work starts.
+- **Config is data.** `module.conf`, `categories/*.conf`, registry and answers files are parsed line by line
+  against an allowlist of keys. Never `source` or `eval` them. Errors are reported as `file:line`.
+- **One prompt backend.** Only `lib/core/prompt.sh` reads input, and only `mp` decides when to ask. Every answer is
+  resolved before sudo is cached and before any download. `ui/mp-ui` never sources `lib/`: it reads
+  `--porcelain` and `mp questions --json` output and `exec`s `mp`.
+- **`--porcelain` is a contract.** Tab-separated rows on stdout, logs on stderr, never prompts, columns only appended.
+  Every porcelain output has a test.
+- **JSON only for questions.** `modules/<id>/questions.json` is read with `jq`, only for the modules a command targets.
+  All other metadata stays in `KEY=value` files read by the pure-Bash parser. Repeatable keys (`TAG`, `ALIAS`) repeat
+  the line; never put comma lists in one value.
+- **Generated docs.** `docs/catalog/` comes from `tools/gen-catalog`; no document holds a hand-written module count.
+- **Two download tools, no fallback.** `aria2c` downloads artifacts; `curl -fsSL` reads text (APIs, checksums, keys).
+  `mp` verifies SHA256 itself. Both are required. There is no SourceForge source.
+- **`install.sh` is standalone.** It sources no `lib/`, clones to `--dir`/`MP_DIR`/`~/.local/share/mint-provisioner`,
+  links `mp` and `mp-ui` into `~/.local/bin` without sudo, never edits rc files, and uses sudo only to install its
+  missing dependencies. `mp self-update` fast-forwards the clone.
+- **Modules install to `MP_INSTALL_DIR/<id>`** (default `~/.local/opt/<id>`), independent of the clone location.
+
+## Layout
+
+```
+mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES; execs cmd/main.sh
+install.sh              curl | bash installer, standalone (sources no lib)
+cmd/                    one script per command; cmd/main.sh routes explicitly
+lib/core/               log, args, conf parser, module loader, resolver, registry, state, answers, prompt
+lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
+lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
+lib/integrate/          desktop entries, symlinks, PATH, fonts
+lib/strategy/           package, deb, archive, binary, pipx, git, script
+lib/vendor/             shared resolvers (jetbrains, hashicorp)
+categories/             one <category-id>.conf per category: NAME, DESCRIPTION, ICON
+modules/<id>/           module.conf and optional hooks
+ui/mp-ui                whiptail frontend over mp
+tools/gen-catalog       writes docs/catalog/; --check fails when stale
+tools/shellcheck-all    shellcheck -x on every Bash file (used by CI)
+.github/workflows/ci.yml ShellCheck on push and pull request
+tests/                  run.sh, lib/harness.sh, mocks/, fixtures/, test_<area>.sh
+completion/             bash and zsh completion shims
+docs/                   design, specs/ (one per phase), user docs, generated catalog
+```
+
+Library dependency direction: `core` ← `fetch`, `pkg`, `integrate` ← `strategy`, `vendor`. A library never sources a
+library of a later group, and `fetch`, `pkg` and `integrate` do not source each other; a strategy passes results
+between them.
+
+## Safety
+
+The general rules are in `AGENTS.md`. Specific to this project:
+
+- Never run `mp install|upgrade|remove`, `install.sh` or a module hook against the real system to validate a
+  change. Use `tests/run.sh`.
+- Every test runs in a sandbox: a temporary `HOME` with `XDG_*` unset, `MP_*_DIR` inside it, and mock `sudo`,
+  `apt-get`, `apt-cache`, `dpkg`, `dpkg-query`, `curl`, `aria2c`, `pipx`, `git`, `gpg` and `xdg-desktop-menu` first on
+  `PATH`.
+
+## Validation
+
+Follow the checklist in `AGENTS.md`. In addition:
+
+- Run `tools/shellcheck-all`. CI (`.github/workflows/ci.yml`) runs it with ShellCheck 0.11.0 on every push to `main`
+  or `main-v2` and every pull request; `tests/run.sh` joins CI when it exists.
+- Run `tests/run.sh`. It must pass. It includes the contract tests over every module and
+  `tools/gen-catalog --check`.
+- Check `README.md`, `docs/` and this file against the change.
+
+## Implementation Order
+
+Follow the milestones in `docs/v2-design.md`, one phase at a time, each with its spec in `docs/specs/`: core and test
+harness first, then the APT family, downloads, external resolvers and remaining strategies, then the catalog port, and
+finally `mp-ui`, `gen-catalog`, `doctor`, completion and `install.sh`.

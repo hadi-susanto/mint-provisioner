@@ -1,0 +1,440 @@
+# Mint Provisioner v2 Design
+
+Status: draft. v2 is a rewrite on the orphan branch `main-v2`. It is a breaking release: no v1 registry, state,
+module or option is read or migrated.
+
+## Why v1 is being rewritten
+
+Measured on v1 (`f3a65e6`):
+
+| Problem | Cause in v1 |
+|---|---|
+| Moving a module to another category breaks it | The ID `<category>/<module>` is the folder, the registry path, the `lib/workflow/<cat>/<mod>/` path and the doc link at once; 73 module scripts hardcode it. |
+| Module boilerplate | 797 module scripts, 10k lines. 80 of 142 `install.sh` and 48 of 93 `upgrade.sh` have 6 lines or fewer: they only call a workflow with parameters. |
+| Two prompt libraries | `mp ui` (whiptail) and module `interactive.sh` (basic prompt) need both backends, because modules call prompt functions themselves. |
+| Cluttered libraries | 99 files, 13k lines, split by command (`installer`, `remover`, `updater`, `workflow`) instead of by concern. |
+| No tests | Correctness of docs against code is a manual checklist in `CLAUDE.md`. |
+| Hand-written catalog | Module counts and category pages drift from the module folders. |
+
+## Goals
+
+1. A module's identity never depends on its category or any other changeable fact.
+2. Most modules are a single `module.conf`; scripts exist only for behavior a strategy cannot express.
+3. One prompt backend in `mp`. Any other frontend only builds `mp` arguments.
+4. Every library and command is testable without root, network or a real package manager.
+5. Every generated document is checked by a test.
+
+## Non-goals
+
+- Compatibility with v1 (IDs, registry, state, options, module environment variables such as `VSCODE_CHANNEL`).
+- Distributions other than Linux Mint and Ubuntu.
+- A whiptail progress display. `mp-ui` hands the terminal to `mp`.
+
+## Module IDs
+
+- A module ID is the module's folder name: `modules/<id>/`. The layout is flat; there are no category folders.
+- Format: lowercase letters, digits and `-`; starts with a letter or a digit (`vscode`, `intellij-idea`,
+  `brave-browser`).
+- IDs are unique across the catalog. Products that share a short name are named explicitly: `brave-browser` and
+  `brave-origin`, `mysql-server` and `mysql-workbench`.
+- An ID never equals another module's alias.
+- The category, vendor and tags are metadata fields. Changing any of them changes one line and nothing else.
+- Commands that take modules accept only IDs and aliases. Anything else, a category name included, is rejected as
+  not found (exit 2) before any work starts. `mp list --category ide` shows a category's modules.
+
+```bash
+mp install vscode pycharm vault brave-browser
+mp install code             # alias of vscode
+mp install ide              # error: module not found: ide
+```
+
+## `module.conf`
+
+Each module has `modules/<id>/module.conf`. The format follows rclonex pair files:
+
+- One `KEY=value`, `KEY="value"` or `KEY='value'` per line. Blank lines and full-line `#` comments are allowed.
+- The file is read as data, never sourced. There is no escape processing and no variable expansion.
+- A key not allowed for the module's `SOURCE` and `STRATEGY`, a duplicate key, or a malformed line is an error
+  reported as `file:line`, listing the allowed keys. Only keys documented as repeatable may repeat.
+- Placeholders: a value may contain `{NAME}`, where `NAME` is a question the module declares (see Questions). It is
+  replaced with the answer, literally, after all answers are known. Nothing else is substituted.
+
+The same parser reads category files, registry files and the answers file. It runs in pure Bash with no external
+process, so `mp list` can read every module without forking once per file. Only `questions.json` (see Questions and
+answers) uses `jq`, and only for the modules a command actually targets.
+
+### Keys every module has
+
+| Key | Required | Meaning |
+|---|---|---|
+| `NAME` | yes | Display name |
+| `DESCRIPTION` | yes | One sentence, used by `mp list`, `mp info` and the generated catalog |
+| `CATEGORY` | yes | A category ID: a file `categories/<id>.conf` must exist |
+| `TAG` | no, repeatable | One free tag per line, used by `mp list --tag` |
+| `VENDOR` | no | Vendor name, for display and `mp list --vendor` |
+| `HOMEPAGE` | no | Project page, shown by `mp info` |
+| `ALIAS` | no, repeatable | Extra name the resolver accepts |
+| `CLI` | no | Command the module provides, shown by `mp info` and used by default detection |
+| `SOURCE` | yes | Where the version and artifact come from (below) |
+| `STRATEGY` | yes | How the artifact is installed (below) |
+| `UPDATE` | no | `none` opts out of `mp outdated` and `mp upgrade` |
+
+### Categories
+
+One file per category in the top-level `categories/` folder. The file name without `.conf` is the category ID that
+modules put in `CATEGORY`; it follows the module ID format.
+
+```ini
+# categories/ide.conf
+NAME="IDEs and editors"
+DESCRIPTION="Integrated development environments and code editors."
+ICON="🧑‍💻"
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `NAME` | yes | Short display name, used by `mp list` and catalog headings |
+| `DESCRIPTION` | yes | One sentence, used by `mp list --category` and the catalog's category page |
+| `ICON` | no | One emoji, put before `NAME` in catalog headings and the catalog index; not shown by `mp` itself |
+
+New keys can be added later without touching modules. A module whose `CATEGORY` has no file is an error, and so is a
+category file no module uses.
+
+## Sources
+
+`SOURCE` answers "which version is the latest, and where is it". It replaces v1's separate `SOURCE` and
+`UPDATE_MODE` keys and the per-module resolvers under `lib/workflow/<cat>/<mod>/`.
+
+| `SOURCE` | Extra keys | Latest version | Artifact |
+|---|---|---|---|
+| `native` | `PACKAGE` | `apt-cache policy` | APT |
+| `ppa` | `PPA`, `PACKAGE` | `apt-cache policy` | APT, after adding the PPA |
+| `apt` | `REPO_KEY_URL`, `REPO_URL`, `REPO_SUITE`, `REPO_COMPONENT`, `PACKAGE` | `apt-cache policy` | APT, after adding the repository and key |
+| `github` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET`, `ASSET_EXTRA` (repeatable) | Latest release tag | Release asset matching `ASSET` |
+| `gitlab` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET` | Latest gitlab.com release | Release asset |
+| `external` | `RESOLVER` or a `resolve.sh` hook | Printed by the resolver | URL printed by the resolver |
+| `git` | `REPOSITORY_URL`, optional `BRANCH` | `git ls-remote` | Clone |
+
+`PACKAGE` may be comma-separated; every installed candidate is checked and upgraded.
+
+`external` resolution:
+
+- `RESOLVER=jetbrains` (with `PRODUCT_CODE=IIU`) or `RESOLVER=hashicorp` (with `PRODUCT=vault`) selects a shared
+  resolver in `lib/vendor/`.
+- Without `RESOLVER`, the module ships `resolve.sh`, a read-only script that prints `KEY=value` lines: `VERSION`,
+  `URL`, optional `SHA256`, and optional `EXTRA_URL` (repeatable). The same output serves `mp outdated` and the
+  download, so v1's separate `latest.sh` and resolver files merge into one.
+
+## Strategies
+
+`STRATEGY` answers "how is the artifact put on the system". Install, upgrade and removal all follow from it.
+
+| `STRATEGY` | Valid sources | Extra keys | Install | Upgrade | Remove |
+|---|---|---|---|---|---|
+| `package` | `native`, `ppa`, `apt` | none | `apt-get install` | `apt-get install --only-upgrade` | `apt-get remove` (`purge` with `--purge`) and drop the PPA or repository |
+| `deb` | `github`, `gitlab`, `external` | `DEB_PACKAGE` (dpkg name, for removal) | Install the downloaded `.deb` | Same | `apt-get remove DEB_PACKAGE` |
+| `archive` | same as `deb` | `ARCHIVE_ROOT`, `BIN` (repeatable), `DESKTOP`, `KEEP` (repeatable) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP` paths over; refused while a process runs from the dir | Delete what the registry recorded |
+| `binary` | same as `deb` | `BIN_NAME` | Place the binary, link it | Replace the binary | Delete what the registry recorded |
+| `pipx` | `native` (PyPI) | `PIPX_PACKAGE` | `pipx install` | `pipx upgrade` | `pipx uninstall` |
+| `git` | `git` | `BUILD` (optional hook name) | Clone | `pull --ff-only`, refusing tracked edits; roll back on a failed `post-install.sh` | Delete the clone |
+| `script` | any | none | Module `install.sh` | Module `upgrade.sh` | Module `remove.sh` |
+
+Every strategy records in the registry what it created: install path, links, desktop entries, packages, PPAs and
+repositories. Removal is generic: it deletes exactly what the registry lists.
+
+## Downloads
+
+`aria2c` and `curl` are both required; there is no fallback between them.
+
+- **`aria2c` downloads every artifact** (`.deb`, archives, binaries, `ASSET_EXTRA`, `EXTRA_URL`): several connections,
+  resume (`-c`), redirects. Files land in `MP_CACHE_DIR`.
+- **`curl -fsSL` reads text**: GitHub and GitLab API responses, checksum files, APT keys, and anything a resolver reads.
+  `aria2c` cannot write to stdout, so it never replaces these.
+- **Checksums are verified by `mp`** with `sha256sum`, not by `aria2c --checksum`, so every source gets the same check
+  and the same error message.
+- `mp install`, `mp upgrade` and `mp doctor` fail when either tool is missing and point to `install.sh`.
+
+SourceForge is not a source. A module whose file is hosted there uses `SOURCE=external` and a `resolve.sh`.
+
+## Hooks
+
+A module ships a script only to add behavior. All hooks are optional except the `script` strategy's three.
+
+| Hook | Runs | Purpose |
+|---|---|---|
+| `resolve.sh` | `SOURCE=external` without `RESOLVER` | Print `VERSION`, `URL`, `SHA256`, `EXTRA_URL` |
+| `choices.sh` | Before asking a `choice` or `multi` question that has no `choices` | Receives the question name; prints `value<TAB>label` lines (for example the Nerd Font family list) |
+| `installed.sh` | Detection | Exit 0 when installed, 1 when not; replaces the default check |
+| `pre-install.sh` | After download, before the strategy, on install and upgrade | Prepare (for example a vendor-specific key) |
+| `post-install.sh` | After the strategy, on install and upgrade | Extra steps (for example Lapce's tree-sitter grammars); `MP_ACTION` is `install` or `upgrade` |
+| `pre-remove.sh`, `post-remove.sh` | Around removal | Extra cleanup; `MP_PURGE` is `1` with `--purge` |
+| `install.sh`, `upgrade.sh`, `remove.sh` | `STRATEGY=script` only | Full control |
+
+Hooks run with strict mode and receive `MP_ID`, `MP_ACTION`, `MP_PURGE`, `MP_VERSION`, `MP_DOWNLOAD_DIR`,
+`MP_INSTALL_DIR` and one `ANSWER_<NAME>` per question. They source libraries through `MP_LIB`. Temporary state
+cleanup belongs to the framework, so v1's 104 `cleanup.sh` files disappear.
+
+Helpers shared by one module's hooks go in `modules/<id>/lib.sh`, sourced only by that module's hooks. Code two
+modules need goes to `lib/`.
+
+Default detection when there is no `installed.sh`: `package`, `deb` and `pipx` ask dpkg or pipx; the other strategies
+check that the registry exists and its install path is still present.
+
+## Questions and answers
+
+Modules declare questions; they never call prompt functions. Questions live in an optional
+`modules/<id>/questions.json`, read with `jq`, because they need structure that flat `KEY=value` lines express badly:
+lists of choices, bounds, patterns and conditions. Everything else stays in `module.conf`.
+
+```ini
+# modules/vscode/module.conf
+NAME="Visual Studio Code"
+DESCRIPTION="Microsoft's extensible source-code editor."
+CATEGORY="ide"
+TAG="editor"
+VENDOR="microsoft"
+ALIAS="code"
+SOURCE="apt"
+REPO_KEY_URL="https://packages.microsoft.com/keys/microsoft.asc"
+REPO_URL="https://packages.microsoft.com/repos/code"
+REPO_SUITE="stable"
+REPO_COMPONENT="main"
+STRATEGY="package"
+PACKAGE="{CHANNEL}"
+```
+
+```json
+{
+  "questions": [
+    {
+      "name": "CHANNEL",
+      "type": "choice",
+      "prompt": "Which Visual Studio Code channel do you want to install?",
+      "choices": [
+        { "value": "code", "label": "Stable (code, recommended)" },
+        { "value": "code-insiders", "label": "Insiders (code-insiders)" }
+      ],
+      "default": "code"
+    }
+  ]
+}
+```
+
+More shapes, for example a database module:
+
+```json
+{
+  "questions": [
+    { "name": "CUSTOM_PORT", "type": "confirm", "prompt": "Use a port other than 3306?", "default": false },
+    { "name": "PORT", "type": "number", "prompt": "Port", "min": 1024, "max": 65535, "default": 3306,
+      "when": { "CUSTOM_PORT": true } },
+    { "name": "DATA_DIR", "type": "text", "prompt": "Data directory", "pattern": "^/", "default": "/var/lib/mysql" },
+    { "name": "ROOT_PASSWORD", "type": "secret", "prompt": "Root password", "min_length": 12 },
+    { "name": "TOOLS", "type": "multi", "prompt": "Extra tools", "min": 0,
+      "choices": [ { "value": "shell", "label": "MySQL Shell" }, { "value": "workbench", "label": "Workbench" } ],
+      "default": [] }
+  ]
+}
+```
+
+| Field | Applies to | Meaning |
+|---|---|---|
+| `name` | all, required | `^[A-Z][A-Z0-9_]*$`, unique in the file; the placeholder `{NAME}` and `ANSWER_<NAME>` use it |
+| `type` | all, required | `choice`, `multi`, `text`, `number`, `confirm` or `secret` |
+| `prompt` | all, required | Question text |
+| `choices` | `choice`, `multi` | Array of `{ "value", "label" }`; when absent, `choices.sh` provides them |
+| `default` | all but `secret` | Same type as the answer: string, number, boolean, or array for `multi` |
+| `min`, `max` | `number`; `multi` (number of selections) | Inclusive bounds |
+| `min_length`, `max_length` | `text`, `secret` | Length bounds |
+| `pattern` | `text` | Bash extended regular expression the answer must match |
+| `when` | all | Object of `NAME: value` pairs naming earlier questions; the question is asked only when every answer matches (for `multi`, when it contains the value; `true`/`false` match a `confirm`). Otherwise it is not asked and its answer is its `default`, or empty without one. |
+
+Answers reach hooks and placeholders as text: `multi` is comma-separated, `confirm` is `1` or `0`. On the command
+line a name is case-insensitive (`--set vscode.channel=insiders`), and `confirm` accepts `yes`/`no`, `true`/`false`
+or `1`/`0`. Every validation rule applies to an answer from any source, not only to prompts. The contract tests check
+each `questions.json` against these fields with `jq`.
+
+Every answer is known before sudo is cached and before any download. Each is resolved in this order:
+
+1. `--set <id>.<name>=<value>` on the command line.
+2. `--answers <file>`, a `module.conf`-style file of `<ID>.<NAME>=value` lines.
+3. The answer recorded in the registry by the last install, for `mp upgrade` and re-installs.
+4. A plain terminal prompt, when stdin is a terminal and `--non-interactive` is not given.
+5. The question's `default`. A question with no default and no answer is an error.
+
+Secrets are never accepted through `--set` (visible in `ps`) and never recorded. They come from a terminal prompt or
+`--set-file <id>.<name>=<path>`.
+
+Confirmations that belong to `mp` itself (the install plan, upgrades, `PURGE` for `mp remove --purge`) stay in the
+core and are skipped with `-y`; without a terminal and without `-y` they exit 2.
+
+## Commands
+
+| Command | Purpose | Machine output |
+|---|---|---|
+| `mp install <id\|alias>...` | Plan, ask, confirm, install | |
+| `mp plan <...>` | Show what `install` would do, read-only | `--porcelain` |
+| `mp remove <...> [--purge]` | Remove what the registry recorded | |
+| `mp outdated [<...>]` | Compare installed and latest versions | `--porcelain` |
+| `mp upgrade [<...>] [-y]` | Upgrade outdated modules | |
+| `mp list [--category C] [--tag T] [--vendor V] [--installed]` | List modules | `--porcelain` |
+| `mp info <...>` | Metadata, registry, questions | `--porcelain` |
+| `mp questions <...>` | Questions that `install` would ask, with current defaults | `--json` |
+| `mp doctor [--offline]` | Environment checks | |
+| `mp self-update` | Update `mp` itself | |
+| `mp help [command]` | Help | |
+
+Common options: `-y`, `--non-interactive`, `--set`, `--set-file`, `--answers`, `--force`.
+
+`mp self-update` runs `git pull --ff-only` on the clone at `MP_ROOT` and prints the old and new commit. It refuses
+when the clone has tracked edits or cannot fast-forward, and never touches installed modules, links or state.
+Re-running `install.sh` does the same fast-forward.
+
+`--porcelain` prints tab-separated rows on stdout, logs only on stderr, never prompts, and is covered by tests.
+`mp questions --json` follows the same rules but prints one JSON document, `{ "modules": [ { "id", "questions" } ] }`,
+with each question as in `questions.json` plus resolved `choices` and the current `default`, because questions do not
+fit in rows. These two are the only interfaces other programs may rely on.
+
+## `mp-ui`
+
+`ui/mp-ui` is a separate whiptail frontend, linked as `~/.local/bin/mp-ui` by `install.sh`.
+
+1. `mp list --porcelain` builds the command and module menus.
+2. `mp questions --json <ids>` lists the questions, which `mp-ui` reads with `jq` and renders with whiptail.
+3. It runs `exec mp install -y --non-interactive --set … <ids>` (or the matching `remove`, `upgrade` command).
+
+`mp-ui` never sources `mp` libraries. It can be deleted without touching `mp`.
+
+## `install.sh`
+
+The `curl | bash` installer for `mp` itself, modeled on rclonex `install.sh`. It replaces v1's `bootstrap.sh`.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hadi-susanto/mint-provisioner/main/install.sh | bash
+curl -fsSL .../install.sh | bash -s -- --dir ~/apps/mint-provisioner
+./install.sh                     # inside a clone: uses that clone
+```
+
+Options: `[--dir DIR] [--branch B] [--bin-dir DIR] [-y] [--no-deps] [--force] [--uninstall]`.
+
+- Clone location: `--dir`, else `MP_DIR`, else `${XDG_DATA_HOME:-~/.local/share}/mint-provisioner`, like other
+  git-cloned tools (`NVM_DIR`, `PYENV_ROOT`). Made absolute first. Over SSH when GitHub accepts the user's key, else
+  HTTPS. An existing mint-provisioner clone there is fast-forwarded; any other existing path is refused.
+- Links `mp` and `mp-ui` into `--bin-dir`, else `MP_BIN_DIR`, else `~/.local/bin`, without sudo. An existing file or
+  link is replaced only with `--force` or when it already points to this clone. It never edits rc files. When the bin
+  directory is not on `PATH` it warns, and explains that the stock `~/.profile` adds `~/.local/bin` only when it exists
+  at login, so a newly created one needs a new login (or `source ~/.profile`).
+- Installs missing dependencies (`git`, `jq`, `curl`, `aria2`, `bash-completion`) with `sudo apt-get install` after a
+  confirmation; `-y` skips it, `--no-deps` only warns. It is the only place outside a module install that runs sudo.
+- Links `completion/mp.bash` into the bash-completion user directory (problems only warn) and prints the zsh `fpath`
+  line. It never edits rc files.
+- Refuses to run as root and refuses Bash older than 4.4.
+- Its guards and `main` run only when executed or piped, not when sourced, so tests can source it.
+- Standalone: its own small log helpers, no `lib/`.
+- `--uninstall` removes only the links that point into a mint-provisioner clone, and prints how to remove the clone,
+  state and cache. It never deletes software that `mp` installed.
+
+## Repository layout
+
+```
+README.md               user docs landing page
+AGENTS.md               Bash coding rules for every script
+CLAUDE.md               agent context: doc map, layout, validation
+mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES; execs cmd/main.sh
+install.sh              curl | bash installer
+cmd/                    one script per command; cmd/main.sh routes explicitly
+lib/core/               log, args, conf parser, module loader, resolver, registry, state, answers, prompt
+lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
+lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
+lib/integrate/          desktop entries, symlinks, PATH, fonts
+lib/strategy/           package, deb, archive, binary, pipx, git, script
+lib/vendor/             shared resolvers: jetbrains, hashicorp
+categories/             <category-id>.conf: NAME, DESCRIPTION, ICON
+modules/<id>/           module.conf, optional questions.json and hooks
+ui/mp-ui                whiptail frontend
+tools/gen-catalog       writes docs/catalog/; --check fails when it is stale
+tests/                  harness, mocks, test_*.sh
+completion/             bash and zsh
+docs/                   this design, specs/ (one per phase), user docs, generated catalog
+```
+
+Library rules carried over from v1: sourced only, no strict mode change, a `_LOADED` guard, documented public
+functions. New rules: **no side effects when sourced** (no checks, no `readonly` derived from the environment, no
+directory creation), and every directory comes from a function that honors an override variable.
+
+## Directories
+
+| Variable | Default | Content |
+|---|---|---|
+| `MP_CONFIG_DIR` | `$XDG_CONFIG_HOME/mint-provisioner` | Optional `mp.conf` and answers files |
+| `MP_STATE_DIR` | `$XDG_STATE_HOME/mint-provisioner` | `registry/<id>.conf`, per-run state |
+| `MP_CACHE_DIR` | `$XDG_CACHE_HOME/mint-provisioner` | Downloads |
+| `MP_INSTALL_DIR` | `~/.local/opt` | Where `archive`, `binary` and `git` modules install, one folder per module (`~/.local/opt/<id>`). Independent of the clone location. |
+
+A registry file uses the `module.conf` format: `VERSION`, `INSTALL_PATH`, repeatable `LINK`, `DESKTOP`, `PACKAGE`,
+`APT_SOURCE`, and one `ANSWER_<NAME>` per non-secret answer.
+
+## Tests
+
+The harness follows rclonex `tests/lib/harness.sh` rather than adding bats-core:
+
+- Each `test_*` function runs in a subshell with `set -e` and a fresh sandbox: temporary `HOME` and `MP_*_DIR`,
+  and `tests/mocks/` first on `PATH`.
+- Mocks record their arguments and return canned output for `curl`, `aria2c`, `apt-get`, `apt-cache`, `dpkg`,
+  `dpkg-query`, `sudo`, `pipx`, `git`, `gpg`, `xdg-desktop-menu`. API responses live in `tests/fixtures/`.
+
+Test layers:
+
+1. **Unit:** conf parser, resolver, answers, registry, each fetcher and strategy against mocks.
+2. **Commands:** `mp` end to end in the sandbox, including every `--porcelain` and `--json` output.
+3. **Contract, over every module:** `module.conf` parses; keys are valid for its `SOURCE` and `STRATEGY`; category
+   exists and every category is used; `questions.json` matches the schema and every `{NAME}` placeholder names a
+   question; a question without `choices` has `choices.sh`; IDs and aliases are unique; `script` modules ship their three hooks;
+   every hook has strict mode; shellcheck passes; `tools/gen-catalog --check` passes.
+4. **Optional integration:** real installs inside a Mint or Ubuntu container, in CI only.
+
+The contract layer replaces v1's manual "Sync Check Procedure".
+
+## Generated catalog
+
+`tools/gen-catalog` reads `categories/*.conf` and every `module.conf`, and writes:
+
+- `docs/catalog/<category>.md`, one page per category: a heading `<ICON> <NAME>`, the category `DESCRIPTION`, then one
+  entry per module of that category, sorted by ID: name (linked to `HOMEPAGE`), ID, aliases, tags, source, and
+  `DESCRIPTION`, followed by the module's `modules/<id>/NOTES.md` when it has one.
+- `docs/catalog/README.md`: the total count and one row per category (icon, linked name, description, module count).
+
+Output is deterministic (sorted, no dates), so `--check` can compare it with the committed files. No document holds a
+hand-written module count.
+
+## Install flow
+
+1. Resolve arguments to IDs (ID or alias); an unknown argument stops the run with exit 2. Load and validate each
+   `module.conf`.
+2. Detect installed modules; skip them unless `--force`.
+3. Resolve every answer and substitute placeholders.
+4. Print the plan and confirm (`-y` skips).
+5. Cache sudo.
+6. For each module: resolve the source, download and verify, `pre-install.sh`, strategy, `post-install.sh`, write
+   the registry. Framework cleanup always runs, also after a failure.
+7. Print the summary; exit non-zero when any module failed.
+
+`mp upgrade` runs steps 5 and 6 with the strategy's upgrade action and the recorded answers.
+
+## Milestones
+
+Each milestone is a phase with its own spec in `docs/specs/` (see `docs/specs/README.md`).
+
+1. Core: conf parser, logging, args, test harness, contract tests, `mp list`, `mp info`.
+2. APT family: `native`, `ppa`, `apt` sources; `package` strategy; questions and answers; `mp install`, `plan`,
+   `remove`.
+3. Downloads: `github` and `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade`.
+4. `external` with `resolve.sh`, the jetbrains and hashicorp resolvers; `pipx`, `git`, `script` strategies.
+5. Port the v1 catalog in batches by strategy, each batch with its contract tests green.
+6. `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main`.
+
+## Open questions
+
+- Dependencies between modules (`REQUIRES=`, repeatable), or none at all.
+- Architectures other than amd64: an `ASSET_ARM64` key, or an `{ARCH}` placeholder in `ASSET`.
+- Whether the answers file should also hold global options such as `-y` defaults.
