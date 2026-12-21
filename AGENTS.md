@@ -147,9 +147,9 @@ arithmetically, failing under `set -u` with `URL: unbound variable`.
 ## Return and Exit Statements
 
 Functions, including `main`, end with `return`, never `exit`. `exit` is allowed only in top-level code outside any
-function, such as a guard in the `mp` entrypoint or the root `install.sh` that runs before `main`, or a module hook that
-defines no functions (see Shell Script Structure). The script's final `main "$@"` turns `main`'s status into the
-exit status.
+function, such as the Bash version guard in the `mp` entrypoint, a guard in the root `install.sh` that runs before
+`main`, or a module hook that defines no functions (see Shell Script Structure). The script's final `main "$@"`
+turns `main`'s status into the exit status.
 
 Place a blank line before standalone `return` and `exit` statements when they follow another statement in the same
 block.
@@ -300,6 +300,11 @@ All executable-style shell scripts follow a consistent entry-point structure.
   still use the `main()` entry-point pattern.
 * Exception: a module hook that defines no functions may omit `main()` and run top to bottom, using `exit` instead of
   `return`. Once a hook defines a function, put its flow in `main()`.
+* Exception: the `mp` entrypoint defines no functions. It runs top to bottom (strict mode, the Bash version guard,
+  the exported paths) and ends with `exec bash "$MP_CMD/main.sh" "$@"`.
+* Exception: test files (`tests/test_*.sh` and the test files under `tests/fixtures/`) define `test_*` functions and
+  end with `run_tests` instead of `main "$@"`. `tests/lib/harness.sh` is sourced like a library but owns the test
+  process: it may set traps and shell options.
 
 Example structure:
 
@@ -354,7 +359,7 @@ After modifying Bash files:
   that writes through a nameref (or whose array is only used through one), adding `SC2153` when it misreads an option
   key as a misspelled variable, never as a file-wide or `.shellcheckrc` disable.
 - Run `tests/run.sh` and add tests for new behavior. The runner's sandbox provides the mocks and temporary
-  directories.
+  directories. `tools/check` runs ShellCheck and the tests in one step, as CI does.
 - After a module or category change, run `tools/gen-catalog` and commit the generated docs; `tests/run.sh` fails
   when they are stale.
 - Do not perform real package installation or system configuration as part of routine validation.
