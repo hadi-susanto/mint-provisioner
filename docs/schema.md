@@ -1,0 +1,256 @@
+# module.conf schema
+
+Every module is a folder `modules/<id>/` with a `module.conf`. This page lists the keys `module.conf` may hold, per
+`SOURCE` (where the latest version and the artifact come from) and `STRATEGY` (how the artifact is put on the system).
+`lib/core/schema.sh` holds the same schema, and `tests/test_schema.sh` fails when this page and the schema disagree.
+
+**Status** says from which phase a source or strategy installs. The loader and the contract tests accept every key
+listed here since phase 01, so a module can be written and checked before its strategy exists.
+
+## Format
+
+```ini
+# modules/htop/module.conf
+NAME=htop
+DESCRIPTION="Interactive process viewer."
+CATEGORY=tui
+SOURCE=native
+STRATEGY=package
+PACKAGE=htop
+```
+
+- One `KEY=value`, `KEY="value"` or `KEY='value'` per line. Keys and `#` comments start in the first column, and
+  nothing surrounds `=` (D48). Blank lines may hold spaces.
+- The file is data: never sourced, no escapes, no variable expansion, no inline comments.
+- A value is never empty (D47). Leave an optional key out instead of writing `KEY=`.
+- A repeatable key repeats the line, one value per line. Never put a comma list in one value.
+- `ALIAS`, `TAG`, `VENDOR` and `CATEGORY` use the ID format: lowercase letters, digits and `-`, starting with a letter
+  or a digit (D5).
+- No value contains a tab.
+- A key that is not listed for the module's source and strategy is an error, and so is a missing required key.
+- From phase 02, a value may contain `{NAME}`, where `NAME` is a question in the module's `questions.json`.
+
+## Common keys
+
+Every module may use these, whatever its source and strategy.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `NAME` | yes | | Display name |
+| `DESCRIPTION` | yes | | One sentence, shown by `mp list`, `mp info` and the catalog |
+| `CATEGORY` | yes | | A category ID; `categories/<id>.conf` must exist |
+| `TAG` | | yes | Free tag in the ID format, used by `mp list --tag` |
+| `VENDOR` | | | Vendor in the ID format, used by `mp list --vendor` |
+| `HOMEPAGE` | | | Project page, starting with `https://` |
+| `ALIAS` | | yes | Extra name the resolver accepts; unique in the catalog and never another module's ID |
+| `CLI` | | | Command the module provides, shown by `mp info` |
+| `SOURCE` | yes | | One of the sources below |
+| `STRATEGY` | yes | | One of the strategies below, valid with the source |
+| `UPDATE` | | | `none` keeps the module out of `mp outdated` and `mp upgrade` (from phase 03) |
+| `PURGE_PATH` | | yes | Path relative to `$HOME`, may end in a glob, deleted by `mp remove --purge` (from phase 02) |
+
+## Sources
+
+### `native`
+
+Status: phase 02. Latest version: `apt-cache policy`. Packages from the distribution's own repositories.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `PACKAGE` | yes | yes | APT package name; every line is installed |
+
+### `ppa`
+
+Status: phase 02. Latest version: `apt-cache policy`, after adding the PPA.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `PPA` | yes | | Launchpad PPA as `owner/name`, without `ppa:` |
+| `PACKAGE` | yes | yes | APT package name; every line is installed |
+
+### `apt`
+
+Status: phase 02. Latest version: `apt-cache policy`, after adding the repository. A third-party APT repository,
+written as a deb822 `.sources` file with its key in `/etc/apt/keyrings/`.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `REPO_KEY_URL` | yes | | URL of the repository's signing key |
+| `REPO_URL` | yes | | Repository URL |
+| `REPO_SUITE` | yes | | Suite, such as `stable` |
+| `REPO_COMPONENT` | yes | | Component, such as `main` |
+| `PACKAGE` | yes | yes | APT package name; every line is installed |
+
+### `github`
+
+Status: phase 03. Latest version: the latest release tag.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `REPOSITORY` | yes | | Repository as `owner/name` |
+| `ASSET` | yes | | Glob matching exactly one release asset; may contain `{VERSION}` |
+| `SHA256_ASSET` | | | Release asset holding the SHA256 checksum |
+| `ASSET_EXTRA` | | yes | Glob of another release asset to download with `ASSET` |
+
+### `gitlab`
+
+Status: phase 03. Latest version: the latest gitlab.com release.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `REPOSITORY` | yes | | Project path on gitlab.com |
+| `ASSET` | yes | | Glob matching exactly one release asset; may contain `{VERSION}` |
+| `SHA256_ASSET` | | | Release asset holding the SHA256 checksum |
+
+### `external`
+
+Status: phase 04. Latest version and URL: a shared resolver named by `RESOLVER`, or the module's `resolve.sh` hook
+when `RESOLVER` is absent. Which keys each resolver needs is checked from phase 04.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `RESOLVER` | | | Shared resolver: `jetbrains` or `hashicorp` |
+| `PRODUCT_CODE` | | | JetBrains product code, such as `IIU` (`RESOLVER=jetbrains`) |
+| `RELEASE_TYPE` | | | JetBrains release type: `release` (default) or `eap` |
+| `PRODUCT` | | | HashiCorp product, such as `vault` (`RESOLVER=hashicorp`) |
+
+### `pypi`
+
+Status: phase 04. Latest version: PyPI `info.version` of the `pipx` strategy's `PIPX_PACKAGE`. Only valid with the
+`pipx` strategy.
+
+This source has no keys of its own.
+
+### `git`
+
+Status: phase 04. Latest version: `git ls-remote`.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `REPOSITORY_URL` | yes | | Clone URL, starting with `https://` |
+| `BRANCH` | | | Branch to follow; default: the remote's default branch |
+| `SHALLOW` | | | `1` (default) for a shallow clone, `0` for a full one |
+
+## Strategies
+
+### `package`
+
+Status: phase 02. Valid sources: `native`, `ppa`, `apt`. Installs every `PACKAGE` with `apt-get install`; upgrades
+with `--only-upgrade`; removal also drops the PPA or repository.
+
+This strategy has no keys of its own.
+
+### `deb`
+
+Status: phase 03. Valid sources: `github`, `gitlab`, `external`. Installs the downloaded `.deb`.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `DEB_PACKAGE` | yes | | dpkg package name, used for detection and removal |
+
+### `archive`
+
+Status: phase 03. Valid sources: `github`, `gitlab`, `external`. Extracts into `MP_INSTALL_DIR/<id>`, links the
+commands, writes a desktop entry; upgrades by a staged extract and a directory swap.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `ARCHIVE_ROOT` | | | Path inside the archive to use as the install root; `*` strips a single top-level folder |
+| `BIN` | | yes | Command to link: `<path>` or `<path>:<link name>`, relative to the install folder |
+| `DESKTOP_EXEC` | | | Desktop entry `Exec`, relative to the install folder |
+| `DESKTOP_ICON` | | | Desktop entry icon, relative to the install folder |
+| `DESKTOP_CATEGORIES` | | | Desktop entry `Categories` |
+| `DESKTOP_WM_CLASS` | | | Desktop entry `StartupWMClass` |
+| `KEEP_PATH` | | yes | Path relative to the install folder, copied from the old tree into the new one on upgrade |
+
+### `binary`
+
+Status: phase 03. Valid sources: `github`, `gitlab`, `external`. Places a single executable and links it.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `BIN_NAME` | yes | | Link name; the file is installed as `MP_INSTALL_DIR/<id>/<BIN_NAME>` |
+
+### `pipx`
+
+Status: phase 04. Valid sources: `pypi`, `github`. Installs a Python application with pipx; with `github`, from
+`git+https://github.com/<REPOSITORY>@<tag>`.
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `PIPX_PACKAGE` | yes | | pipx package name, used by install, `pipx inject` and `pipx uninstall`; the PyPI name with `pypi` (D49) |
+| `PIPX_INJECT` | | yes | Extra package injected into the venv |
+| `PIPX_PYTHON` | | | Python interpreter for the venv |
+
+### `git`
+
+Status: phase 04. Valid sources: `git`. Clones the repository; upgrades with `pull --ff-only`. Builds run in the
+module's `post-install.sh`.
+
+This strategy has no keys of its own.
+
+### `script`
+
+Status: phase 04. Valid sources: any. The module ships `install.sh`, `upgrade.sh` and `remove.sh`. The source still
+supplies the latest version.
+
+This strategy has no keys of its own.
+
+## Valid pairs
+
+| `STRATEGY` | `native` | `ppa` | `apt` | `github` | `gitlab` | `external` | `pypi` | `git` |
+|---|---|---|---|---|---|---|---|---|
+| `package` | yes | yes | yes | | | | | |
+| `deb` | | | | yes | yes | yes | | |
+| `archive` | | | | yes | yes | yes | | |
+| `binary` | | | | yes | yes | yes | | |
+| `pipx` | | | | yes | | | yes | |
+| `git` | | | | | | | | yes |
+| `script` | yes | yes | yes | yes | yes | yes | yes | yes |
+
+## Examples
+
+A third-party APT repository with a question (phase 02):
+
+```ini
+NAME="Visual Studio Code"
+DESCRIPTION="Microsoft's extensible source-code editor."
+CATEGORY=ide
+TAG=editor
+VENDOR=microsoft
+ALIAS=code
+SOURCE=apt
+REPO_KEY_URL="https://packages.microsoft.com/keys/microsoft.asc"
+REPO_URL="https://packages.microsoft.com/repos/code"
+REPO_SUITE=stable
+REPO_COMPONENT=main
+STRATEGY=package
+PACKAGE="{CHANNEL}"
+```
+
+A GitHub release archive (phase 03):
+
+```ini
+NAME="Apache Maven"
+DESCRIPTION="Build tool for Java projects."
+CATEGORY=dev
+SOURCE=github
+REPOSITORY=apache/maven
+ASSET="apache-maven-{VERSION}-bin.tar.gz"
+STRATEGY=archive
+ARCHIVE_ROOT="*"
+BIN=bin/mvn
+KEEP_PATH=conf/settings.xml
+KEEP_PATH=conf/toolchains.xml
+```
+
+A Python application from PyPI (phase 04):
+
+```ini
+NAME=pgcli
+DESCRIPTION="PostgreSQL CLI with autocompletion and syntax highlighting."
+CATEGORY=db
+SOURCE=pypi
+STRATEGY=pipx
+PIPX_PACKAGE=pgcli
+```
