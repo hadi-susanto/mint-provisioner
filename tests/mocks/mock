@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Generic mock, linked into each test sandbox under every name in HARNESS_MOCKS (tests/lib/harness.sh).
+#
+# Every call appends "<name> <args quoted with %q>" to $MOCK_LOG. In this phase every mock is a guard: it refuses to
+# run, and the harness fails any test whose mock log is not empty. Replies arrive with phase 02.
+
+main() {
+    local name="${0##*/}"
+
+    if [[ -n "${MOCK_LOG:-}" ]]; then
+        {
+            printf '%s' "$name"
+
+            if (( $# > 0 )); then
+                printf ' %q' "$@"
+            fi
+
+            printf '\n'
+        } >> "$MOCK_LOG"
+    fi
+
+    printf 'mock: %s must not run in tests\n' "$name" >&2
+
+    return 1
+}
+
+main "$@"

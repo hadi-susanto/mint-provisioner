@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# The single developer and CI check (D12): ShellCheck on every Bash file, then every test, stopping at the first
+# failure.
+#
+# Usage: tools/check
+#
+# Exit status: the status of the first failing step, 2 when given arguments, 0 when everything passed.
+
+main() {
+    local root
+
+    if (( $# > 0 )); then
+        printf '[ERR ] tools/check takes no arguments; run tests/run.sh <file>... for single test files\n' >&2
+
+        return 2
+    fi
+
+    root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+
+    "$root/tools/shellcheck-all" || return $?
+    "$root/tests/run.sh" || return $?
+}
+
+main "$@"
