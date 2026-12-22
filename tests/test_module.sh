@@ -355,4 +355,19 @@ test_other_caller_variable_names_work() {
     assert_eq "htop" "${module[NAME]}"
 }
 
+test_module_folder_that_is_not_a_folder_is_an_error() {
+    use_lib core/module.sh
+    local -a ids
+    local value
+
+    : > "$SANDBOX/file"
+
+    for value in "$SANDBOX/missing" "$SANDBOX/file"; do
+        MP_MODULES="$value" run_cmd module_ids ids
+
+        assert_status 1
+        assert_contains "$RUN_STDERR" "MP_MODULES is not a folder: $value"
+    done
+}
+
 run_tests

@@ -217,4 +217,23 @@ test_unset_categories_folder_is_an_error() {
     assert_eq "[ERR ] MP_CATEGORIES is not set" "$RUN_STDERR"
 }
 
+test_category_folder_that_is_not_a_folder_is_an_error() {
+    use_lib core/category.sh
+    local -a ids
+    local value
+
+    : > "$SANDBOX/file"
+
+    for value in "$SANDBOX/missing" "$SANDBOX/file"; do
+        MP_CATEGORIES="$value" run_cmd category_ids ids
+
+        assert_status 1
+        assert_contains "$RUN_STDERR" "MP_CATEGORIES is not a folder: $value"
+
+        MP_CATEGORIES="$value" run_cmd category_exists cli
+
+        assert_status 1
+    done
+}
+
 run_tests
