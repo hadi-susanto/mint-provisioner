@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=tests/lib/harness.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
+
+# A copy of the basic catalog in the sandbox, for tests that change it.
+__copy_catalog() {
+    cp -r -- "$HARNESS_TESTS_DIR/fixtures/catalogs/basic" "$SANDBOX/catalog"
+    export MP_MODULES="$SANDBOX/catalog/modules"
+    export MP_CATEGORIES="$SANDBOX/catalog/categories"
+}
+
+test_block_shows_every_key_in_order_with_aligned_labels() {
+    local expected
+
+    use_catalog basic
+    printf -v expected '%s\n' \
+        "ID:             vscode" \
+        "Name:           Visual Studio Code" \
+        "Description:    Microsoft's extensible source-code editor." \
+        "Category:       Development (dev)" \
+        "Vendor:         microsoft" \
+        "Homepage:       https://code.visualstudio.com" \
+        "Aliases:        code, visual-studio-code" \
+        "Tags:           editor, java" \
+        "CLI:            code" \
+        "Source:         apt" \
+        "Strategy:       package" \
+        "Purge paths:    .config/Code, .vscode" \
+        "REPO_KEY_URL:   https://packages.microsoft.com/keys/microsoft.asc" \
+        "REPO_URL:       https://packages.microsoft.com/repos/code" \
+        "REPO_SUITE:     stable" \
+        "REPO_COMPONENT: main" \
+        "PACKAGE:        code"
+
+    mp_run info vscode
+
+    assert_status 0
+    assert_eq "${expected%$'\n'}" "$RUN_STDOUT"
+    assert_eq "" "$RUN_STDERR"
+}
+
+test_aliases_resolve_and_modules_follow_argument_order_once() {
+    use_catalog basic
+
+    mp_run info code htop vscode
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" $'PACKAGE:        code\n\nID:          htop'
+    assert_eq 2 "$(grep -c '^ID:' <<< "$RUN_STDOUT")"
+}
+
+test_porcelain_rows_follow_the_schema_order() {
+    local expected
+
+    use_catalog basic
+    printf -v expected 'apache-maven\t%s\t%s\n' \
+        NAME "Apache Maven" \
+        DESCRIPTION "Build tool for Java projects." \
+        CATEGORY dev \
+        TAG java \
+        SOURCE github \
+        STRATEGY archive \
+        REPOSITORY apache/maven \
+        ASSET "apache-maven-{VERSION}-bin.tar.gz" \
+        ARCHIVE_ROOT "*" \
+        BIN bin/mvn \
+        KEEP_PATH conf/settings.xml \
+        KEEP_PATH conf/toolchains.xml
+
+    mp_run info --porcelain apache-maven
+
+    assert_status 0
+    assert_eq "${expected%$'\n'}" "$RUN_STDOUT"
+}
+
+test_unknown_module_prints_nothing_and_exits_2() {
+    use_catalog basic
+
+    mp_run info htop nope
+
+    assert_status 2
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "module not found: nope"
+}
+
+test_usage_errors_exit_2() {
+    use_catalog basic
+
+    mp_run info
+    assert_status 2
+    assert_contains "$RUN_STDERR" "No module given"
+
+    mp_run info --porcelain
+    assert_status 2
+
+    mp_run info --bogus htop
+    assert_status 2
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "Unknown option: --bogus"
+}
+
+test_invalid_target_is_not_printed_and_exits_1() {
+    use_catalog broken
+
+    mp_run info half-done htop
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "ID:          htop"
+    assert_not_contains "$RUN_STDOUT" "half-done"
+    assert_contains "$RUN_STDERR" "[half-done]"
+}
+
+test_alias_collision_is_an_invalid_target() {
+    __copy_catalog
+    printf 'ALIAS=code\n' >> "$MP_MODULES/htop/module.conf"
+
+    mp_run info htop
+
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "[htop] alias code is also used by module vscode"
+}
+
+test_invalid_module_not_asked_for_keeps_exit_0() {
+    use_catalog broken
+
+    mp_run info htop
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "ID:          htop"
+    assert_contains "$RUN_STDERR" "[half-done]"
+}
+
+test_broken_category_file_shows_the_id_and_exits_1() {
+    __copy_catalog
+    printf 'NAME=x\n' > "$MP_CATEGORIES/tui.conf"
+
+    mp_run info htop
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "Category:    tui"
+    assert_contains "$RUN_STDERR" "tui.conf: missing required key DESCRIPTION"
+}
+
+test_folder_that_is_not_a_folder_is_an_error() {
+    use_catalog basic
+
+    MP_MODULES="$SANDBOX/missing" mp_run info htop
+
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "MP_MODULES is not a folder"
+}
+
+run_tests

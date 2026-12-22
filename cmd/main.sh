@@ -59,6 +59,9 @@ main() {
         help)
             exec bash "$MP_CMD/help.sh" "${args[@]}"
             ;;
+        info)
+            exec bash "$MP_CMD/info.sh" "${args[@]}"
+            ;;
         list)
             exec bash "$MP_CMD/list.sh" "${args[@]}"
             ;;

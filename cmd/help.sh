@@ -13,6 +13,7 @@ Usage: mp <command> [options]
 
 Commands:
   help    Show this overview or the help of a command
+  info    Show the details of modules
   list    List the modules
 
 Run 'mp help <command>' or 'mp <command> --help' for the help of a command.
@@ -49,6 +50,20 @@ Exit status: 1 when a module of the catalog is invalid, 2 on a usage error or an
 EOF
 }
 
+__print_info_help() {
+    cat <<'EOF'
+Usage: mp info <id|alias>... [--porcelain]
+
+Shows the details of one or more modules, in the order given.
+
+Options:
+  --porcelain  One id<TAB>key<TAB>value row per value, keys as in module.conf, for scripts
+  -h, --help   Show this help
+
+Exit status: 1 when a module asked for is invalid, 2 on a usage error or a module that is not found.
+EOF
+}
+
 ##
 # __print_command_help <command>
 #
@@ -63,6 +78,9 @@ __print_command_help() {
     case "$command" in
         help)
             __print_help_help
+            ;;
+        info)
+            __print_info_help
             ;;
         list)
             __print_list_help
