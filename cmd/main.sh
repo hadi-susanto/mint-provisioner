@@ -59,6 +59,12 @@ main() {
         help)
             exec bash "$MP_CMD/help.sh" "${args[@]}"
             ;;
+        info)
+            exec bash "$MP_CMD/info.sh" "${args[@]}"
+            ;;
+        list)
+            exec bash "$MP_CMD/list.sh" "${args[@]}"
+            ;;
         *)
             log_error "Unknown command: ${options[CMD]}. Run 'mp help' for the list of commands."
 

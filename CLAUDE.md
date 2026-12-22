@@ -56,7 +56,7 @@ user docs whenever behavior changes. Implemented specs stay as history.
 ## Layout
 
 ```
-mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES; execs cmd/main.sh
+mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES, MP_CATEGORIES; execs cmd/main.sh
 install.sh              curl | bash installer, standalone (sources no lib)
 cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, args, conf parser, module loader, resolver, registry, state, answers, prompt

@@ -25,7 +25,7 @@ source "$MP_LIB/core/id.sh"
 #   result_name    Indexed array to fill, reset first.
 #
 # Returns:
-#   1 when MP_CATEGORIES is not set.
+#   1 when MP_CATEGORIES is not set or is not a folder (D52).
 #
 # shellcheck disable=SC2034 # category_ids_ref fills the caller's array
 category_ids() {
@@ -60,7 +60,7 @@ category_ids() {
 #   result_name    Associative array to fill with the category's keys.
 #
 # Returns:
-#   1 when MP_CATEGORIES is not set, the ID is invalid, the category has no regular file (symlinks are refused), or
+#   1 when MP_CATEGORIES is not set or is not a folder, the ID is invalid, the category has no regular file (symlinks are refused), or
 #   the file is invalid or misses a required key.
 #
 # shellcheck disable=SC2034 # the key arrays are read through conf_read's namerefs
@@ -115,7 +115,7 @@ category_load() {
 #   id    Category ID.
 #
 # Returns:
-#   1 when the category has no file, the ID is invalid, or MP_CATEGORIES is not set (logged).
+#   1 when the category has no file, the ID is invalid, or MP_CATEGORIES is not set or is not a folder (logged).
 #
 category_exists() {
     local category_id="$1"
@@ -128,6 +128,12 @@ category_exists() {
 __category_dir_set() {
     if [[ -z "${MP_CATEGORIES:-}" ]]; then
         log_error "MP_CATEGORIES is not set"
+
+        return 1
+    fi
+
+    if [[ ! -d "$MP_CATEGORIES" ]]; then
+        log_error "MP_CATEGORIES is not a folder: $MP_CATEGORIES"
 
         return 1
     fi

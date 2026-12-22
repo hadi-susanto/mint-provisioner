@@ -1,6 +1,6 @@
 # 01b: Config Parser and Categories
 
-Status: Draft. Branch: `v2/01b-conf`. Depends on 01a.
+Status: Implemented. Branch: `v2/01b-conf`. Depends on 01a.
 
 ## Goal
 

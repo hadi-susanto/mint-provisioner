@@ -69,7 +69,7 @@ test_every_overview_command_routes_and_has_help() {
     local command
 
     mapfile -t commands < <(__overview_commands)
-    assert_eq "help" "${commands[*]}" "overview lists only implemented commands"
+    assert_eq "help info list" "${commands[*]}" "overview lists only implemented commands"
 
     for command in "${commands[@]}"; do
         mp_run help "$command"
@@ -86,7 +86,7 @@ test_unknown_command_exits_2() {
     local command
 
     # install is planned for a later spec, so it is unknown here (D10).
-    for command in nope install list; do
+    for command in nope install remove; do
         mp_run "$command"
 
         assert_status 2

@@ -17,4 +17,8 @@ export MP_ROOT="${__mp_path%/*}"
 export MP_CMD="$MP_ROOT/cmd"
 export MP_LIB="$MP_ROOT/lib"
 
+# A value that is already set is kept, so mp can be pointed at another catalog (D2). Empty means unset.
+export MP_CATEGORIES="${MP_CATEGORIES:-$MP_ROOT/categories}"
+export MP_MODULES="${MP_MODULES:-$MP_ROOT/modules}"
+
 exec bash "$MP_CMD/main.sh" "$@"

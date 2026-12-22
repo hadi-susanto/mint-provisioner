@@ -1,6 +1,6 @@
 # 01c: Modules, Schema and Resolver
 
-Status: Draft. Branch: `v2/01c-modules`. Depends on 01b.
+Status: Implemented. Branch: `v2/01c-modules`. Depends on 01b.
 
 ## Goal
 
@@ -190,7 +190,7 @@ valid and broken. ShellCheck runs through `tools/check`. The `questions.json` an
 
 ## Design changes
 
-To apply to `docs/v2-design.md` on `main-v2` once this spec is accepted:
+Applied to `docs/v2-design.md` (with 01d):
 
 - Sources table: `pypi` has no extra keys; strategies table: `pipx` requires `PIPX_PACKAGE`, the pipx package name
   (D49).

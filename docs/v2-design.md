@@ -68,7 +68,7 @@ answers) uses `jq`, and only for the modules a command actually targets.
 | Key | Required | Meaning |
 |---|---|---|
 | `NAME` | yes | Display name |
-| `DESCRIPTION` | yes | One sentence, used by `mp list`, `mp info` and the generated catalog |
+| `DESCRIPTION` | yes | One sentence, used by `mp info`, `mp list --porcelain` and the generated catalog |
 | `CATEGORY` | yes | A category ID: a file `categories/<id>.conf` must exist |
 | `TAG` | no, repeatable | One free tag per line, used by `mp list --tag` |
 | `VENDOR` | no | Vendor name, for display and `mp list --vendor` |
@@ -95,7 +95,7 @@ ICON="🧑‍💻"
 | Key | Required | Meaning |
 |---|---|---|
 | `NAME` | yes | Short display name, used by `mp list` and catalog headings |
-| `DESCRIPTION` | yes | One sentence, used by `mp list --category` and the catalog's category page |
+| `DESCRIPTION` | yes | One sentence, used by the catalog's category page |
 | `ICON` | no | One emoji, put before `NAME` in catalog headings and the catalog index; not shown by `mp` itself |
 
 New keys can be added later without touching modules. A module whose `CATEGORY` has no file is an error, and so is a
@@ -114,7 +114,7 @@ category file no module uses.
 | `github` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET`, `ASSET_EXTRA` (repeatable) | Latest release tag | The one release asset matching the glob `ASSET`, which may contain `{VERSION}` |
 | `gitlab` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET` | Latest gitlab.com release | Release asset |
 | `external` | `RESOLVER` or a `resolve.sh` hook | Printed by the resolver | URL printed by the resolver |
-| `pypi` | `PIPX_PACKAGE` | PyPI `info.version` | `pipx install` |
+| `pypi` | none (the version of the `pipx` strategy's `PIPX_PACKAGE`) | PyPI `info.version` | `pipx install` |
 | `git` | `REPOSITORY_URL`, optional `BRANCH`, `SHALLOW` (`1` default) | `git ls-remote` | Clone |
 
 `PACKAGE` is repeatable, one package per line; every line is installed. The registry records the installed packages,
@@ -137,9 +137,9 @@ and detection, upgrade and removal use that record (a package installed outside 
 |---|---|---|---|---|---|
 | `package` | `native`, `ppa`, `apt` | none | `apt-get install` | `apt-get install --only-upgrade` | `apt-get remove` (`purge` with `--purge`) and drop the PPA or repository |
 | `deb` | `github`, `gitlab`, `external` | `DEB_PACKAGE` (dpkg name, for removal) | Install the downloaded `.deb` | Same | `apt-get remove DEB_PACKAGE` |
-| `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` (repeatable, `<path>` or `<path>:<link name>`), `DESKTOP_EXEC`, `DESKTOP_ICON`, `DESKTOP_CATEGORIES`, `DESKTOP_WM_CLASS`, `KEEP` (repeatable) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP` paths over; refused while a process runs from the dir | Delete what the registry recorded |
+| `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` (repeatable, `<path>` or `<path>:<link name>`), `DESKTOP_EXEC`, `DESKTOP_ICON`, `DESKTOP_CATEGORIES`, `DESKTOP_WM_CLASS`, `KEEP_PATH` (repeatable, relative to the install dir) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP_PATH` paths over; refused while a process runs from the dir | Delete what the registry recorded |
 | `binary` | same as `deb` | `BIN_NAME` | Place the binary, link it | Replace the binary | Delete what the registry recorded |
-| `pipx` | `pypi`, `github` | `PIPX_PACKAGE`, `PIPX_INJECT` (repeatable), `PIPX_PYTHON` | `pipx install <pkg>==<version>`, then injections | `pipx install --force` of the new version, injections again | `pipx uninstall` |
+| `pipx` | `pypi`, `github` | `PIPX_PACKAGE` (required), `PIPX_INJECT` (repeatable), `PIPX_PYTHON` | `pipx install <pkg>==<version>`, then injections | `pipx install --force` of the new version, injections again | `pipx uninstall` |
 | `git` | `git` | none (builds run in `post-install.sh`) | Clone | `pull --ff-only`, refusing tracked edits; roll back on a failed `post-install.sh` | Delete the clone |
 | `script` | any | none | Module `install.sh` | Module `upgrade.sh` | Module `remove.sh` |
 
@@ -299,7 +299,7 @@ Re-running `install.sh` does the same fast-forward.
 
 `--porcelain` prints tab-separated rows on stdout, logs only on stderr, never prompts, and is covered by tests.
 Columns are only ever appended. `mp list --porcelain`: `id`, `category`, `name`, `vendor`, `tags`, `aliases`,
-`source`, `strategy`, `description` (lists comma-joined). `mp info --porcelain`: `id<TAB>key<TAB>value` rows.
+`source`, `strategy`, `description` (lists comma-joined; an empty column is `-`). `mp info --porcelain`: `id<TAB>key<TAB>value` rows.
 `mp questions --json` follows the same rules but prints one JSON document, `{ "modules": [ { "id", "questions" } ] }`,
 with each question as in `questions.json` plus resolved `choices` and the current `default`, because questions do not
 fit in rows. These two are the only interfaces other programs may rely on.
@@ -382,7 +382,7 @@ directory creation), and every directory comes from a function that honors an ov
 | `MP_INSTALL_DIR` | `~/.local/opt` | Where `archive`, `binary` and `git` modules install, one folder per module (`~/.local/opt/<id>`). Independent of the clone location. |
 
 `MP_MODULES` and `MP_CATEGORIES` default to the clone's `modules/` and `categories/`; `mp` keeps a preset value, so
-tests and local catalogs can point elsewhere. `MP_SYSTEM_ROOT` (tests only, empty for users) prefixes every system
+tests and local catalogs can point elsewhere. A value that is not a folder is an error. `MP_SYSTEM_ROOT` (tests only, empty for users) prefixes every system
 path `mp` writes, so no test can touch `/etc`.
 
 A registry file uses the `module.conf` format: `VERSION`, `INSTALLED_AT`, `SOURCE`, `STRATEGY`, `INSTALL_PATH`,

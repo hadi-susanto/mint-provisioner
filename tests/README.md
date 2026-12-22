@@ -64,8 +64,11 @@ the real system or the real `mp` state.
 | `assert_eq <expected> <actual> [message]` | Exact equality |
 | `assert_status <n>` | Checks `RUN_STATUS` and shows the captured output on failure |
 | `assert_contains`, `assert_not_contains <text> <needle> [message]` | Substring checks |
+| `use_catalog <name>` | Point `MP_MODULES` and `MP_CATEGORIES` at `fixtures/catalogs/<name>` |
 
-Later phases add helpers as they need them: replying mocks, file asserts, fixture catalogs.
+The fixture catalogs are `basic` (valid modules), `broken` (`basic` plus one invalid module) and `empty`.
+
+Later phases add helpers as they need them: replying mocks, file asserts.
 
 Test layers: unit (libraries), commands (`mp` end to end, every `--porcelain`), contract (every module in
 `modules/`, plus `tools/gen-catalog --check`), and optional container integration tests in CI.

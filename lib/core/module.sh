@@ -40,7 +40,7 @@ declare -gA MODULE_STRATEGY=()
 #   result_name    Indexed array to fill, reset first.
 #
 # Returns:
-#   1 when MP_MODULES is not set.
+#   1 when MP_MODULES is not set or is not a folder (D52).
 #
 # shellcheck disable=SC2034 # module_ids_ref fills the caller's array
 module_ids() {
@@ -75,7 +75,7 @@ module_ids() {
 #   result_name    Associative array to fill with the module's keys; repeatable values are newline-joined.
 #
 # Returns:
-#   1 when MP_MODULES is not set, or the module is missing or invalid; the result must not be used then.
+#   1 when MP_MODULES is not set or is not a folder, or the module is missing or invalid; the result must not be used then.
 #
 # shellcheck disable=SC2034 # the key arrays are read through conf_read's namerefs
 module_load() {
@@ -139,7 +139,7 @@ module_load() {
 #                     Newline-joined values, or empty.
 #
 # Returns:
-#   1 when MP_MODULES is not set.
+#   1 when MP_MODULES is not set or is not a folder.
 #
 # shellcheck disable=SC2034 # module_valid_ref and module_invalid_ref fill the caller's arrays
 module_load_all() {
@@ -209,6 +209,12 @@ __module_join() {
 __module_dir_set() {
     if [[ -z "${MP_MODULES:-}" ]]; then
         log_error "MP_MODULES is not set"
+
+        return 1
+    fi
+
+    if [[ ! -d "$MP_MODULES" ]]; then
+        log_error "MP_MODULES is not a folder: $MP_MODULES"
 
         return 1
     fi

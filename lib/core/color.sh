@@ -10,6 +10,7 @@ readonly __MP_CORE_COLOR_LOADED=1
 
 declare -grA __MP_COLOR_CODES=(
     [red]=$'\e[31m'
+    [bold]=$'\e[1m'
     [reset]=$'\e[0m'
 )
 
@@ -46,7 +47,7 @@ color_enabled() {
 #
 # Parameters:
 #   fd      File descriptor the colored text is written to.
-#   name    One of red, reset.
+#   name    One of red, bold, reset.
 #
 # Output:
 #   Prints the escape sequence without a trailing newline.

@@ -117,6 +117,21 @@ use_lib() {
 }
 
 ##
+# use_catalog <name>
+#
+# Points MP_MODULES and MP_CATEGORIES at the fixture catalog tests/fixtures/catalogs/<name>.
+#
+# Parameters:
+#   name    Fixture catalog, such as basic.
+#
+use_catalog() {
+    local catalog="$HARNESS_TESTS_DIR/fixtures/catalogs/$1"
+
+    export MP_MODULES="$catalog/modules"
+    export MP_CATEGORIES="$catalog/categories"
+}
+
+##
 # run_cmd <command> [arg...]
 #
 # Runs a command or function with stdin from /dev/null and stores its stdout, stderr and exit status in RUN_STDOUT,

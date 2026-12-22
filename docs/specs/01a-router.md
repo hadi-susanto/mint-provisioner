@@ -1,6 +1,6 @@
 # 01a: Router, Help and Test Harness
 
-Status: Draft. Branch: `v2/01a-router`. First part of phase 01.
+Status: Implemented. Branch: `v2/01a-router`. First part of phase 01.
 
 ## Goal
 
