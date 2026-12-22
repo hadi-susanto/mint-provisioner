@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # Test harness, sourced by every test file. run_tests runs each test_* function in its own subshell and process
-# group, inside a fresh sandbox (every MP_* unset, temporary HOME, guard mocks first on PATH), with a timeout, and
-# reports ok/FAIL. See tests/README.md.
+# group, inside a fresh sandbox (temporary HOME, every MP_* unset or inside the sandbox, mocks first on PATH), with a
+# timeout, and reports ok/FAIL. See tests/README.md.
 #
 # Unlike lib/, the harness owns the test process: it sets the INT/TERM trap so a test file stops at once when
 # interrupted, and it sources nothing from lib/, so a broken library cannot break the harness.
@@ -17,7 +17,7 @@ HARNESS_TESTS_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 HARNESS_REPO_DIR="$(cd -- "$HARNESS_TESTS_DIR/.." && pwd -P)"
 readonly HARNESS_TESTS_DIR HARNESS_REPO_DIR
 
-# Executables replaced by tests/mocks/mock in every sandbox. Calling one fails the test.
+# Executables replaced by tests/mocks/mock in every sandbox. Calling one without a mock_reply fails the test.
 readonly -a HARNESS_MOCKS=(
     sudo apt-get apt-cache dpkg dpkg-query add-apt-repository curl aria2c wget git gpg pipx xdg-desktop-menu
 )
@@ -42,7 +42,8 @@ trap '__harness_stop; exit 130' INT TERM
 # run_tests
 #
 # Runs every test_* function of the sourcing file, each in a subshell with `set -e`, its own process group and a fresh
-# sandbox, killed after HARNESS_TIMEOUT seconds (default 10). A test also fails when it called a guard mock.
+# sandbox, killed after HARNESS_TIMEOUT seconds (default 10). A test also fails when it called a mock that had no
+# reply, or sudo with something it refuses.
 #
 # Output:
 #   Prints "ok   <file>::<test>" or "FAIL <file>::<test> (<reason>)" followed by the test's output.
@@ -129,6 +130,98 @@ use_catalog() {
 
     export MP_MODULES="$catalog/modules"
     export MP_CATEGORIES="$catalog/categories"
+}
+
+##
+# mock_reply <name> <status> [--stdout <text>] [--args <glob>]
+#
+# Gives a mock a canned reply, also for calls made by child processes. The newest matching reply wins. A command that is
+# not in HARNESS_MOCKS becomes a mock too.
+#
+# Parameters:
+#   name        Command name.
+#   status      Exit status of the call.
+#   --stdout    Text to print, exactly as given; nothing by default.
+#   --args      Only answer calls whose arguments, joined with spaces, match this glob; every call by default.
+#
+# Returns:
+#   2 when an option is unknown or has no value.
+#
+mock_reply() {
+    local reply_name="$1"
+    local reply_status="$2"
+    shift 2
+
+    local reply_stdout=""
+    local reply_args="*"
+    local reply_dir="$MOCK_REPLIES/$reply_name"
+    local -a reply_earlier=()
+
+    while (( $# > 0 )); do
+        if (( $# < 2 )); then
+            __harness_fail "mock_reply: $1 needs a value"
+
+            return 2
+        fi
+
+        case "$1" in
+            --stdout) reply_stdout="$2" ;;
+            --args) reply_args="$2" ;;
+            *)
+                __harness_fail "mock_reply: unknown option $1"
+
+                return 2
+                ;;
+        esac
+
+        shift 2
+    done
+
+    mkdir -p -- "$reply_dir"
+    mapfile -t reply_earlier < <(ls -- "$reply_dir")
+    printf -v reply_dir '%s/%04d' "$reply_dir" "${#reply_earlier[@]}"
+    mkdir -- "$reply_dir"
+    printf '%s' "$reply_status" > "$reply_dir/status"
+    printf '%s' "$reply_stdout" > "$reply_dir/stdout"
+    printf '%s' "$reply_args" > "$reply_dir/args"
+    __harness_link_mock "$reply_name"
+}
+
+##
+# mock_missing <name>
+#
+# Makes a command not found. Removing its mock is not enough, because the system may have the real command further down
+# PATH: the rest of PATH is replaced with a sandbox folder of links to every command except this one.
+#
+# Parameters:
+#   name    Command name.
+#
+mock_missing() {
+    local missing_name="$1"
+
+    local missing_dir="$SANDBOX/path"
+    local missing_from
+    local -a missing_path=()
+
+    if [[ ! -d "$missing_dir" ]]; then
+        mkdir -- "$missing_dir"
+        IFS=: read -r -a missing_path <<< "$PATH"
+
+        for missing_from in "${missing_path[@]}"; do
+            if [[ "$missing_from" != /* || "$missing_from" == "$SANDBOX/bin" || ! -d "$missing_from" ]]; then
+                continue
+            fi
+
+            # ln keeps an existing link, so the first folder on PATH that has a command wins, as in a real lookup.
+            find "$missing_from" -maxdepth 1 ! -type d -print0 \
+                | xargs -0 -r ln -s -t "$missing_dir" -- 2>/dev/null || true
+        done
+
+        export PATH="$SANDBOX/bin:$missing_dir"
+    fi
+
+    rm -f -- "${SANDBOX:?}/bin/${missing_name:?}" "${SANDBOX:?}/path/${missing_name:?}"
+    hash -r
 }
 
 ##
@@ -266,6 +359,90 @@ assert_not_contains() {
 }
 
 ##
+# assert_mock_log <expected>
+#
+# Compares every mock call logged so far, with or without a reply, and clears the log when it matches. A call without a
+# reply still fails the test.
+#
+# Parameters:
+#   expected    One line per call: the name and its arguments, quoted as printf %q does. Empty for no calls.
+#
+# Returns:
+#   1 when the calls differ.
+#
+assert_mock_log() {
+    local expected="$1"
+
+    local actual
+
+    actual="$(cat -- "$MOCK_LOG")"
+
+    if [[ "$expected" != "$actual" ]]; then
+        __harness_fail "mock calls differ" "expected: $(printf '%q' "$expected")" "actual:   $(printf '%q' "$actual")"
+
+        return 1
+    fi
+
+    : > "$MOCK_LOG"
+}
+
+##
+# assert_file <path> [--content <text>]
+#
+# Checks that a regular file exists and, with --content, holds exactly this text; trailing newlines are ignored.
+#
+# Returns:
+#   1 when it does not, 2 when an option is unknown or has no value.
+#
+assert_file() {
+    local file_path="$1"
+    shift
+
+    local file_content
+
+    if (( $# > 0 )) && [[ "$1" != "--content" || $# -ne 2 ]]; then
+        __harness_fail "assert_file: expected --content <text>"
+
+        return 2
+    fi
+
+    if [[ ! -f "$file_path" ]]; then
+        __harness_fail "file not found" "path: $file_path"
+
+        return 1
+    fi
+
+    if (( $# == 0 )); then
+        return 0
+    fi
+
+    file_content="$(cat -- "$file_path")"
+
+    if [[ "$file_content" != "$2" ]]; then
+        __harness_fail "file content differs" "path:     $file_path" "expected: $(printf '%q' "$2")" \
+            "actual:   $(printf '%q' "$file_content")"
+
+        return 1
+    fi
+}
+
+##
+# assert_no_file <path>
+#
+# Returns:
+#   1 when anything exists at the path, a broken symlink included.
+#
+assert_no_file() {
+    local file_path="$1"
+
+    if [[ -e "$file_path" || -L "$file_path" ]]; then
+        __harness_fail "unexpected file" "path: $file_path"
+
+        return 1
+    fi
+}
+
+##
 # __harness_run_one <test> <sandbox> <timeout>
 #
 # Runs one test as a job-control background job, so it has its own process group, and a watchdog that kills that
@@ -315,10 +492,10 @@ __harness_run_one() {
         return 0
     fi
 
-    if [[ -s "$sandbox/mock.log" ]]; then
+    if [[ -s "$sandbox/mock.stray" ]]; then
         {
             printf 'unexpected mock calls:\n'
-            sed 's/^/  /' "$sandbox/mock.log"
+            sed 's/^/  /' "$sandbox/mock.stray"
         } >> "$sandbox.out"
         __harness_reason="called a guard mock"
 
@@ -331,7 +508,8 @@ __harness_run_one() {
 }
 
 # Runs inside the test's subshell, so every change stays local to the test. After every MP_* variable is unset,
-# the catalog variables point to empty sandbox folders, so no test reads the real catalog by accident.
+# the catalog variables point to empty sandbox folders, and every directory override and MP_SYSTEM_ROOT into the
+# sandbox, so no test touches the real catalog, the user's files or the system by accident.
 __harness_enter_sandbox() {
     local sandbox="$1"
     local mp_var
@@ -352,18 +530,32 @@ __harness_enter_sandbox() {
     export TMPDIR="$SANDBOX/tmp"
     export LC_ALL=C
     export MOCK_LOG="$SANDBOX/mock.log"
+    export MOCK_STRAY="$SANDBOX/mock.stray"
+    export MOCK_REPLIES="$SANDBOX/replies"
     export MP_CATEGORIES="$SANDBOX/categories"
     export MP_MODULES="$SANDBOX/modules"
+    export MP_CONFIG_DIR="$SANDBOX/config"
+    export MP_STATE_DIR="$SANDBOX/state"
+    export MP_CACHE_DIR="$SANDBOX/cache"
+    export MP_INSTALL_DIR="$SANDBOX/opt"
+    export MP_BIN_DIR="$SANDBOX/user-bin"
+    export MP_SYSTEM_ROOT="$SANDBOX/root"
 
-    mkdir -p -- "$HOME" "$TMPDIR" "$SANDBOX/bin" "$MP_CATEGORIES" "$MP_MODULES"
+    mkdir -p -- "$HOME" "$TMPDIR" "$SANDBOX/bin" "$MOCK_REPLIES" "$MP_CATEGORIES" "$MP_MODULES"
     : > "$MOCK_LOG"
+    : > "$MOCK_STRAY"
 
     for mock_name in "${HARNESS_MOCKS[@]}"; do
-        ln -s -- "$HARNESS_TESTS_DIR/mocks/mock" "$SANDBOX/bin/$mock_name"
+        __harness_link_mock "$mock_name"
     done
 
     export PATH="$SANDBOX/bin:$PATH"
     cd -- "$SANDBOX"
+}
+
+__harness_link_mock() {
+    ln -sfn -- "$HARNESS_TESTS_DIR/mocks/mock" "$SANDBOX/bin/$1"
+    hash -r
 }
 
 # Uses the runner's temporary root when present, otherwise creates one that is removed when the test file exits

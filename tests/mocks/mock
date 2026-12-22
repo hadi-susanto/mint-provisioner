@@ -3,27 +3,187 @@ set -euo pipefail
 
 # Generic mock, linked into each test sandbox under every name in HARNESS_MOCKS (tests/lib/harness.sh).
 #
-# Every call appends "<name> <args quoted with %q>" to $MOCK_LOG. In this phase every mock is a guard: it refuses to
-# run, and the harness fails any test whose mock log is not empty. Replies arrive with phase 02.
+# Every call appends "<name> <args quoted with %q>" to $MOCK_LOG, then gets the newest matching reply that mock_reply
+# stored in $MOCK_REPLIES/<name>/. A call without a reply is refused and also written to $MOCK_STRAY; the harness fails
+# any test whose stray log is not empty.
+#
+# sudo runs the command it is given instead, but only another mock, or the real install, rm or env inside $SANDBOX.
+# With an option first (sudo -v) it needs a reply like any other mock.
 
-main() {
-    local name="${0##*/}"
+##
+# __log_call <file> <name> [arg...]
+#
+# Appends one call to a log file.
+#
+__log_call() {
+    local log_file="$1"
+    local log_name="$2"
+    shift 2
 
-    if [[ -n "${MOCK_LOG:-}" ]]; then
-        {
-            printf '%s' "$name"
+    {
+        printf '%s' "$log_name"
 
-            if (( $# > 0 )); then
-                printf ' %q' "$@"
-            fi
+        if (( $# > 0 )); then
+            printf ' %q' "$@"
+        fi
 
-            printf '\n'
-        } >> "$MOCK_LOG"
-    fi
+        printf '\n'
+    } >> "$log_file"
+}
 
+##
+# __reply <name> [arg...]
+#
+# Prints the stdout of the newest reply whose glob matches the arguments.
+#
+# Returns:
+#   The status of the reply, or 1 when no reply matches.
+#
+__reply() {
+    local name="$1"
+    shift
+
+    local -a replies=("$MOCK_REPLIES/$name"/*/)
+    local index
+    local reply_glob
+
+    for (( index = ${#replies[@]} - 1; index >= 0; index-- )); do
+        if [[ ! -f "${replies[index]}args" ]]; then
+            continue
+        fi
+
+        reply_glob="$(< "${replies[index]}args")"
+
+        # shellcheck disable=SC2053 # the reply's arguments are a glob
+        if [[ "$*" == $reply_glob ]]; then
+            cat -- "${replies[index]}stdout"
+
+            return "$(< "${replies[index]}status")"
+        fi
+    done
+
+    __log_call "$MOCK_STRAY" "$name" "$@"
     printf 'mock: %s must not run in tests\n' "$name" >&2
 
     return 1
+}
+
+##
+# __sudo_problem <command> [arg...]
+#
+# Output:
+#   Prints why sudo must not run the command, or nothing when it may.
+#
+__sudo_problem() {
+    if [[ "$1" == "env" ]]; then
+        shift
+
+        while (( $# > 0 )) && [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
+            if [[ "$1" == PATH=* ]]; then
+                printf 'env must not change PATH'
+
+                return 0
+            fi
+
+            shift
+        done
+    fi
+
+    if (( $# == 0 )); then
+        printf 'no command'
+
+        return 0
+    fi
+
+    if [[ "$1" == "install" || "$1" == "rm" ]]; then
+        __paths_problem "$@"
+
+        return 0
+    fi
+
+    if [[ "$1" == */* || ! -L "$SANDBOX/bin/$1" ]]; then
+        printf 'command not allowed: %s' "$1"
+    fi
+}
+
+##
+# __paths_problem <install|rm> [arg...]
+#
+# Output:
+#   Prints the first path argument that resolves outside the sandbox, or nothing.
+#
+__paths_problem() {
+    local command="$1"
+    shift
+
+    local root
+    local path
+    local resolved
+    local options=1
+
+    root="$(realpath -- "$SANDBOX")"
+
+    while (( $# > 0 )); do
+        path="$1"
+        shift
+
+        if (( options )); then
+            case "$path" in
+                --)
+                    options=0
+                    continue
+                    ;;
+                -m | -o | -g)
+                    shift || true
+                    continue
+                    ;;
+                --*=*) path="${path#*=}" ;;
+                -*/*)
+                    printf 'write the path of %s as its own argument' "$path"
+
+                    return 0
+                    ;;
+                -*) continue ;;
+            esac
+        fi
+
+        if [[ "$command" == "rm" ]]; then
+            # rm deletes a symlink itself, so only its folder is resolved.
+            resolved="$(realpath -m -- "$(dirname -- "$path")")/$(basename -- "$path")"
+        else
+            resolved="$(realpath -m -- "$path")"
+        fi
+
+        if [[ "$resolved" != "$root"/* || "$resolved" == */.. || "$resolved" == */. ]]; then
+            printf 'path outside the sandbox: %s' "$path"
+
+            return 0
+        fi
+    done
+}
+
+main() {
+    local name="${0##*/}"
+    local problem
+
+    __log_call "$MOCK_LOG" "$name" "$@"
+
+    if [[ "$name" != "sudo" ]] || (( $# == 0 )) || [[ "$1" == -* ]]; then
+        __reply "$name" "$@"
+
+        return $?
+    fi
+
+    problem="$(__sudo_problem "$@")"
+
+    if [[ -n "$problem" ]]; then
+        __log_call "$MOCK_STRAY" "$name" "$@"
+        printf 'mock: sudo refused: %s\n' "$problem" >&2
+
+        return 1
+    fi
+
+    exec "$@"
 }
 
 main "$@"

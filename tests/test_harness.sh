@@ -8,6 +8,12 @@ __fixture() {
     printf '%s/fixtures/runner/%s' "$HARNESS_TESTS_DIR" "$1"
 }
 
+# Checks the calls that would fail this test, then forgets them because they were expected.
+__expect_stray() {
+    assert_eq "$1" "$(cat -- "$MOCK_STRAY")" "stray calls differ"
+    : > "$MOCK_STRAY"
+}
+
 test_sandbox_sets_home_tmpdir_and_locale() {
     assert_eq "$SANDBOX/home" "$HOME"
     assert_eq "$SANDBOX/tmp" "$TMPDIR"
@@ -26,6 +32,15 @@ test_sandbox_points_catalog_to_empty_sandbox_folders() {
     assert_eq "" "$(ls -A -- "$MP_CATEGORIES")"
     assert_eq "$SANDBOX/modules" "$MP_MODULES"
     assert_eq "" "$(ls -A -- "$MP_MODULES")"
+}
+
+test_sandbox_points_directories_into_the_sandbox() {
+    assert_eq "$SANDBOX/config" "$MP_CONFIG_DIR"
+    assert_eq "$SANDBOX/state" "$MP_STATE_DIR"
+    assert_eq "$SANDBOX/cache" "$MP_CACHE_DIR"
+    assert_eq "$SANDBOX/opt" "$MP_INSTALL_DIR"
+    assert_eq "$SANDBOX/user-bin" "$MP_BIN_DIR"
+    assert_eq "$SANDBOX/root" "$MP_SYSTEM_ROOT"
 }
 
 test_sandbox_unsets_caller_environment() {
@@ -52,8 +67,7 @@ test_guard_mock_logs_call_and_fails() {
     assert_contains "$RUN_STDERR" "mock: curl must not run in tests"
     assert_eq 'curl --silent https://example.invalid/a\ b' "$(cat -- "$MOCK_LOG")"
 
-    # The call was expected here; clear it so the stray-call check passes.
-    : > "$MOCK_LOG"
+    __expect_stray 'curl --silent https://example.invalid/a\ b'
 }
 
 test_guard_mock_call_fails_test_even_when_ignored() {
@@ -62,6 +76,200 @@ test_guard_mock_call_fails_test_even_when_ignored() {
     assert_status 1
     assert_contains "$RUN_STDOUT" "FAIL test_mock.sh::test_calls_curl (called a guard mock)"
     assert_contains "$RUN_STDOUT" "curl --silent https://example.invalid"
+}
+
+test_mock_reply_prints_stdout_and_returns_status() {
+    mock_reply apt-cache 3 --stdout $'two\nlines\n'
+
+    run_cmd apt-cache policy htop
+
+    assert_status 3
+    assert_eq $'two\nlines' "$RUN_STDOUT"
+    assert_eq "" "$RUN_STDERR"
+}
+
+test_replied_call_passes_without_a_log_assert() {
+    run_cmd "$HARNESS_TESTS_DIR/run.sh" "$(__fixture test_reply.sh)"
+
+    assert_contains "$RUN_STDOUT" "ok   test_reply.sh::test_replied_call"
+}
+
+test_stray_call_fails_even_after_a_log_assert() {
+    run_cmd "$HARNESS_TESTS_DIR/run.sh" "$(__fixture test_reply.sh)"
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "FAIL test_reply.sh::test_asserted_stray_call (called a guard mock)"
+    assert_contains "$RUN_STDOUT" "FAIL test_reply.sh::test_call_with_other_arguments (called a guard mock)"
+}
+
+test_newest_matching_reply_wins() {
+    mock_reply dpkg-query 1
+    mock_reply dpkg-query 0 --stdout "code" --args "* code"
+    mock_reply dpkg-query 0 --stdout "htop" --args "* htop"
+
+    run_cmd dpkg-query -W code
+    assert_status 0
+    assert_eq "code" "$RUN_STDOUT"
+
+    run_cmd dpkg-query -W other
+    assert_status 1
+
+    mock_reply dpkg-query 0 --stdout "new" --args "* code"
+    run_cmd dpkg-query -W code
+    assert_eq "new" "$RUN_STDOUT"
+}
+
+test_mock_reply_reaches_child_processes() {
+    mock_reply curl 0 --stdout "body"
+
+    run_cmd bash -c 'curl https://example.invalid'
+
+    assert_status 0
+    assert_eq "body" "$RUN_STDOUT"
+}
+
+test_mock_reply_mocks_any_command() {
+    mock_reply id 0 --stdout "0"
+
+    run_cmd id -u
+
+    assert_eq "0" "$RUN_STDOUT"
+}
+
+test_mock_reply_rejects_bad_options() {
+    run_cmd mock_reply curl 0 --stdin x
+    assert_status 2
+    assert_contains "$RUN_STDERR" "unknown option --stdin"
+
+    run_cmd mock_reply curl 0 --stdout
+    assert_status 2
+    assert_contains "$RUN_STDERR" "--stdout needs a value"
+}
+
+test_mock_missing_hides_mock_and_real_command() {
+    # A stand-in for a command that the real system has, mocked like add-apt-repository.
+    mkdir -- "$SANDBOX/system"
+    printf '#!/bin/sh\necho real\n' > "$SANDBOX/system/gpg"
+    chmod +x "$SANDBOX/system/gpg"
+    export PATH="$SANDBOX/bin:$SANDBOX/system:${PATH#*:}"
+
+    mock_missing gpg
+    run_cmd command -v gpg
+    assert_status 1
+
+    run_cmd gpg --version
+    assert_status 127
+
+    # Other real commands and mocks are still found, and a second command can be hidden too.
+    command -v sed >/dev/null
+    assert_eq "$SANDBOX/bin/curl" "$(command -v curl)"
+    mock_missing curl
+    run_cmd command -v curl
+    assert_status 1
+}
+
+test_assert_mock_log_compares_and_clears() {
+    mock_reply curl 0
+    curl "a b"
+    curl c
+
+    run_cmd assert_mock_log "curl c"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "mock calls differ"
+
+    assert_mock_log $'curl a\\ b\ncurl c'
+    assert_mock_log ""
+}
+
+test_sudo_mock_runs_mocks_and_logs_both_calls() {
+    mock_reply apt-get 100
+
+    run_cmd sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y htop
+
+    assert_status 100
+    assert_mock_log "$(printf '%s\n' \
+        'sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y htop' 'apt-get install -y htop')"
+}
+
+test_sudo_mock_runs_real_install_and_rm_in_the_sandbox() {
+    printf 'text' > "$TMPDIR/source"
+
+    sudo install -D -m 644 -- "$TMPDIR/source" "$SANDBOX/root/etc/file"
+    assert_file "$SANDBOX/root/etc/file" --content "text"
+
+    sudo rm -f -- "$SANDBOX/root/etc/file"
+    assert_no_file "$SANDBOX/root/etc/file"
+}
+
+test_sudo_mock_refuses_other_commands() {
+    run_cmd sudo touch "$SANDBOX/file"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "mock: sudo refused: command not allowed: touch"
+    __expect_stray "sudo touch $SANDBOX/file"
+
+    run_cmd sudo env A=1 touch "$SANDBOX/file"
+    assert_contains "$RUN_STDERR" "command not allowed: touch"
+    __expect_stray "sudo env A=1 touch $SANDBOX/file"
+
+    run_cmd sudo env PATH=/nowhere apt-get update
+    assert_contains "$RUN_STDERR" "env must not change PATH"
+    __expect_stray "sudo env PATH=/nowhere apt-get update"
+
+    run_cmd sudo env -i apt-get update
+    assert_contains "$RUN_STDERR" "command not allowed: -i"
+    __expect_stray "sudo env -i apt-get update"
+
+    run_cmd sudo /usr/bin/apt-get update
+    assert_contains "$RUN_STDERR" "command not allowed: /usr/bin/apt-get"
+    __expect_stray "sudo /usr/bin/apt-get update"
+
+    assert_no_file "$SANDBOX/file"
+}
+
+test_sudo_mock_refuses_paths_outside_the_sandbox() {
+    # None of these paths exists, so a broken check could not delete or write anything real.
+    local outside="/nonexistent-mp-test/file"
+    local each
+
+    printf 'text' > "$TMPDIR/source"
+    ln -s -- /nonexistent-mp-test "$SANDBOX/link"
+
+    for each in "$outside" "$SANDBOX/../../../../../../..$outside" "$SANDBOX/link/file" "../../../../../../..$outside"; do
+        run_cmd sudo rm -f -- "$each"
+        assert_status 1
+        assert_contains "$RUN_STDERR" "path outside the sandbox: $each"
+
+        run_cmd sudo install -m 644 "$TMPDIR/source" "$each"
+        assert_status 1
+        assert_contains "$RUN_STDERR" "path outside the sandbox: $each"
+    done
+
+    run_cmd sudo install "--target-directory=$outside" "$TMPDIR/source"
+    assert_contains "$RUN_STDERR" "path outside the sandbox: $outside"
+
+    run_cmd sudo install "-t$outside" "$TMPDIR/source"
+    assert_contains "$RUN_STDERR" "as its own argument"
+
+    assert_eq "10" "$(wc -l < "$MOCK_STRAY")"
+    : > "$MOCK_STRAY"
+}
+
+test_sudo_mock_deletes_a_symlink_not_its_target() {
+    ln -s -- /nonexistent-mp-test "$SANDBOX/link"
+
+    sudo rm -f -- "$SANDBOX/link"
+
+    assert_no_file "$SANDBOX/link"
+}
+
+test_sudo_mock_needs_a_reply_for_options() {
+    run_cmd sudo -v
+    assert_status 1
+    __expect_stray "sudo -v"
+
+    mock_reply sudo 0 --args "-v"
+    run_cmd sudo -v
+    assert_status 0
 }
 
 test_slow_test_times_out() {
@@ -153,6 +361,33 @@ test_assert_contains_passes_and_fails() {
     run_cmd assert_contains "haystack" "needle"
     assert_status 1
     assert_contains "$RUN_STDERR" "missing: needle"
+}
+
+test_assert_file_passes_and_fails() {
+    printf 'one\ntwo\n' > "$SANDBOX/file"
+
+    assert_file "$SANDBOX/file"
+    assert_file "$SANDBOX/file" --content $'one\ntwo'
+
+    run_cmd assert_file "$SANDBOX/file" --content "one"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "file content differs"
+
+    run_cmd assert_file "$SANDBOX/none"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "file not found"
+
+    run_cmd assert_file "$SANDBOX/file" "one"
+    assert_status 2
+}
+
+test_assert_no_file_passes_and_fails() {
+    assert_no_file "$SANDBOX/none"
+
+    ln -s -- "$SANDBOX/none" "$SANDBOX/broken"
+    run_cmd assert_no_file "$SANDBOX/broken"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "unexpected file"
 }
 
 test_assert_not_contains_passes_and_fails() {
