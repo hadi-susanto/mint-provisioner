@@ -7,12 +7,15 @@ that cut across phases; a spec details only its own phase. These are contributor
 
 | Phase | Spec | Scope (from the design milestones) | Status |
 |---|---|---|---|
-| 1 | `01-core.md` | Conf parser, logging, args, test harness, contract tests, `mp list`, `mp info` | Not written |
-| 2 | `02-apt.md` | `native`, `ppa`, `apt` sources; `package` strategy; questions and answers; `mp install`, `plan`, `remove` | Not written |
-| 3 | `03-downloads.md` | `github`, `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade` | Not written |
-| 4 | `04-external.md` | `external` with `resolve.sh`, jetbrains and hashicorp resolvers; `pipx`, `git`, `script` strategies | Not written |
-| 5 | `05-catalog-port.md` | Port the v1 catalog in batches by strategy | Not written |
-| 6 | `06-frontends.md` | `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main` | Not written |
+| 1a | `01a-router.md` | `mp` entrypoint, router, `mp help`, colors and `log_error`, test runner and harness, `tools/check` | Implemented |
+| 1b | `01b-conf.md` | `KEY=value` parser, categories | Implemented |
+| 1c | `01c-modules.md` | `module.conf` schema, module loading, resolver, contract tests | Implemented |
+| 1d | `01d-list-info.md` | `mp list`, `mp info`, tables, fixture catalogs | Implemented |
+| 2 | `02-apt.md` | `native`, `ppa`, `apt` sources; `package` strategy; questions and answers; `mp install`, `plan`, `remove` | Draft |
+| 3 | `03-downloads.md` | `github`, `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade` | Draft |
+| 4 | `04-external.md` | `external` with `resolve.sh`, jetbrains and hashicorp resolvers; `pipx`, `git`, `script` strategies | Draft |
+| 5 | `05-catalog-port.md` | Port the v1 catalog in batches by strategy | Draft |
+| 6 | `06-frontends.md` | `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main` | Draft |
 
 Update the Status column in the same change that changes a spec's status.
 
