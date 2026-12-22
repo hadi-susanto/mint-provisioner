@@ -20,8 +20,9 @@ module hooks, `ui/mp-ui`, `tools/*` and `tests/*`.
 - The only non-interactive switches are `-y`/`--yes` and `--non-interactive`. Do not add `NON_INTERACTIVE`-style
   environment overrides, and do not add module-specific environment variables that answer questions: answers come
   only from `--set`, `--set-file`, `--answers`, the registry or a prompt.
-- Configuration files (`module.conf`, `categories/*.conf`, registry files, answers files, `mp.conf`) are
-  parsed as data. Never `source` or `eval` them. `questions.json` is read only through `jq`; never `eval` its output.
+- Configuration files (`module.conf`, `categories/*.conf`, `registry/<id>.conf`, `mp.conf`) are parsed as data. Never
+  `source` or `eval` them. `questions.json`, `registry/<id>.answers.json` and `--answers` files are read only through
+  `jq`; never `eval` its output.
 - Modules never prompt. They declare questions in `questions.json`; only `lib/core/prompt.sh` reads user input.
 - Preserve unrelated user changes in the working tree.
 - Prefer (( ... )) for arithmetic conditions and numeric boolean flags. Prefer [[ ... ]] for string comparisons,
@@ -82,6 +83,10 @@ module_conf_path() {
 * When a global variable is intended for internal use only, prefix its name with `__` to indicate that it is private.
 * Do not use a global variable merely to avoid passing a parameter.
 * Prefer `local` variables inside functions unless the variable intentionally needs to affect a broader scope.
+* Required parameters are positional and come first. Optional parameters are `--flag value` pairs after them, parsed by
+  the function's own `case` loop; an unknown flag is an error (status 2). Do not add optional positional parameters. A
+  list of any length (`<package>...`) comes last, after the flags.
+* A function that would need more than four required values takes the caller's associative array through a nameref.
 
 Prefer:
 
@@ -343,7 +348,7 @@ main "$@"
   function definitions. It never runs external commands, checks the environment, creates files or calls `exit` when
   sourced.
 - Every directory comes from a function that honors its override variable (`MP_STATE_DIR`, `MP_CONFIG_DIR`,
-  `MP_CACHE_DIR`, `MP_INSTALL_DIR`), never from a `readonly` derived from the environment at source time.
+  `MP_CACHE_DIR`, `MP_INSTALL_DIR`, `MP_BIN_DIR`), never from a `readonly` derived from the environment at source time.
 - Libraries source dependencies through `$MP_LIB` (exported by `mp`).
 - Logs go to stderr. A function that returns structured data fills a nameref the caller passes; stdout is used only
   for documented output.

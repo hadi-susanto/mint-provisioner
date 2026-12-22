@@ -39,8 +39,10 @@ Measured on v1 (`f3a65e6`):
   `brave-origin`, `mysql-server` and `mysql-workbench`.
 - An ID never equals another module's alias.
 - The category, vendor and tags are metadata fields. Changing any of them changes one line and nothing else.
-- Commands that take modules accept only IDs and aliases. Anything else, a category name included, is rejected as
-  not found (exit 2) before any work starts. `mp list --category ide` shows a category's modules.
+- Commands that take modules accept only IDs and aliases. Anything else, a category name included, is rejected as not
+  found (exit 2) before any work starts. The one exception is `mp remove`, which also accepts the ID of a recorded
+  module that is no longer in the catalog; a `script` module needs its `remove.sh`, so it is refused.
+  `mp list --category ide` shows a category's modules.
 
 ```bash
 mp install vscode pycharm vault brave-browser
@@ -57,11 +59,12 @@ Each module has `modules/<id>/module.conf`. The format follows rclonex pair file
 - A key not allowed for the module's `SOURCE` and `STRATEGY`, a duplicate key, or a malformed line is an error
   reported as `file:line`, listing the allowed keys. Only keys documented as repeatable may repeat.
 - Placeholders: a value may contain `{NAME}`, where `NAME` is a question the module declares (see Questions). It is
-  replaced with the answer, literally, after all answers are known. Nothing else is substituted.
+  replaced with the answer, literally, after all answers are known. A `secret` cannot be a placeholder. The only other
+  one is `{VERSION}`, in the asset keys. Nothing else is substituted.
 
-The same parser reads category files, registry files and the answers file. It runs in pure Bash with no external
-process, so `mp list` can read every module without forking once per file. Only `questions.json` (see Questions and
-answers) uses `jq`, and only for the modules a command actually targets.
+The same parser reads category files and registry files. It runs in pure Bash with no external
+process, so `mp list` can read every module without forking once per file. Only questions and answers (see Questions and
+answers) are JSON and use `jq`, and only for the modules a command actually targets.
 
 ### Keys every module has
 
@@ -144,7 +147,8 @@ and detection, upgrade and removal use that record (a package installed outside 
 | `script` | any | none | Module `install.sh` | Module `upgrade.sh` | Module `remove.sh` |
 
 Every strategy records in the registry what it created: install path, links, desktop entries, packages, PPAs and
-repositories. Removal is generic: it deletes exactly what the registry lists.
+repositories. Removal is generic: it deletes exactly what the registry lists. Only `--purge` also deletes the
+module's `PURGE_PATH` matches.
 
 ## Downloads
 
@@ -167,7 +171,7 @@ A module ships a script only to add behavior. All hooks are optional except the 
 | Hook | Runs | Purpose |
 |---|---|---|
 | `resolve.sh` | `SOURCE=external` without `RESOLVER` | Print `VERSION`, `URL`, `SHA256`, `EXTRA_URL` |
-| `choices.sh` | Before asking a `choice` or `multi` question that has no `choices` | Receives the question name; prints `value<TAB>label` lines (for example the Nerd Font family list) |
+| `choices.sh` | Before listing or asking a `choice` or `multi` question that has no `choices` | Receives the question name; prints `value<TAB>label` lines (for example the Nerd Font family list) |
 | `installed.sh` | Detection | Exit 0 when installed, 1 when not; replaces the default check |
 | `pre-install.sh` | After download, before the strategy, on install and upgrade | Prepare (for example a vendor-specific key) |
 | `post-install.sh` | After the strategy, on install and upgrade | Extra steps (for example Lapce's tree-sitter grammars); `MP_ACTION` is `install` or `upgrade` |
@@ -175,8 +179,16 @@ A module ships a script only to add behavior. All hooks are optional except the 
 | `install.sh`, `upgrade.sh`, `remove.sh` | `STRATEGY=script` only | Full control |
 
 Hooks run with strict mode and receive `MP_ID`, `MP_ACTION`, `MP_PURGE`, `MP_VERSION`, `MP_DOWNLOAD_DIR`,
-`MP_STATE`, `MP_INSTALL_DIR`, `MP_SYSTEM_ROOT` and one `ANSWER_<NAME>` per question. They source libraries through
-`MP_LIB`. Anything a hook creates is recorded through `lib/core/hook-api.sh` (`mp_record_version`, `mp_record_path`,
+`MP_WORK_DIR`, `MP_SCOPE`, `MP_INSTALL_DIR`, `MP_BIN_DIR`, `MP_SYSTEM_ROOT` and one `ANSWER_<NAME>` per question. Their
+stdin is empty. They source libraries through `MP_LIB`.
+
+Hooks of one module share data in two ways, and neither outlives the run:
+
+- **Variables:** `mp_set <NAME> <value>` from `lib/core/hook-api.sh` sends a variable to `mp` over file descriptor 3,
+  and later hooks of the module get it as `HOOK_<NAME>`.
+- **Files:** `MP_WORK_DIR`, the hooks' current directory, is a private temporary folder that `mp` deletes at the end.
+
+Anything a hook creates is recorded through `lib/core/hook-api.sh` (`mp_record_version`, `mp_record_path`,
 `mp_record_file`, `mp_record_link`, `mp_record_desktop`), committed to the registry only when the module succeeds, so
 removal stays generic. Temporary state
 cleanup belongs to the framework, so v1's 104 `cleanup.sh` files disappear.
@@ -264,10 +276,12 @@ each `questions.json` against these fields with `jq`.
 Every answer is known before sudo is cached and before any download. Each is resolved in this order:
 
 1. `--set <id>.<name>=<value>` on the command line.
-2. `--answers <file>`, a `module.conf`-style file of `<ID>.<NAME>=value` lines.
-3. The answer recorded in the registry by the last install, for `mp upgrade` and re-installs.
-4. A plain terminal prompt, when stdin is a terminal and `--non-interactive` is not given.
-5. The question's `default`. A question with no default and no answer is an error.
+2. `--answers <file>`, a JSON file: `{ "<id>": { "<NAME>": <value> } }`.
+3. A plain terminal prompt, only in `mp install`, when stdin is a terminal and `--non-interactive` is not given. It
+   starts from the recorded answer, else the `default`, so a reinstall asks again and Enter keeps the last answer.
+4. The answer recorded in the registry by the last install. `mp upgrade` always uses it and never asks.
+5. The question's `default`. A question with no default and no answer is an error in `mp install`; read-only commands
+   show it as missing.
 
 Secrets are never accepted through `--set` (visible in `ps`) and never recorded. They come from a terminal prompt or
 `--set-file <id>.<name>=<path>` (`/dev/fd/N` works, which is how `mp-ui` passes them).
@@ -287,11 +301,17 @@ core and are skipped with `-y`; without a terminal and without `-y` they exit 2.
 | `mp list [--category C] [--tag T] [--vendor V] [--installed]` | List modules | `--porcelain` |
 | `mp info <...>` | Metadata, registry, questions | `--porcelain` |
 | `mp questions <...>` | Questions that `install` would ask, with current defaults | `--json` |
-| `mp doctor [--offline]` | Environment checks: tools, distribution, links and `PATH`, writable directories, APT list age, GitHub rate limit (not with `--offline`), registry files, leftover run state | |
+| `mp doctor [--offline]` | Environment checks: tools, distribution, links and `PATH`, writable directories, APT list age, GitHub rate limit (not with `--offline`), registry files | |
 | `mp self-update` | Update `mp` itself | |
 | `mp help [command]` | Help | |
 
 Common options: `-y`, `--non-interactive`, `--set`, `--set-file`, `--answers`, `--force`.
+
+`mp install --global` installs a module for every user: root-owned files in `/usr/local/opt/<id>`, links in
+`/usr/local/bin` and desktop entries in `/usr/local/share/applications`. `MP_INSTALL_DIR` may name another folder
+outside home; inside home it is refused, so a global link never points into a home folder. The registry records the
+scope, so upgrade and remove need no option. APT packages are always system-wide. `pipx`, `git` and `script` modules
+refuse it.
 
 `mp self-update` runs `git pull --ff-only` on the clone at `MP_ROOT` and prints the old and new commit. It refuses
 when the clone has tracked edits or cannot fast-forward, and never touches installed modules, links or state.
@@ -299,10 +319,12 @@ Re-running `install.sh` does the same fast-forward.
 
 `--porcelain` prints tab-separated rows on stdout, logs only on stderr, never prompts, and is covered by tests.
 Columns are only ever appended. `mp list --porcelain`: `id`, `category`, `name`, `vendor`, `tags`, `aliases`,
-`source`, `strategy`, `description` (lists comma-joined; an empty column is `-`). `mp info --porcelain`: `id<TAB>key<TAB>value` rows.
-`mp questions --json` follows the same rules but prints one JSON document, `{ "modules": [ { "id", "questions" } ] }`,
-with each question as in `questions.json` plus resolved `choices` and the current `default`, because questions do not
-fit in rows. These two are the only interfaces other programs may rely on.
+`source`, `strategy`, `description` (lists comma-joined; an empty column is `-`). `mp info --porcelain`:
+`id<TAB>key<TAB>value` rows. `mp questions --json` follows the same rules but prints one JSON document,
+`{ "modules": [ { "id", "questions" } ] }`, with each question as in `questions.json` plus resolved `choices` and the
+current `default`, because questions do not fit in rows; without `--json` it prints a table. `mp plan --porcelain`:
+`id`, `action` (`install`, `reinstall`, `skip`), `source`, `strategy`, `answers` (one compact JSON object, secrets as
+`"***"`, missing answers as `null`), `scope`. These two formats are the only interfaces other programs may rely on.
 
 ## `mp-ui`
 
@@ -352,7 +374,7 @@ CLAUDE.md               agent context: doc map, layout, validation
 mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES, MP_CATEGORIES; execs cmd/main.sh
 install.sh              curl | bash installer
 cmd/                    one script per command; cmd/main.sh routes explicitly
-lib/core/               log, args, conf parser, module loader, resolver, registry, state, answers, prompt
+lib/core/               log, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts
@@ -376,18 +398,20 @@ directory creation), and every directory comes from a function that honors an ov
 | Variable | Default | Content |
 |---|---|---|
 | `MP_CONFIG_DIR` | `$XDG_CONFIG_HOME/mint-provisioner` | Optional `mp.conf` and answers files |
-| `MP_STATE_DIR` | `$XDG_STATE_HOME/mint-provisioner` | `registry/<id>.conf`, per-run state |
+| `MP_STATE_DIR` | `$XDG_STATE_HOME/mint-provisioner` | `registry/<id>.conf`, `registry/<id>.answers.json`, `mp.lock` |
 | `MP_CACHE_DIR` | `$XDG_CACHE_HOME/mint-provisioner` | Downloads |
-| `MP_BIN_DIR` | `~/.local/bin` | Links to `mp`, `mp-ui` and module commands |
+| `MP_BIN_DIR` | `~/.local/bin` | Links to `mp`, `mp-ui` and module commands; `--global` modules link into `/usr/local/bin` instead |
 | `MP_INSTALL_DIR` | `~/.local/opt` | Where `archive`, `binary` and `git` modules install, one folder per module (`~/.local/opt/<id>`). Independent of the clone location. |
 
 `MP_MODULES` and `MP_CATEGORIES` default to the clone's `modules/` and `categories/`; `mp` keeps a preset value, so
-tests and local catalogs can point elsewhere. A value that is not a folder is an error. `MP_SYSTEM_ROOT` (tests only, empty for users) prefixes every system
-path `mp` writes, so no test can touch `/etc`.
+tests and local catalogs can point elsewhere. A value that is not a folder is an error. `MP_SYSTEM_ROOT` (tests only,
+empty for users) prefixes every system path `mp` writes, so no test can touch `/etc`.
 
 A registry file uses the `module.conf` format: `VERSION`, `INSTALLED_AT`, `SOURCE`, `STRATEGY`, `INSTALL_PATH`,
-repeatable `PACKAGE`, `PPA`, `APT_SOURCE`, `APT_KEY`, `LINK`, `DESKTOP`, `FILE`, and one `ANSWER_<NAME>` per
-non-secret answer.
+`SCOPE` (`global`, or absent), `PIPX`, `APT_SOURCE`, `APT_KEY`, and repeatable `PACKAGE`, `PPA`, `LINK`, `DESKTOP`,
+`FILE`, `PURGE_PATH`. `PURGE_PATH` is a copy from `module.conf`, used only by `mp remove --purge` of a module that is
+no longer in the catalog. The non-secret answers are in `<id>.answers.json` beside it, one JSON object of
+`NAME: "text"` pairs, because they may be empty or hold any character.
 
 ## Tests
 
@@ -404,8 +428,8 @@ Test layers:
 2. **Commands:** `mp` end to end in the sandbox, including every `--porcelain` and `--json` output.
 3. **Contract, over every module:** `module.conf` parses; keys are valid for its `SOURCE` and `STRATEGY`; category
    exists and every category is used; `questions.json` matches the schema and every `{NAME}` placeholder names a
-   question; a question without `choices` has `choices.sh`; IDs and aliases are unique; `script` modules ship their three hooks;
-   every hook has strict mode; shellcheck passes; `tools/gen-catalog --check` passes.
+   question; a question without `choices` has `choices.sh`; IDs and aliases are unique; `script` modules ship their
+   three hooks; every hook has strict mode; shellcheck passes; `tools/gen-catalog --check` passes.
 4. **Optional integration:** real installs inside a Mint or Ubuntu container, in CI only.
 
 The contract layer replaces v1's manual "Sync Check Procedure".
@@ -443,7 +467,7 @@ Each milestone is a phase with its own spec in `docs/specs/` (see `docs/specs/RE
 1. Core: conf parser, logging, args, test harness, contract tests, `mp list`, `mp info`.
 2. APT family: `native`, `ppa`, `apt` sources; `package` strategy; questions and answers; `mp install`, `plan`,
    `remove`.
-3. Downloads: `github` and `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade`.
+3. Downloads: `github` and `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade`; `--global`.
 4. `external` with `resolve.sh`, the jetbrains and hashicorp resolvers; `pipx`, `git`, `script` strategies.
 5. Port the v1 catalog in batches by strategy, each batch with its contract tests green.
 6. `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main`.
