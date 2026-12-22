@@ -338,8 +338,9 @@ __harness_enter_sandbox() {
     export LC_ALL=C
     export MOCK_LOG="$SANDBOX/mock.log"
     export MP_CATEGORIES="$SANDBOX/categories"
+    export MP_MODULES="$SANDBOX/modules"
 
-    mkdir -p -- "$HOME" "$TMPDIR" "$SANDBOX/bin" "$MP_CATEGORIES"
+    mkdir -p -- "$HOME" "$TMPDIR" "$SANDBOX/bin" "$MP_CATEGORIES" "$MP_MODULES"
     : > "$MOCK_LOG"
 
     for mock_name in "${HARNESS_MOCKS[@]}"; do

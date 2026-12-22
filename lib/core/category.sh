@@ -12,6 +12,8 @@ readonly __MP_CORE_CATEGORY_LOADED=1
 source "$MP_LIB/core/log.sh"
 # shellcheck source=lib/core/conf.sh
 source "$MP_LIB/core/conf.sh"
+# shellcheck source=lib/core/id.sh
+source "$MP_LIB/core/id.sh"
 
 ##
 # category_ids <result_name>
@@ -41,7 +43,7 @@ category_ids() {
         category_id="${category_file##*/}"
         category_id="${category_id%.conf}"
 
-        if __category_is_file "$category_file" && [[ "$category_id" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+        if __category_is_file "$category_file" && id_is_valid "$category_id"; then
             category_ids_ref+=("$category_id")
         fi
     done
@@ -75,7 +77,7 @@ category_load() {
 
     __category_dir_set || return $?
 
-    if [[ ! "$category_id" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+    if ! id_is_valid "$category_id"; then
         log_error "invalid category ID: $category_id"
 
         return 1
@@ -101,6 +103,26 @@ category_load() {
     if (( category_failed )); then
         return 1
     fi
+}
+
+##
+# category_exists <id>
+#
+# Checks that a category has a file: a valid ID, and MP_CATEGORIES/<id>.conf a regular file, not a symlink. The file
+# is not parsed.
+#
+# Parameters:
+#   id    Category ID.
+#
+# Returns:
+#   1 when the category has no file, the ID is invalid, or MP_CATEGORIES is not set (logged).
+#
+category_exists() {
+    local category_id="$1"
+
+    __category_dir_set || return $?
+    id_is_valid "$category_id" || return 1
+    __category_is_file "$MP_CATEGORIES/$category_id.conf"
 }
 
 __category_dir_set() {

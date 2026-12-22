@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+#
+# Contract checks over a catalog folder (modules/ and categories/ inside it), sourced by test files after the harness.
+# test_contract.sh runs them on the real catalog and on sandbox catalogs. Each check logs one line per problem to
+# stderr, starting with "contract:", and returns 1 when it found any.
+
+if [[ -n "${__MP_TEST_CONTRACT_LOADED:-}" ]]; then
+    return 0
+fi
+
+readonly __MP_TEST_CONTRACT_LOADED=1
+
+##
+# contract_entries <catalog>
+#
+# Checks that every entry of modules/ other than README.md is a module folder with a valid ID, and every entry of
+# categories/ other than README.md a valid <id>.conf file, so nothing is skipped silently.
+#
+# Returns:
+#   1 when an entry is not.
+#
+contract_entries() {
+    local catalog="$1"
+    local entry
+    local name
+    local failed=0
+
+    use_lib core/id.sh
+
+    for entry in "$catalog"/modules/* "$catalog"/modules/.[!.]*; do
+        name="${entry##*/}"
+
+        if [[ ! -e "$entry" && ! -L "$entry" ]] || [[ "$name" == "README.md" ]]; then
+            continue
+        fi
+
+        if [[ ! -d "$entry" || -L "$entry" ]] || ! id_is_valid "$name"; then
+            printf 'contract: modules/%s is not a module folder with a valid ID\n' "$name" >&2
+            failed=1
+        fi
+    done
+
+    for entry in "$catalog"/categories/* "$catalog"/categories/.[!.]*; do
+        name="${entry##*/}"
+
+        if [[ ! -e "$entry" && ! -L "$entry" ]] || [[ "$name" == "README.md" ]]; then
+            continue
+        fi
+
+        if [[ ! -f "$entry" || -L "$entry" || "$name" != *.conf ]] || ! id_is_valid "${name%.conf}"; then
+            printf 'contract: categories/%s is not a valid <id>.conf file\n' "$name" >&2
+            failed=1
+        fi
+    done
+
+    if (( failed )); then
+        return 1
+    fi
+}
+
+##
+# contract_modules <catalog>
+#
+# Checks that every module loads: parsing, keys, values, categories and aliases.
+#
+# Returns:
+#   1 when a module is invalid.
+#
+# shellcheck disable=SC2034 # valid is filled through module_load_all's nameref
+contract_modules() {
+    local catalog="$1"
+    local -x MP_MODULES="$catalog/modules"
+    local -x MP_CATEGORIES="$catalog/categories"
+    local -a valid
+    local -a invalid
+
+    use_lib core/module.sh
+    module_load_all valid invalid || return $?
+
+    if (( ${#invalid[@]} > 0 )); then
+        printf 'contract: invalid modules: %s\n' "${invalid[*]}" >&2
+
+        return 1
+    fi
+}
+
+##
+# contract_categories <catalog>
+#
+# Checks that every category file loads and is used by at least one valid module.
+#
+# Returns:
+#   1 when a category is invalid or unused.
+#
+# shellcheck disable=SC2034 # the arrays are filled through namerefs
+contract_categories() {
+    local catalog="$1"
+    local -x MP_MODULES="$catalog/modules"
+    local -x MP_CATEGORIES="$catalog/categories"
+    local -a categories
+    local -a valid
+    local -a invalid
+    local -A used=()
+    local -A category
+    local id
+    local failed=0
+
+    use_lib core/module.sh
+    category_ids categories || return $?
+    module_load_all valid invalid 2>/dev/null || return $?
+
+    for id in "${valid[@]}"; do
+        used[${MODULE_CATEGORY[$id]}]=1
+    done
+
+    for id in "${categories[@]}"; do
+        if ! category_load "$id" category; then
+            failed=1
+        elif [[ -z "${used[$id]:-}" ]]; then
+            printf 'contract: category %s is not used by any module\n' "$id" >&2
+            failed=1
+        fi
+    done
+
+    if (( failed )); then
+        return 1
+    fi
+}
+
+##
+# contract_hooks <catalog>
+#
+# Checks that every *.sh file under modules/, except modules/<id>/lib.sh (sourced, so it may not set shell options),
+# has "#!/usr/bin/env bash" on line 1 and exactly "set -euo pipefail" on line 2.
+#
+# Returns:
+#   1 when a script does not.
+#
+contract_hooks() {
+    local catalog="$1"
+    local file
+    local relative
+    local line1
+    local line2
+    local failed=0
+
+    while IFS= read -r -d '' file; do
+        relative="${file#"$catalog"/}"
+
+        if [[ "$relative" =~ ^modules/[^/]+/lib\.sh$ ]]; then
+            continue
+        fi
+
+        line1=""
+        line2=""
+        { IFS= read -r line1 || true; IFS= read -r line2 || true; } < "$file"
+
+        if [[ "$line1" != "#!/usr/bin/env bash" || "$line2" != "set -euo pipefail" ]]; then
+            printf 'contract: %s must start with "#!/usr/bin/env bash" and "set -euo pipefail"\n' "$relative" >&2
+            failed=1
+        fi
+    done < <(find "$catalog/modules" -type f -name '*.sh' -print0 2>/dev/null | LC_ALL=C sort -z)
+
+    if (( failed )); then
+        return 1
+    fi
+}

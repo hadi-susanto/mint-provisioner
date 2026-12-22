@@ -13,6 +13,7 @@ tools/check                           # ShellCheck, then every test (what CI run
 |---|---|
 | `run.sh` | Runner: exit 0 all passed, 1 any failure, 2 usage, 130 interrupted |
 | `lib/harness.sh` | Sandbox, asserts and helpers; sourced by every test file |
+| `lib/contract.sh` | Contract checks over a catalog folder; `test_contract.sh` runs them on the real catalog |
 | `mocks/mock` | One generic mock, linked as `sudo`, `apt-get`, `curl`, `aria2c`, `git`, ... ; logs every call |
 | `fixtures/` | Test files for the runner tests, canned API responses, archives and sample catalogs |
 | `test_<area>.sh` | One file per area; every `test_*` function is a test |
@@ -45,12 +46,12 @@ run_tests
 
 ## Sandbox
 
-Each test runs in a fresh sandbox: every `MP_*` variable unset, then `MP_CATEGORIES` pointing to an empty
-`$SANDBOX/categories`; `HOME` and `TMPDIR` inside `$SANDBOX`; `XDG_*`, `NO_COLOR` and `FORCE_COLOR` unset;
-`LC_ALL=C`, stdin `/dev/null`, cwd `$SANDBOX`. `tests/mocks/mock` is linked first on `PATH` under every name in
-`HARNESS_MOCKS` (`sudo`, `apt-get`, `curl`, `aria2c`, `git`, ...). A call to one of them is logged to `$MOCK_LOG` and
-fails the test, even when the code under test ignores the exit status. Tests never reach the network, the real system
-or the real `mp` state.
+Each test runs in a fresh sandbox: every `MP_*` variable unset, then `MP_CATEGORIES` and `MP_MODULES` pointing to
+empty `$SANDBOX/categories` and `$SANDBOX/modules`; `HOME` and `TMPDIR` inside `$SANDBOX`; `XDG_*`, `NO_COLOR` and
+`FORCE_COLOR` unset; `LC_ALL=C`, stdin `/dev/null`, cwd `$SANDBOX`. `tests/mocks/mock` is linked first on `PATH` under
+every name in `HARNESS_MOCKS` (`sudo`, `apt-get`, `curl`, `aria2c`, `git`, ...). A call to one of them is logged to
+`$MOCK_LOG` and fails the test, even when the code under test ignores the exit status. Tests never reach the network,
+the real system or the real `mp` state.
 
 ## Helpers
 

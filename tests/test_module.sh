@@ -1,0 +1,358 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=tests/lib/harness.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
+
+# Writes modules/<id>/module.conf with the given text, as is.
+__write_module() {
+    mkdir -p -- "$MP_MODULES/$1"
+    printf '%s' "$2" > "$MP_MODULES/$1/module.conf"
+}
+
+# Writes a valid native/package module; extra lines are appended.
+__valid_module() {
+    local id="$1"
+    local extra="${2:-}"
+
+    __write_module "$id" "NAME=\"$id\""$'\nDESCRIPTION="A module."\nCATEGORY=cli\nSOURCE=native\nSTRATEGY=package\nPACKAGE='"$id"$'\n'"$extra"
+}
+
+__setup() {
+    use_lib core/module.sh
+    printf 'NAME=CLI\nDESCRIPTION="Command-line tools."\n' > "$MP_CATEGORIES/cli.conf"
+}
+
+# Loads one module into the caller's `config` and checks it fails with the given error among the logged ones.
+__assert_invalid() {
+    local id="$1"
+    local message="$2"
+
+    run_cmd module_load "$id" config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "$message"
+}
+
+test_ids_list_valid_folders_in_byte_order() {
+    __setup
+    local -a ids
+
+    mkdir -p -- "$MP_MODULES"/{vscode,a-b,9x,Bad,bad_id,.hidden}
+    ln -s -- "$MP_MODULES/vscode" "$MP_MODULES/link"
+    printf 'x\n' > "$MP_MODULES/README.md"
+
+    run_cmd module_ids ids
+
+    assert_status 0
+    assert_eq "9x a-b vscode" "${ids[*]}"
+}
+
+test_ids_ignore_caller_glob_options() {
+    __setup
+    local -a ids
+
+    run_cmd module_ids ids
+    assert_status 0
+    assert_eq 0 "${#ids[@]}"
+
+    shopt -s nullglob dotglob
+    mkdir -p -- "$MP_MODULES"/{.hidden,htop}
+
+    run_cmd module_ids ids
+    assert_eq "htop" "${ids[*]}"
+}
+
+test_load_reads_a_valid_module() {
+    __setup
+    local -A config
+
+    __valid_module htop $'TAG=monitor\nTAG=tui\nALIAS=top2\nVENDOR=hisham\nHOMEPAGE="https://htop.dev"\nCLI=htop\nUPDATE=none\nPURGE_PATH=".config/htop"\n'
+
+    run_cmd module_load htop config
+
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+    assert_eq "htop" "${config[NAME]}"
+    assert_eq $'monitor\ntui' "${config[TAG]}"
+    assert_eq "https://htop.dev" "${config[HOMEPAGE]}"
+}
+
+test_load_missing_or_symlinked_module_fails() {
+    __setup
+    local -A config
+
+    __assert_invalid htop "[htop] module not found"
+
+    mkdir -p -- "$MP_MODULES/empty"
+    __assert_invalid empty "[empty] module not found"
+
+    __valid_module real
+    ln -s -- "$MP_MODULES/real" "$MP_MODULES/linked"
+    __assert_invalid linked "[linked] module not found"
+
+    mkdir -p -- "$MP_MODULES/conflink"
+    ln -s -- "$MP_MODULES/real/module.conf" "$MP_MODULES/conflink/module.conf"
+    __assert_invalid conflink "[conflink] module not found"
+}
+
+test_load_refuses_invalid_ids() {
+    __setup
+    local -A config
+    local id
+
+    for id in "../x" "VSCode" "" "a/b"; do
+        run_cmd module_load "$id" config
+
+        assert_status 1
+        assert_eq "[ERR ] invalid module ID: $id" "$RUN_STDERR"
+    done
+}
+
+test_load_reports_parser_errors_with_lines() {
+    __setup
+    local -A config
+
+    __valid_module htop $'PACKAGES=htop\n'
+
+    __assert_invalid htop "$MP_MODULES/htop/module.conf:7: unknown key PACKAGES"
+}
+
+test_load_reports_missing_source_and_strategy() {
+    __setup
+    local -A config
+
+    __write_module htop $'NAME=htop\nDESCRIPTION=x\nCATEGORY=cli\nPACKAGE=htop\n'
+
+    run_cmd module_load htop config
+
+    assert_status 1
+    assert_eq "[ERR ] [htop] module.conf: missing required key SOURCE"$'\n'"[ERR ] [htop] module.conf: missing required key STRATEGY" "$RUN_STDERR"
+}
+
+test_load_reports_unknown_values_and_invalid_pair() {
+    __setup
+    local -A config
+
+    __write_module a $'NAME=a\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=snap\nSTRATEGY=package\n'
+    __assert_invalid a "[a] module.conf: unknown SOURCE snap (valid: native, ppa, apt, github, gitlab, external, pypi, git)"
+
+    __write_module b $'NAME=b\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=native\nSTRATEGY=flatpak\n'
+    __assert_invalid b "[b] module.conf: unknown STRATEGY flatpak"
+
+    __write_module c $'NAME=c\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=native\nSTRATEGY=deb\nDEB_PACKAGE=c\n'
+    run_cmd module_load c config
+    assert_status 1
+    assert_eq "[ERR ] [c] module.conf: invalid SOURCE/STRATEGY pair: native/deb" "$RUN_STDERR"
+}
+
+test_load_reports_key_not_valid_for_the_pair() {
+    __setup
+    local -A config
+
+    __valid_module htop $'ASSET="htop-*.deb"\nBIN_NAME=htop\n'
+
+    run_cmd module_load htop config
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] [htop] module.conf: key ASSET is not valid with SOURCE=native STRATEGY=package (allowed: NAME, DESCRIPTION, CATEGORY, TAG, VENDOR, HOMEPAGE, ALIAS, CLI, SOURCE, STRATEGY, UPDATE, PURGE_PATH, PACKAGE)"
+    assert_contains "$RUN_STDERR" "[ERR ] [htop] module.conf: key BIN_NAME is not valid with SOURCE=native STRATEGY=package"
+    assert_not_contains "$RUN_STDERR" "module.conf:7"
+}
+
+test_load_reports_repeated_key_outside_its_pair() {
+    __setup
+    local -A config
+
+    __write_module tool $'NAME=tool\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=binary\nREPOSITORY=o/r\nASSET=a\nBIN_NAME=t\nPACKAGE=x\nPACKAGE=y\n'
+
+    __assert_invalid tool "[tool] module.conf: key PACKAGE is not valid with SOURCE=github STRATEGY=binary"
+
+    __write_module tool2 $'NAME=tool2\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=script\nBIN=a\nBIN=b\n'
+    __assert_invalid tool2 "key BIN is not valid with SOURCE=pypi STRATEGY=script"
+
+    __write_module tool3 $'NAME=tool3\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=pipx\nREPOSITORY=o/r\nASSET=a\nPIPX_PACKAGE=t\nBIN=a\n'
+    __assert_invalid tool3 "key BIN is not valid with SOURCE=github STRATEGY=pipx"
+}
+
+test_load_reports_missing_required_keys() {
+    __setup
+    local -A config
+
+    __write_module pg $'NAME=pg\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=pipx\n'
+    __assert_invalid pg "[pg] module.conf: missing required key PIPX_PACKAGE"
+
+    __write_module code $'NAME=code\nCATEGORY=cli\nSOURCE=apt\nSTRATEGY=package\nPACKAGE=code\n'
+    run_cmd module_load code config
+    assert_status 1
+    assert_contains "$RUN_STDERR" "missing required key DESCRIPTION"
+    assert_contains "$RUN_STDERR" "missing required key REPO_KEY_URL"
+    assert_contains "$RUN_STDERR" "missing required key REPO_COMPONENT"
+}
+
+test_load_checks_id_format_values() {
+    __setup
+    local -A config
+    local line
+
+    for line in 'ALIAS=Code' 'TAG="code editor"' 'VENDOR=Microsoft' 'TAG=-x'; do
+        __valid_module htop "$line"$'\n'
+        __assert_invalid htop "[htop] module.conf: ${line%%=*} "
+        assert_contains "$RUN_STDERR" "is not a valid ID"
+    done
+
+    __write_module bad $'NAME=bad\nDESCRIPTION=x\nCATEGORY=Cli\nSOURCE=native\nSTRATEGY=package\nPACKAGE=bad\n'
+    run_cmd module_load bad config
+    assert_status 1
+    assert_eq "[ERR ] [bad] module.conf: CATEGORY Cli is not a valid ID (lowercase letters, digits and -, starting with a letter or digit)" "$RUN_STDERR"
+}
+
+test_load_checks_update_homepage_and_tabs() {
+    __setup
+    local -A config
+
+    __valid_module htop $'UPDATE=never\n'
+    __assert_invalid htop "[htop] module.conf: UPDATE must be none, got never"
+
+    __valid_module htop $'HOMEPAGE="http://htop.dev"\n'
+    __assert_invalid htop "[htop] module.conf: HOMEPAGE must start with https://"
+
+    __valid_module htop $'CLI="htop\ttop"\n'
+    __assert_invalid htop "[htop] module.conf: CLI contains a tab"
+}
+
+test_load_reports_unknown_category() {
+    __setup
+    local -A config
+
+    __write_module htop $'NAME=htop\nDESCRIPTION=x\nCATEGORY=tui\nSOURCE=native\nSTRATEGY=package\nPACKAGE=htop\n'
+
+    run_cmd module_load htop config
+
+    assert_status 1
+    assert_eq "[ERR ] [htop] unknown category: tui" "$RUN_STDERR"
+}
+
+test_load_all_splits_valid_and_invalid_and_fills_results() {
+    __setup
+    local -a ids
+    local -a errors
+
+    __valid_module htop $'ALIAS=top2\nTAG=monitor\nTAG=tui\nVENDOR=hisham\n'
+    __valid_module bat
+    __write_module broken $'NAME=broken\n'
+
+    run_cmd module_load_all ids errors
+
+    assert_status 0
+    assert_eq "bat htop" "${ids[*]}"
+    assert_eq "broken" "${errors[*]}"
+    assert_contains "$RUN_STDERR" "[broken] module.conf: missing required key SOURCE"
+    assert_eq "htop" "${MODULE_NAME[htop]}"
+    assert_eq "A module." "${MODULE_DESCRIPTION[htop]}"
+    assert_eq "cli" "${MODULE_CATEGORY[htop]}"
+    assert_eq "hisham" "${MODULE_VENDOR[htop]}"
+    assert_eq $'monitor\ntui' "${MODULE_TAGS[htop]}"
+    assert_eq "top2" "${MODULE_ALIASES[htop]}"
+    assert_eq "native" "${MODULE_SOURCE[htop]}"
+    assert_eq "package" "${MODULE_STRATEGY[htop]}"
+    assert_eq "" "${MODULE_VENDOR[bat]}${MODULE_TAGS[bat]}${MODULE_ALIASES[bat]}"
+    assert_eq "" "${MODULE_NAME[broken]+set}"
+}
+
+test_load_all_resets_results() {
+    __setup
+    local -a ids
+    local -a errors
+
+    __valid_module htop
+    module_load_all ids errors
+    rm -rf -- "${MP_MODULES:?}/htop"
+
+    run_cmd module_load_all ids errors
+
+    assert_eq 0 "$(( ${#ids[@]} + ${#errors[@]} + ${#MODULE_NAME[@]} ))"
+}
+
+test_alias_equal_to_an_id_invalidates_the_alias_owner() {
+    __setup
+    local -a ids
+    local -a errors
+
+    __valid_module vscode
+    __valid_module code-oss $'ALIAS=vscode\n'
+    __write_module broken $'NAME=broken\n'
+    __valid_module other $'ALIAS=broken\n'
+
+    run_cmd module_load_all ids errors
+
+    assert_eq "vscode" "${ids[*]}"
+    assert_eq "broken code-oss other" "${errors[*]}"
+    assert_contains "$RUN_STDERR" "[code-oss] alias vscode is also the ID of module vscode"
+    assert_contains "$RUN_STDERR" "[other] alias broken is also the ID of module broken"
+    assert_eq "" "${MODULE_NAME[code-oss]+set}"
+}
+
+test_shared_alias_invalidates_every_owner() {
+    __setup
+    local -a ids
+    local -a errors
+
+    __valid_module a $'ALIAS=x\n'
+    __valid_module b $'ALIAS=x\n'
+    __valid_module c $'ALIAS=x\nALIAS=y\n'
+    __valid_module d $'ALIAS=y\nALIAS=y\n'
+    __valid_module e $'ALIAS=z\nALIAS=z\n'
+
+    run_cmd module_load_all ids errors
+
+    assert_eq "e" "${ids[*]}"
+    assert_eq "a b c d" "${errors[*]}"
+    assert_contains "$RUN_STDERR" "[a] alias x is also used by module b, c"
+    assert_contains "$RUN_STDERR" "[b] alias x is also used by module a, c"
+    assert_contains "$RUN_STDERR" "[c] alias x is also used by module a, b"
+    assert_contains "$RUN_STDERR" "[c] alias y is also used by module d"
+    assert_contains "$RUN_STDERR" "[d] alias y is also used by module c"
+}
+
+test_unset_modules_folder_is_an_error() {
+    __setup
+    local -a ids
+    local -a errors
+    local -A config
+
+    unset MP_MODULES
+
+    run_cmd module_ids ids
+    assert_status 1
+    assert_eq "[ERR ] MP_MODULES is not set" "$RUN_STDERR"
+
+    run_cmd module_load htop config
+    assert_status 1
+
+    run_cmd module_load_all ids errors
+    assert_status 1
+    assert_eq "[ERR ] MP_MODULES is not set" "$RUN_STDERR"
+}
+
+# shellcheck disable=SC2034 # the arrays are filled through module_load_all's namerefs
+test_other_caller_variable_names_work() {
+    __setup
+    local -a valid
+    local -a invalid
+    local -A result
+    local -A module
+
+    __valid_module htop
+
+    run_cmd module_load_all valid invalid
+    assert_eq "htop" "${valid[*]}"
+
+    run_cmd module_load htop result
+    assert_eq "htop" "${result[NAME]}"
+
+    run_cmd module_load htop module
+    assert_eq "htop" "${module[NAME]}"
+}
+
+run_tests

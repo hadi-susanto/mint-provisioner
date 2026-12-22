@@ -175,6 +175,28 @@ test_load_refuses_symlinked_file() {
     assert_eq "[ERR ] unknown category: ide" "$RUN_STDERR"
 }
 
+test_exists_checks_the_file_without_parsing() {
+    __setup
+
+    __write_category ide.conf $'not parsed\n'
+    printf 'NAME=x\nDESCRIPTION=y\n' > "$SANDBOX/real.conf"
+    ln -s -- "$SANDBOX/real.conf" "$MP_CATEGORIES/web.conf"
+
+    run_cmd category_exists ide
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+
+    run_cmd category_exists web
+    assert_status 1
+
+    run_cmd category_exists missing
+    assert_status 1
+
+    run_cmd category_exists "../categories/ide"
+    assert_status 1
+    assert_eq "" "$RUN_STDERR"
+}
+
 test_unset_categories_folder_is_an_error() {
     __setup
     local -a ids
@@ -187,6 +209,10 @@ test_unset_categories_folder_is_an_error() {
     assert_eq "[ERR ] MP_CATEGORIES is not set" "$RUN_STDERR"
 
     run_cmd category_load ide category
+    assert_status 1
+    assert_eq "[ERR ] MP_CATEGORIES is not set" "$RUN_STDERR"
+
+    run_cmd category_exists ide
     assert_status 1
     assert_eq "[ERR ] MP_CATEGORIES is not set" "$RUN_STDERR"
 }
