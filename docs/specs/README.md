@@ -11,8 +11,15 @@ that cut across phases; a spec details only its own phase. These are contributor
 | 1b | `01b-conf.md` | `KEY=value` parser, categories | Implemented |
 | 1c | `01c-modules.md` | `module.conf` schema, module loading, resolver, contract tests | Implemented |
 | 1d | `01d-list-info.md` | `mp list`, `mp info`, tables, fixture catalogs | Implemented |
-| 2 | `02-apt.md` | `native`, `ppa`, `apt` sources; `package` strategy; questions and answers; `mp install`, `plan`, `remove` | Draft |
-| 3 | `03-downloads.md` | `github`, `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade` | Draft |
+| 2a | `02a-registry.md` | Directories, system paths, registry; replying mocks | Implemented |
+| 2b | `02b-answers.md` | Hook runner, `questions.json`, answers without prompting | Draft |
+| 2c | `02c-questions.md` | `mp questions` | Draft |
+| 2d | `02d-plan.md` | Detection, `mp plan`, `mp list --installed` | Draft |
+| 2e | `02e-interactive.md` | Prompts, lock, sudo | Draft |
+| 2f | `02f-apt.md` | APT, PPAs, third-party repositories | Draft |
+| 2g | `02g-install.md` | `mp install` for the `package` strategy; variables between hooks | Draft |
+| 2h | `02h-remove.md` | `mp remove`, `--purge` | Draft |
+| 3 | `03-downloads.md` | `github`, `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade`; `--global` | Draft |
 | 4 | `04-external.md` | `external` with `resolve.sh`, jetbrains and hashicorp resolvers; `pipx`, `git`, `script` strategies | Draft |
 | 5 | `05-catalog-port.md` | Port the v1 catalog in batches by strategy | Draft |
 | 6 | `06-frontends.md` | `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main` | Draft |
@@ -22,7 +29,8 @@ Update the Status column in the same change that changes a spec's status.
 ## Conventions
 
 - **File names:** `NN-<topic>.md`, where `NN` is the phase number, so files sort in implementation order. A phase
-  split into parts uses a letter: `03a-github.md`, `03b-archive.md`.
+  split into parts uses a letter: `03a-github.md`, `03b-archive.md`. A part adds at most three libraries and at most one
+  command, unless a split would leave a part that cannot be tested.
 - **Status line:** every spec starts with `Status: Draft | Accepted | In progress | Implemented`, and the branch that
   implements it.
 - **Decisions:** numbered `D1`, `D2`, … across all specs, never per file. Take the next free number; never renumber or

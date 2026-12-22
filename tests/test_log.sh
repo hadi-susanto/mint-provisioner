@@ -17,6 +17,39 @@ test_log_error_writes_prefixed_words_to_stderr() {
     assert_eq "[ERR ] [vscode] failed to install" "$RUN_STDERR"
 }
 
+test_every_level_writes_its_prefix_to_stderr() {
+    use_lib core/log.sh
+
+    run_cmd log_warn "[vscode]" "old lists"
+    assert_status 0
+    assert_eq "" "$RUN_STDOUT"
+    assert_eq "[WARN] [vscode] old lists" "$RUN_STDERR"
+
+    run_cmd log_info "updating"
+    assert_status 0
+    assert_eq "" "$RUN_STDOUT"
+    assert_eq "[INFO] updating" "$RUN_STDERR"
+
+    run_cmd log_success "installed"
+    assert_status 0
+    assert_eq "" "$RUN_STDOUT"
+    assert_eq "[ OK ] installed" "$RUN_STDERR"
+}
+
+test_every_level_has_its_color() {
+    use_lib core/log.sh
+    export FORCE_COLOR=1
+
+    run_cmd log_warn "text"
+    assert_eq $'\e[33m[WARN]\e[0m text' "$RUN_STDERR"
+
+    run_cmd log_info "text"
+    assert_eq $'\e[34m[INFO]\e[0m text' "$RUN_STDERR"
+
+    run_cmd log_success "text"
+    assert_eq $'\e[32m[ OK ]\e[0m text' "$RUN_STDERR"
+}
+
 test_log_error_is_plain_without_terminal() {
     use_lib core/log.sh
 

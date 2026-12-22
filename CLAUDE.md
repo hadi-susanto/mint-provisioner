@@ -34,24 +34,28 @@ user docs whenever behavior changes. Implemented specs stay as history.
 - **Flat IDs.** A module ID is its folder name under `modules/`. Category, vendor and tags are `module.conf` fields;
   nothing else (paths, registry, docs) may depend on them.
 - **Modules resolve by ID or alias only.** Any other argument, a category name included, is "module not found"
-  (exit 2) before any work starts.
-- **Config is data.** `module.conf`, `categories/*.conf`, registry and answers files are parsed line by line
+  (exit 2) before any work starts. Only `mp remove` also accepts a recorded ID that left the catalog (not `script`).
+- **Config is data.** `module.conf`, `categories/*.conf` and `registry/<id>.conf` are parsed line by line
   against an allowlist of keys. Never `source` or `eval` them. Errors are reported as `file:line`.
 - **One prompt backend.** Only `lib/core/prompt.sh` reads input, and only `mp` decides when to ask. Every answer is
   resolved before sudo is cached and before any download. `ui/mp-ui` never sources `lib/`: it reads
   `--porcelain` and `mp questions --json` output and `exec`s `mp`.
 - **`--porcelain` is a contract.** Tab-separated rows on stdout, logs on stderr, never prompts, columns only appended.
   Every porcelain output has a test.
-- **JSON only for questions.** `modules/<id>/questions.json` is read with `jq`, only for the modules a command targets.
-  All other metadata stays in `KEY=value` files read by the pure-Bash parser. Repeatable keys (`TAG`, `ALIAS`) repeat
-  the line; never put comma lists in one value.
+- **JSON only for questions and answers.** `modules/<id>/questions.json`, `registry/<id>.answers.json` and `--answers`
+  files are read with `jq`, only for the modules a command targets. All other metadata stays in `KEY=value` files read
+  by the pure-Bash parser. Repeatable keys (`TAG`, `ALIAS`) repeat the line; never put comma lists in one value.
 - **Generated docs.** `docs/catalog/` comes from `tools/gen-catalog`; no document holds a hand-written module count.
 - **Two download tools, no fallback.** `aria2c` downloads artifacts; `curl -fsSL` reads text (APIs, checksums, keys).
   `mp` verifies SHA256 itself. Both are required. There is no SourceForge source.
 - **`install.sh` is standalone.** It sources no `lib/`, clones to `--dir`/`MP_DIR`/`~/.local/share/mint-provisioner`,
   links `mp` and `mp-ui` into `~/.local/bin` without sudo, never edits rc files, and uses sudo only to install its
   missing dependencies. `mp self-update` fast-forwards the clone.
-- **Modules install to `MP_INSTALL_DIR/<id>`** (default `~/.local/opt/<id>`), independent of the clone location.
+- **Modules install to `MP_INSTALL_DIR/<id>`** (default `~/.local/opt/<id>`), independent of the clone location, and
+  link into `MP_BIN_DIR`. `mp install --global` uses `/usr/local/opt/<id>` and `/usr/local/bin`, owned by root; a
+  global link never points into a home folder.
+- **Hooks are processes.** They pass variables to later hooks with `mp_set` (file descriptor 3) and files through
+  `MP_WORK_DIR`. There is no run state directory.
 
 ## Layout
 
@@ -59,7 +63,7 @@ user docs whenever behavior changes. Implemented specs stay as history.
 mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES, MP_CATEGORIES; execs cmd/main.sh
 install.sh              curl | bash installer, standalone (sources no lib)
 cmd/                    one script per command; cmd/main.sh routes explicitly
-lib/core/               log, args, conf parser, module loader, resolver, registry, state, answers, prompt
+lib/core/               log, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts

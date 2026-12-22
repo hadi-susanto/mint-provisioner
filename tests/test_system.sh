@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=tests/lib/harness.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
+
+test_system_path_adds_the_prefix() {
+    use_lib core/system.sh
+
+    run_cmd mp_system_path /etc/apt/file
+    assert_status 0
+    assert_eq "$SANDBOX/root/etc/apt/file" "$RUN_STDOUT"
+
+    unset MP_SYSTEM_ROOT
+    run_cmd mp_system_path /etc/apt/file
+    assert_eq "/etc/apt/file" "$RUN_STDOUT"
+}
+
+test_write_creates_folders_and_replaces_with_mode_644() {
+    use_lib core/system.sh
+    umask 077
+    printf 'one' > "$TMPDIR/source file"
+
+    system_write "$TMPDIR/source file" /etc/apt/keyrings/mp-x.gpg
+    assert_file "$SANDBOX/root/etc/apt/keyrings/mp-x.gpg" --content "one"
+    assert_eq "644" "$(stat -c %a -- "$SANDBOX/root/etc/apt/keyrings/mp-x.gpg")"
+    assert_eq "sudo install" "$(cut -d ' ' -f 1,2 "$MOCK_LOG")"
+
+    printf 'two' > "$TMPDIR/source file"
+    system_write "$TMPDIR/source file" /etc/apt/keyrings/mp-x.gpg
+    assert_file "$SANDBOX/root/etc/apt/keyrings/mp-x.gpg" --content "two"
+}
+
+test_write_failure_is_logged() {
+    use_lib core/system.sh
+
+    run_cmd system_write "$TMPDIR/none" /etc/file
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] cannot write /etc/file"
+    assert_no_file "$SANDBOX/root/etc/file"
+}
+
+test_remove_deletes_and_accepts_a_missing_file() {
+    use_lib core/system.sh
+    mkdir -p -- "$SANDBOX/root/etc"
+    : > "$SANDBOX/root/etc/file"
+    : > "$SANDBOX/root/etc/other"
+
+    system_remove /etc/file
+    assert_no_file "$SANDBOX/root/etc/file"
+    assert_file "$SANDBOX/root/etc/other"
+    assert_mock_log "sudo rm -f -- $SANDBOX/root/etc/file"
+
+    run_cmd system_remove /etc/file
+    assert_status 0
+}
+
+test_remove_failure_is_logged() {
+    use_lib core/system.sh
+    mkdir -p -- "$SANDBOX/root/etc/folder"
+
+    run_cmd system_remove /etc/folder
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] cannot delete /etc/folder"
+}
+
+test_relative_path_is_refused_without_sudo() {
+    use_lib core/system.sh
+    : > "$TMPDIR/source"
+
+    run_cmd mp_system_path etc/file
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+    assert_eq "[ERR ] system path must be absolute: etc/file" "$RUN_STDERR"
+
+    run_cmd system_write "$TMPDIR/source" etc/file
+    assert_status 1
+
+    run_cmd system_remove ""
+    assert_status 1
+
+    assert_mock_log ""
+}
+
+run_tests

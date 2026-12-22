@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# The KEY=value parser for every configuration file of mp: categories, modules, and later the registry and answers
-# files. Files are read as data in pure Bash (D3), never sourced, against an allowlist of keys.
+# The KEY=value parser for every configuration file of mp: categories, modules and registry entries. Files are read as
+# data in pure Bash (D3), never sourced, against an allowlist of keys. Answers are JSON instead (D55).
 
 if [[ -n "${__MP_CORE_CONF_LOADED:-}" ]]; then
     return 0

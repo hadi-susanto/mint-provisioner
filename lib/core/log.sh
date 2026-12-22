@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Logging to stderr with six-character prefixes; only the prefix is colored (D8). The prefixes are [ERR ], and later
-# [INFO], [WARN] and [ OK ], so every log line has the same width.
+# Logging to stderr with six-character prefixes; only the prefix is colored (D8). The prefixes are [ERR ], [WARN],
+# [INFO] and [ OK ], so every log line has the same width.
 
 if [[ -n "${__MP_CORE_LOG_LOADED:-}" ]]; then
     return 0
@@ -22,6 +22,42 @@ source "$MP_LIB/core/color.sh"
 #
 log_error() {
     __log_write red "[ERR ]" "$@"
+}
+
+##
+# log_warn <message>...
+#
+# Writes a warning to stderr with the [WARN] prefix: something is wrong, and the command continues.
+#
+# Parameters:
+#   message    Words joined with spaces.
+#
+log_warn() {
+    __log_write yellow "[WARN]" "$@"
+}
+
+##
+# log_info <message>...
+#
+# Writes progress information to stderr with the [INFO] prefix.
+#
+# Parameters:
+#   message    Words joined with spaces.
+#
+log_info() {
+    __log_write blue "[INFO]" "$@"
+}
+
+##
+# log_success <message>...
+#
+# Writes the success of a step to stderr with the [ OK ] prefix.
+#
+# Parameters:
+#   message    Words joined with spaces.
+#
+log_success() {
+    __log_write green "[ OK ]" "$@"
 }
 
 # Prints "<colored prefix> <message>" to stderr. Never fails, so a log call cannot trip `set -e` in the caller.

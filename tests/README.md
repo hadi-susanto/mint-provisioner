@@ -14,7 +14,7 @@ tools/check                           # ShellCheck, then every test (what CI run
 | `run.sh` | Runner: exit 0 all passed, 1 any failure, 2 usage, 130 interrupted |
 | `lib/harness.sh` | Sandbox, asserts and helpers; sourced by every test file |
 | `lib/contract.sh` | Contract checks over a catalog folder; `test_contract.sh` runs them on the real catalog |
-| `mocks/mock` | One generic mock, linked as `sudo`, `apt-get`, `curl`, `aria2c`, `git`, ... ; logs every call |
+| `mocks/mock` | One generic mock, linked as `sudo`, `apt-get`, `curl`, `aria2c`, `git`, ... ; logs every call and gives canned replies |
 | `fixtures/` | Test files for the runner tests, canned API responses, archives and sample catalogs |
 | `test_<area>.sh` | One file per area; every `test_*` function is a test |
 
@@ -47,11 +47,31 @@ run_tests
 ## Sandbox
 
 Each test runs in a fresh sandbox: every `MP_*` variable unset, then `MP_CATEGORIES` and `MP_MODULES` pointing to
-empty `$SANDBOX/categories` and `$SANDBOX/modules`; `HOME` and `TMPDIR` inside `$SANDBOX`; `XDG_*`, `NO_COLOR` and
-`FORCE_COLOR` unset; `LC_ALL=C`, stdin `/dev/null`, cwd `$SANDBOX`. `tests/mocks/mock` is linked first on `PATH` under
-every name in `HARNESS_MOCKS` (`sudo`, `apt-get`, `curl`, `aria2c`, `git`, ...). A call to one of them is logged to
-`$MOCK_LOG` and fails the test, even when the code under test ignores the exit status. Tests never reach the network,
-the real system or the real `mp` state.
+empty `$SANDBOX/categories` and `$SANDBOX/modules`, and every `MP_*_DIR` and `MP_SYSTEM_ROOT` (`$SANDBOX/root`) to a
+folder in the sandbox that does not exist yet; `HOME` and `TMPDIR` inside `$SANDBOX`; `XDG_*`, `NO_COLOR` and
+`FORCE_COLOR` unset; `LC_ALL=C`, stdin `/dev/null`, cwd `$SANDBOX`. Tests never reach the network, the real system or
+the real `mp` state. `jq` and `flock` are real, so they must be installed.
+
+## Mocks
+
+`tests/mocks/mock` is linked first on `PATH` under every name in `HARNESS_MOCKS` (`sudo`, `apt-get`, `curl`, `aria2c`,
+`git`, ...). Every call is logged to `$MOCK_LOG`.
+
+```bash
+mock_reply dpkg-query 0 --stdout "install ok installed" --args "* htop"
+mock_reply apt-get 0
+
+run_cmd sudo apt-get install -y htop
+
+assert_status 0
+assert_mock_log $'sudo apt-get install -y htop\napt-get install -y htop'
+```
+
+- A call without a matching `mock_reply` fails the test, even when the code under test ignores the exit status. A call
+  with a reply does not, so assert only the calls that matter.
+- `sudo` runs the command it is given: another mock, or the real `install` or `rm`, directly or behind
+  `env NAME=value`. It refuses any other command and any path that resolves outside `$SANDBOX`, which fails the test.
+  With an option first (`sudo -v`) it needs a reply like any other mock.
 
 ## Helpers
 
@@ -64,11 +84,13 @@ the real system or the real `mp` state.
 | `assert_eq <expected> <actual> [message]` | Exact equality |
 | `assert_status <n>` | Checks `RUN_STATUS` and shows the captured output on failure |
 | `assert_contains`, `assert_not_contains <text> <needle> [message]` | Substring checks |
+| `mock_reply <name> <status> [--stdout <text>] [--args <glob>]` | Canned reply; `--args` matches the arguments joined with spaces; the newest match wins |
+| `mock_missing <name>` | Makes a command not found, also when the real system has it |
+| `assert_mock_log <expected>` | Compares the logged calls, one per line and quoted as `printf %q` does, and clears the log |
+| `assert_file <path> [--content <text>]`, `assert_no_file <path>` | File checks |
 | `use_catalog <name>` | Point `MP_MODULES` and `MP_CATEGORIES` at `fixtures/catalogs/<name>` |
 
 The fixture catalogs are `basic` (valid modules), `broken` (`basic` plus one invalid module) and `empty`.
-
-Later phases add helpers as they need them: replying mocks, file asserts.
 
 Test layers: unit (libraries), commands (`mp` end to end, every `--porcelain`), contract (every module in
 `modules/`, plus `tools/gen-catalog --check`), and optional container integration tests in CI.
