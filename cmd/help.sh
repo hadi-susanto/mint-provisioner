@@ -13,6 +13,7 @@ Usage: mp <command> [options]
 
 Commands:
   help    Show this overview or the help of a command
+  list    List the modules
 
 Run 'mp help <command>' or 'mp <command> --help' for the help of a command.
 EOF
@@ -25,6 +26,26 @@ Usage: mp help [<command>]
 Shows the overview of mp, or the help of one command.
 
 The help of a command is also printed by 'mp <command> --help' and 'mp <command> -h'.
+EOF
+}
+
+__print_list_help() {
+    cat <<'EOF'
+Usage: mp list [--category <id>] [--tag <tag>] [--vendor <vendor>] [--porcelain]
+
+Lists the modules, sorted by ID. Filters combine: a module must pass all of them.
+
+Options:
+  --category <id>    Only modules of this category
+  --tag <tag>        Only modules with this tag
+  --vendor <vendor>  Only modules of this vendor
+  --porcelain        Tab-separated rows without a header, for scripts
+  -h, --help         Show this help
+
+Porcelain columns: id, category, name, vendor, tags, aliases, source, strategy, description.
+Tags and aliases are comma-joined; an empty vendor, tags or aliases is -.
+
+Exit status: 1 when a module of the catalog is invalid, 2 on a usage error or an unknown category.
 EOF
 }
 
@@ -42,6 +63,9 @@ __print_command_help() {
     case "$command" in
         help)
             __print_help_help
+            ;;
+        list)
+            __print_list_help
             ;;
         *)
             log_error "Unknown command: $command. Run 'mp help' for the list of commands."
