@@ -28,20 +28,20 @@ source "$MP_LIB/pkg/dpkg.sh"
 #   2 when no package is recorded or dpkg-query fails (logged).
 #
 package_detect() {
-    local package_id="$1"
-    local -n package_registry_ref="$2"
+    local module_id="$1"
+    local -n registry_ref="$2"
 
-    local package_each
+    local _package
 
-    if [[ -z "${package_registry_ref[PACKAGE]:-}" ]]; then
-        log_error "[$package_id] the registry entry has no PACKAGE"
+    if [[ -z "${registry_ref[PACKAGE]:-}" ]]; then
+        log_error "[$module_id] the registry entry has no PACKAGE"
 
         return 2
     fi
 
-    while IFS= read -r package_each; do
-        dpkg_installed "$package_each" || return $?
-    done <<< "${package_registry_ref[PACKAGE]}"
+    while IFS= read -r _package; do
+        dpkg_installed "$_package" || return $?
+    done <<< "${registry_ref[PACKAGE]}"
 }
 
 ##
@@ -57,15 +57,15 @@ package_detect() {
 #   1 when the package is not installed or none is recorded.
 #   2 when dpkg-query fails (logged).
 #
-# shellcheck disable=SC2034 # package_result_ref fills the caller's variable
+# shellcheck disable=SC2034 # result_ref fills the caller's variable
 package_version() {
-    local -n package_registry_ref="$1"
-    local -n package_result_ref="$2"
+    local -n registry_ref="$1"
+    local -n result_ref="$2"
 
-    local package_list="${package_registry_ref[PACKAGE]:-}"
+    local _packages="${registry_ref[PACKAGE]:-}"
 
-    package_result_ref=""
-    [[ -n "$package_list" ]] || return 1
+    result_ref=""
+    [[ -n "$_packages" ]] || return 1
 
-    dpkg_version "${package_list%%$'\n'*}" "$2"
+    dpkg_version "${_packages%%$'\n'*}" "$2"
 }
