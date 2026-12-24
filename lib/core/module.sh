@@ -42,23 +42,23 @@ declare -gA MODULE_STRATEGY=()
 # Returns:
 #   1 when MP_MODULES is not set or is not a folder (D52).
 #
-# shellcheck disable=SC2034 # module_ids_ref fills the caller's array
+# shellcheck disable=SC2034,SC2178 # ids_ref fills the caller's array
 module_ids() {
-    local -n module_ids_ref="$1"
+    local -n ids_ref="$1"
 
     local LC_ALL=C
-    local module_path
+    local _path
     local module_id
 
-    module_ids_ref=()
+    ids_ref=()
 
     __module_dir_set || return $?
 
-    for module_path in "$MP_MODULES"/*; do
-        module_id="${module_path##*/}"
+    for _path in "$MP_MODULES"/*; do
+        module_id="${_path##*/}"
 
-        if [[ -d "$module_path" && ! -L "$module_path" ]] && id_is_valid "$module_id"; then
-            module_ids_ref+=("$module_id")
+        if [[ -d "$_path" && ! -L "$_path" ]] && id_is_valid "$module_id"; then
+            ids_ref+=("$module_id")
         fi
     done
 }
@@ -80,15 +80,15 @@ module_ids() {
 # shellcheck disable=SC2034 # the key arrays are read through conf_read's namerefs
 module_load() {
     local module_id="$1"
-    local -n module_ref="$2"
+    local -n config_ref="$2"
 
     local LC_ALL=C
     local -a module_all_keys
     local -a module_all_repeatable
-    local module_file
-    local module_source
-    local module_strategy
-    local module_failed=0
+    local _file
+    local _source
+    local _strategy
+    local _failed=0
 
     __module_dir_set || return $?
 
@@ -98,26 +98,26 @@ module_load() {
         return 1
     fi
 
-    module_file="$MP_MODULES/$module_id/module.conf"
+    _file="$MP_MODULES/$module_id/module.conf"
 
     if [[ ! -d "$MP_MODULES/$module_id" || -L "$MP_MODULES/$module_id" ]] \
-        || [[ ! -f "$module_file" || -L "$module_file" ]]; then
+        || [[ ! -f "$_file" || -L "$_file" ]]; then
         log_error "[$module_id] module not found"
 
         return 1
     fi
 
     schema_all_keys module_all_keys module_all_repeatable
-    conf_read "$module_file" module_ref module_all_keys module_all_repeatable || return $?
+    conf_read "$_file" "$2" module_all_keys module_all_repeatable || return $?
 
-    module_source="${module_ref[SOURCE]:-}"
-    module_strategy="${module_ref[STRATEGY]:-}"
+    _source="${config_ref[SOURCE]:-}"
+    _strategy="${config_ref[STRATEGY]:-}"
 
-    __module_check_pair "$module_id" "$module_source" "$module_strategy" || return $?
-    __module_check_keys "$module_id" module_ref module_all_keys "$module_source" "$module_strategy" || module_failed=1
-    __module_check_values "$module_id" module_ref || module_failed=1
+    __module_check_pair "$module_id" "$_source" "$_strategy" || return $?
+    __module_check_keys "$module_id" "$2" module_all_keys "$_source" "$_strategy" || _failed=1
+    __module_check_values "$module_id" "$2" || _failed=1
 
-    if (( module_failed )); then
+    if (( _failed )); then
         return 1
     fi
 }
@@ -141,18 +141,18 @@ module_load() {
 # Returns:
 #   1 when MP_MODULES is not set or is not a folder.
 #
-# shellcheck disable=SC2034 # module_valid_ref and module_invalid_ref fill the caller's arrays
+# shellcheck disable=SC2034 # valid_ref and invalid_ref fill the caller's arrays
 module_load_all() {
-    local -n module_valid_ref="$1"
-    local -n module_invalid_ref="$2"
+    local -n valid_ref="$1"
+    local -n invalid_ref="$2"
 
     local -a module_all_ids
-    local -A module_conf
+    local -A module_config
     local -A module_bad=()
-    local module_each
+    local module_id
 
-    module_valid_ref=()
-    module_invalid_ref=()
+    valid_ref=()
+    invalid_ref=()
     MODULE_NAME=()
     MODULE_DESCRIPTION=()
     MODULE_CATEGORY=()
@@ -164,46 +164,46 @@ module_load_all() {
 
     module_ids module_all_ids || return $?
 
-    for module_each in "${module_all_ids[@]}"; do
-        if ! module_load "$module_each" module_conf; then
-            module_bad["$module_each"]=1
+    for module_id in "${module_all_ids[@]}"; do
+        if ! module_load "$module_id" module_config; then
+            module_bad["$module_id"]=1
             continue
         fi
 
-        MODULE_NAME[$module_each]="${module_conf[NAME]}"
-        MODULE_DESCRIPTION[$module_each]="${module_conf[DESCRIPTION]}"
-        MODULE_CATEGORY[$module_each]="${module_conf[CATEGORY]}"
-        MODULE_VENDOR[$module_each]="${module_conf[VENDOR]:-}"
-        MODULE_TAGS[$module_each]="${module_conf[TAG]:-}"
-        MODULE_ALIASES[$module_each]="${module_conf[ALIAS]:-}"
-        MODULE_SOURCE[$module_each]="${module_conf[SOURCE]}"
-        MODULE_STRATEGY[$module_each]="${module_conf[STRATEGY]}"
+        MODULE_NAME[$module_id]="${module_config[NAME]}"
+        MODULE_DESCRIPTION[$module_id]="${module_config[DESCRIPTION]}"
+        MODULE_CATEGORY[$module_id]="${module_config[CATEGORY]}"
+        MODULE_VENDOR[$module_id]="${module_config[VENDOR]:-}"
+        MODULE_TAGS[$module_id]="${module_config[TAG]:-}"
+        MODULE_ALIASES[$module_id]="${module_config[ALIAS]:-}"
+        MODULE_SOURCE[$module_id]="${module_config[SOURCE]}"
+        MODULE_STRATEGY[$module_id]="${module_config[STRATEGY]}"
     done
 
     __module_check_aliases module_all_ids module_bad
 
-    for module_each in "${module_all_ids[@]}"; do
-        if [[ -z "${module_bad[$module_each]:-}" ]]; then
-            module_valid_ref+=("$module_each")
+    for module_id in "${module_all_ids[@]}"; do
+        if [[ -z "${module_bad[$module_id]:-}" ]]; then
+            valid_ref+=("$module_id")
             continue
         fi
 
-        module_invalid_ref+=("$module_each")
-        unset 'MODULE_NAME[$module_each]' 'MODULE_DESCRIPTION[$module_each]' 'MODULE_CATEGORY[$module_each]' \
-            'MODULE_VENDOR[$module_each]' 'MODULE_TAGS[$module_each]' 'MODULE_ALIASES[$module_each]' \
-            'MODULE_SOURCE[$module_each]' 'MODULE_STRATEGY[$module_each]'
+        invalid_ref+=("$module_id")
+        unset 'MODULE_NAME[$module_id]' 'MODULE_DESCRIPTION[$module_id]' 'MODULE_CATEGORY[$module_id]' \
+            'MODULE_VENDOR[$module_id]' 'MODULE_TAGS[$module_id]' 'MODULE_ALIASES[$module_id]' \
+            'MODULE_SOURCE[$module_id]' 'MODULE_STRATEGY[$module_id]'
     done
 }
 
 # Prints the arguments joined with ", ".
 __module_join() {
-    local module_text=""
+    local text=""
 
     if (( $# > 0 )); then
-        printf -v module_text '%s, ' "$@"
+        printf -v text '%s, ' "$@"
     fi
 
-    printf '%s' "${module_text%, }"
+    printf '%s' "${text%, }"
 }
 
 __module_dir_set() {
@@ -229,34 +229,34 @@ __module_dir_set() {
 #
 __module_check_pair() {
     local module_id="$1"
-    local module_source="$2"
-    local module_strategy="$3"
-    local module_failed=0
+    local source="$2"
+    local strategy="$3"
+    local failed=0
 
-    if [[ -z "$module_source" ]]; then
+    if [[ -z "$source" ]]; then
         log_error "[$module_id] module.conf: missing required key SOURCE"
-        module_failed=1
-    elif ! schema_has_source "$module_source"; then
-        log_error "[$module_id] module.conf: unknown SOURCE $module_source" \
+        failed=1
+    elif ! schema_has_source "$source"; then
+        log_error "[$module_id] module.conf: unknown SOURCE $source" \
             "(valid: $(__module_join "${SCHEMA_SOURCES[@]}"))"
-        module_failed=1
+        failed=1
     fi
 
-    if [[ -z "$module_strategy" ]]; then
+    if [[ -z "$strategy" ]]; then
         log_error "[$module_id] module.conf: missing required key STRATEGY"
-        module_failed=1
-    elif ! schema_has_strategy "$module_strategy"; then
-        log_error "[$module_id] module.conf: unknown STRATEGY $module_strategy" \
+        failed=1
+    elif ! schema_has_strategy "$strategy"; then
+        log_error "[$module_id] module.conf: unknown STRATEGY $strategy" \
             "(valid: $(__module_join "${SCHEMA_STRATEGIES[@]}"))"
-        module_failed=1
+        failed=1
     fi
 
-    if (( module_failed )); then
+    if (( failed )); then
         return 1
     fi
 
-    if ! schema_keys "$module_source" "$module_strategy"; then
-        log_error "[$module_id] module.conf: invalid SOURCE/STRATEGY pair: $module_source/$module_strategy"
+    if ! schema_keys "$source" "$strategy"; then
+        log_error "[$module_id] module.conf: invalid SOURCE/STRATEGY pair: $source/$strategy"
 
         return 1
     fi
@@ -275,38 +275,38 @@ __module_check_pair() {
 #
 __module_check_keys() {
     local module_id="$1"
-    local -n module_keys_conf_ref="$2"
-    local -n module_keys_all_ref="$3"
-    local module_pair="SOURCE=$4 STRATEGY=$5"
+    local -n config_ref="$2"
+    local -n all_keys_ref="$3"
+    local _pair="SOURCE=$4 STRATEGY=$5"
 
-    local -A module_allowed=()
-    local module_key
-    local module_failed=0
+    local -A _allowed=()
+    local _key
+    local _failed=0
 
-    for module_key in "${SCHEMA_ALLOWED[@]}"; do
-        module_allowed[$module_key]=1
+    for _key in "${SCHEMA_ALLOWED[@]}"; do
+        _allowed[$_key]=1
     done
 
-    for module_key in "${module_keys_all_ref[@]}"; do
-        if [[ -z "${module_keys_conf_ref[$module_key]+set}" ]]; then
+    for _key in "${all_keys_ref[@]}"; do
+        if [[ -z "${config_ref[$_key]+set}" ]]; then
             continue
         fi
 
-        if [[ -z "${module_allowed[$module_key]:-}" ]]; then
-            log_error "[$module_id] module.conf: key $module_key is not valid with $module_pair" \
+        if [[ -z "${_allowed[$_key]:-}" ]]; then
+            log_error "[$module_id] module.conf: key $_key is not valid with $_pair" \
                 "(allowed: $(__module_join "${SCHEMA_ALLOWED[@]}"))"
-            module_failed=1
+            _failed=1
         fi
     done
 
-    for module_key in "${SCHEMA_REQUIRED[@]}"; do
-        if [[ -z "${module_keys_conf_ref[$module_key]+set}" ]]; then
-            log_error "[$module_id] module.conf: missing required key $module_key"
-            module_failed=1
+    for _key in "${SCHEMA_REQUIRED[@]}"; do
+        if [[ -z "${config_ref[$_key]+set}" ]]; then
+            log_error "[$module_id] module.conf: missing required key $_key"
+            _failed=1
         fi
     done
 
-    if (( module_failed )); then
+    if (( _failed )); then
         return 1
     fi
 }
@@ -322,53 +322,53 @@ __module_check_keys() {
 #
 __module_check_values() {
     local module_id="$1"
-    local -n module_values_conf_ref="$2"
+    local -n config_ref="$2"
 
-    local -a module_lines
-    local module_key
-    local module_line
-    local module_failed=0
+    local -a _lines
+    local _key
+    local _line
+    local _failed=0
 
-    for module_key in "${!module_values_conf_ref[@]}"; do
-        if [[ "${module_values_conf_ref[$module_key]}" == *$'\t'* ]]; then
-            log_error "[$module_id] module.conf: $module_key contains a tab"
-            module_failed=1
+    for _key in "${!config_ref[@]}"; do
+        if [[ "${config_ref[$_key]}" == *$'\t'* ]]; then
+            log_error "[$module_id] module.conf: $_key contains a tab"
+            _failed=1
         fi
     done
 
-    for module_key in ALIAS TAG VENDOR CATEGORY; do
-        if [[ -z "${module_values_conf_ref[$module_key]+set}" ]]; then
+    for _key in ALIAS TAG VENDOR CATEGORY; do
+        if [[ -z "${config_ref[$_key]+set}" ]]; then
             continue
         fi
 
-        mapfile -t module_lines <<< "${module_values_conf_ref[$module_key]}"
+        mapfile -t _lines <<< "${config_ref[$_key]}"
 
-        for module_line in "${module_lines[@]}"; do
-            if ! id_is_valid "$module_line"; then
-                log_error "[$module_id] module.conf: $module_key $module_line is not a valid ID" \
+        for _line in "${_lines[@]}"; do
+            if ! id_is_valid "$_line"; then
+                log_error "[$module_id] module.conf: $_key $_line is not a valid ID" \
                     "(lowercase letters, digits and -, starting with a letter or digit)"
-                module_failed=1
+                _failed=1
             fi
         done
     done
 
-    if [[ -n "${module_values_conf_ref[UPDATE]+set}" && "${module_values_conf_ref[UPDATE]}" != "none" ]]; then
-        log_error "[$module_id] module.conf: UPDATE must be none, got ${module_values_conf_ref[UPDATE]}"
-        module_failed=1
+    if [[ -n "${config_ref[UPDATE]+set}" && "${config_ref[UPDATE]}" != "none" ]]; then
+        log_error "[$module_id] module.conf: UPDATE must be none, got ${config_ref[UPDATE]}"
+        _failed=1
     fi
 
-    if [[ -n "${module_values_conf_ref[HOMEPAGE]+set}" && "${module_values_conf_ref[HOMEPAGE]}" != https://* ]]; then
+    if [[ -n "${config_ref[HOMEPAGE]+set}" && "${config_ref[HOMEPAGE]}" != https://* ]]; then
         log_error "[$module_id] module.conf: HOMEPAGE must start with https://"
-        module_failed=1
+        _failed=1
     fi
 
-    if [[ -n "${module_values_conf_ref[CATEGORY]+set}" ]] && id_is_valid "${module_values_conf_ref[CATEGORY]}" \
-        && ! category_exists "${module_values_conf_ref[CATEGORY]}"; then
-        log_error "[$module_id] unknown category: ${module_values_conf_ref[CATEGORY]}"
-        module_failed=1
+    if [[ -n "${config_ref[CATEGORY]+set}" ]] && id_is_valid "${config_ref[CATEGORY]}" \
+        && ! category_exists "${config_ref[CATEGORY]}"; then
+        log_error "[$module_id] unknown category: ${config_ref[CATEGORY]}"
+        _failed=1
     fi
 
-    if (( module_failed )); then
+    if (( _failed )); then
         return 1
     fi
 }
@@ -379,57 +379,57 @@ __module_check_values() {
 # Marks in bad every module whose alias equals any module ID, or is shared with another module, and logs why. Reads
 # MODULE_ALIASES, so only modules that loaded take part.
 #
-# shellcheck disable=SC2034 # module_alias_bad_ref fills the caller's set
+# shellcheck disable=SC2034,SC2178 # bad_ref fills the caller's set
 __module_check_aliases() {
-    local -n module_alias_ids_ref="$1"
-    local -n module_alias_bad_ref="$2"
+    local -n ids_ref="$1"
+    local -n bad_ref="$2"
 
-    local -A module_is_id=()
-    local -A module_owners=()
-    local -a module_alias_list
-    local -a module_owner_list
-    local module_each
-    local module_alias
-    local module_owner
-    local module_others
+    local -A _is_id=()
+    local -A _owners=()
+    local -a _alias_list
+    local -a _owner_list
+    local module_id
+    local _alias
+    local _owner
+    local _others
 
-    for module_each in "${module_alias_ids_ref[@]}"; do
-        module_is_id[$module_each]=1
+    for module_id in "${ids_ref[@]}"; do
+        _is_id[$module_id]=1
     done
 
-    for module_each in "${module_alias_ids_ref[@]}"; do
-        if [[ -z "${MODULE_ALIASES[$module_each]:-}" ]]; then
+    for module_id in "${ids_ref[@]}"; do
+        if [[ -z "${MODULE_ALIASES[$module_id]:-}" ]]; then
             continue
         fi
 
-        mapfile -t module_alias_list <<< "${MODULE_ALIASES[$module_each]}"
+        mapfile -t _alias_list <<< "${MODULE_ALIASES[$module_id]}"
 
-        for module_alias in "${module_alias_list[@]}"; do
-            if [[ -n "${module_is_id[$module_alias]:-}" ]]; then
-                log_error "[$module_each] alias $module_alias is also the ID of module $module_alias"
-                module_alias_bad_ref["$module_each"]=1
+        for _alias in "${_alias_list[@]}"; do
+            if [[ -n "${_is_id[$_alias]:-}" ]]; then
+                log_error "[$module_id] alias $_alias is also the ID of module $_alias"
+                bad_ref["$module_id"]=1
             fi
 
-            if [[ " ${module_owners[$module_alias]:-} " != *" $module_each "* ]]; then
-                module_owners[$module_alias]+="${module_owners[$module_alias]:+ }$module_each"
+            if [[ " ${_owners[$_alias]:-} " != *" $module_id "* ]]; then
+                _owners[$_alias]+="${_owners[$_alias]:+ }$module_id"
             fi
         done
     done
 
-    for module_alias in "${!module_owners[@]}"; do
-        read -r -a module_owner_list <<< "${module_owners[$module_alias]}"
+    for _alias in "${!_owners[@]}"; do
+        read -r -a _owner_list <<< "${_owners[$_alias]}"
 
-        if (( ${#module_owner_list[@]} < 2 )); then
+        if (( ${#_owner_list[@]} < 2 )); then
             continue
         fi
 
-        for module_owner in "${module_owner_list[@]}"; do
-            module_others=" ${module_owners[$module_alias]} "
-            module_others="${module_others/ $module_owner / }"
-            module_others="${module_others# }"
-            module_others="${module_others% }"
-            log_error "[$module_owner] alias $module_alias is also used by module ${module_others// /, }"
-            module_alias_bad_ref["$module_owner"]=1
+        for _owner in "${_owner_list[@]}"; do
+            _others=" ${_owners[$_alias]} "
+            _others="${_others/ $_owner / }"
+            _others="${_others# }"
+            _others="${_others% }"
+            log_error "[$_owner] alias $_alias is also used by module ${_others// /, }"
+            bad_ref["$_owner"]=1
         done
     done
 }
