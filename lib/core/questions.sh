@@ -96,7 +96,7 @@ questions_load() {
         return 1
     fi
 
-    if ! questions_problems="$(jq -rs -f "$MP_LIB/core/questions-check.jq" "$questions_file")"; then
+    if ! questions_problems="$(jq -rs -f "$MP_LIB/jq/questions-check.jq" "$questions_file")"; then
         log_error "[$questions_id] questions.json: not valid JSON"
         __questions_forget "$questions_id"
 
@@ -114,7 +114,7 @@ questions_load() {
     fi
 
     # Tags and values alternate, NUL-separated.
-    mapfile -d '' -t questions_records < <(jq -j -f "$MP_LIB/core/questions-read.jq" "$questions_file")
+    mapfile -d '' -t questions_records < <(jq -j -f "$MP_LIB/jq/questions-read.jq" "$questions_file")
 
     if ! wait "$!"; then
         log_error "[$questions_id] questions.json: cannot read"

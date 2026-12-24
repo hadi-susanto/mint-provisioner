@@ -566,23 +566,7 @@ __answers_read_json() {
 
     local answers_status=0
 
-    # shellcheck disable=SC2016 # a jq program, not a shell expansion
-    jq -sj '
-        def item: type == "string" and (contains(",") or contains("\u0000") | not);
-        def record($module; $name; $type; $text):
-            ($module, $name, $type, $text) | gsub("\u0000"; "?"), "\u0000";
-
-        if length != 1 or (.[0] | type) != "object" then "" | halt_error(5) else .[0] end
-        | to_entries[] | .key as $module
-        | if .value | type != "object" then record($module; ""; "not-an-object"; "")
-        else .value | to_entries[] | .key as $name | .value
-            | if type == "string" and (contains("\u0000") | not) then record($module; $name; "string"; .)
-            elif type == "array" and all(.[]; item) and (length == 0 or . != [""]) then
-                record($module; $name; "array"; join(","))
-            elif type == "number" or type == "boolean" then record($module; $name; type; tostring)
-            else record($module; $name; "invalid"; "") end
-        end
-    ' "$answers_file" || answers_status=$?
+    jq -sj -f "$MP_LIB/jq/answers-read.jq" "$answers_file" || answers_status=$?
 
     printf '%s\0' "$answers_status"
 }

@@ -440,15 +440,7 @@ __registry_read_answers() {
 
     local registry_read_status=0
 
-    jq -sj '
-        if length == 1 and (.[0] | type == "object" and (to_entries | all(
-            (.key | test("^[A-Z][A-Z0-9_]*$"))
-            and (.value | type == "string" and (explode | all(. != 0)))
-        )))
-        then .[0] | to_entries[] | .key, "\u0000", .value, "\u0000"
-        else error("not an object of answers")
-        end
-    ' "$registry_read_file" 2>/dev/null || registry_read_status=$?
+    jq -sj -f "$MP_LIB/jq/registry-read.jq" "$registry_read_file" 2>/dev/null || registry_read_status=$?
 
     printf '%s\0' "$registry_read_status"
 }

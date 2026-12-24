@@ -379,6 +379,7 @@ mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES,
 install.sh              curl | bash installer
 cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks
+lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts

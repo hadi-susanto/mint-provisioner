@@ -249,28 +249,8 @@ __print_entry() {
         files=("$MP_MODULES/$id/questions.json")
     fi
 
-    # shellcheck disable=SC2016 # a jq program, not a shell expansion
-    jq -nc --arg id "$id" --rawfile records <(__print_records "$id" "$entry_answers_name") '
-        # The records as { "choices": { NAME: text }, "default": { NAME: text } }.
-        ($records | split("\u0000")) as $fields
-        | (reduce range(0; ($fields | length) - 2; 3) as $index ({};
-            .[$fields[$index]][$fields[$index + 1]] = $fields[$index + 2])) as $current
-
-        # Answer text in the JSON type of the question.
-        | def native($type):
-            if $type == "number" then tonumber
-            elif $type == "confirm" then . == "1"
-            elif $type == "multi" then split(",")
-            else . end;
-
-        { id: $id, questions: [inputs | .questions[]
-            | .type as $type
-            | $current.choices[.name] as $choices
-            | $current.default[.name] as $default
-            | if has("choices") or $choices == null then .
-                else .choices = [$choices | split("\n")[] | split("\t") | { value: .[0], label: .[1] }] end
-            | if $default == null then del(.default) else .default = ($default | native($type)) end] }
-    ' "${files[@]}" </dev/null
+    jq -nc --arg id "$id" --rawfile records <(__print_records "$id" "$entry_answers_name") \
+        -f "$MP_LIB/jq/questions-entry.jq" "${files[@]}" </dev/null
 }
 
 # shellcheck disable=SC2034 # the arrays are filled and read through namerefs

@@ -6,6 +6,7 @@ change shell options, have a `__MP_<AREA>_<NAME>_LOADED` guard and no side effec
 | Folder | Owns |
 |---|---|
 | `core/` | Logging, the `KEY=value` conf parser, module loader and validation, ID and alias resolver, registry, questions and answers, hooks, lock, sudo, and the only prompt library (`prompt.sh`) |
+| `jq/` | The `jq` programs of the libraries and commands, one `<library>-<purpose>.jq` file each; not sourced |
 | `fetch/` | Artifact downloads (aria2c), text and API fetches (curl), SHA256 checks, and release lookups for GitHub and GitLab |
 | `pkg/` | Package tools: APT, PPAs, third-party APT repositories and keys, dpkg, pipx, git clones |
 | `integrate/` | Desktop entries, symlinks, PATH entries, fonts |
@@ -15,6 +16,7 @@ change shell options, have a `__MP_<AREA>_<NAME>_LOADED` guard and no side effec
 Dependency direction: `core` ← `fetch`, `pkg`, `integrate` ← `strategy`, `vendor`. A library never sources one from a
 later group, and `fetch`, `pkg` and `integrate` do not source each other.
 
-A `jq` program longer than a few lines is a `.jq` file next to the library that runs it.
+A `jq` program longer than a few lines is a file in `jq/`, run with `-f "$MP_LIB/jq/<name>.jq"`. Its first comment says
+what it reads and prints, and how to run it. A shorter one stays inline.
 
 Helpers used by a single module do not belong here: they go in that module's folder.
