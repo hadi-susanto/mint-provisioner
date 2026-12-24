@@ -107,9 +107,9 @@ declare -ga __SCHEMA_ALL_REPEATABLE=()
 #   1 when the value is not a known SOURCE.
 #
 schema_has_source() {
-    local schema_source="$1"
+    local source="$1"
 
-    [[ -n "$schema_source" && -n "${__SCHEMA_SOURCE_KEYS[$schema_source]+set}" ]]
+    [[ -n "$source" && -n "${__SCHEMA_SOURCE_KEYS[$source]+set}" ]]
 }
 
 ##
@@ -119,9 +119,9 @@ schema_has_source() {
 #   1 when the value is not a known STRATEGY.
 #
 schema_has_strategy() {
-    local schema_strategy="$1"
+    local strategy="$1"
 
-    [[ -n "$schema_strategy" && -n "${__SCHEMA_STRATEGY_KEYS[$schema_strategy]+set}" ]]
+    [[ -n "$strategy" && -n "${__SCHEMA_STRATEGY_KEYS[$strategy]+set}" ]]
 }
 
 ##
@@ -142,21 +142,21 @@ schema_has_strategy() {
 #   1 when the source, the strategy or their pair is invalid; the arrays are then empty.
 #
 schema_keys() {
-    local schema_source="$1"
-    local schema_strategy="$2"
-    local -a schema_words
+    local source="$1"
+    local strategy="$2"
+    local -a words
 
     SCHEMA_ALLOWED=()
     SCHEMA_REPEATABLE=()
     SCHEMA_REQUIRED=()
 
-    if ! schema_has_source "$schema_source" || ! schema_has_strategy "$schema_strategy"; then
+    if ! schema_has_source "$source" || ! schema_has_strategy "$strategy"; then
         return 1
     fi
 
-    read -r -a schema_words <<< "${__SCHEMA_STRATEGY_SOURCES[$schema_strategy]}"
+    read -r -a words <<< "${__SCHEMA_STRATEGY_SOURCES[$strategy]}"
 
-    if [[ "${schema_words[0]}" != "*" ]] && ! __schema_contains "$schema_source" "${schema_words[@]}"; then
+    if [[ "${words[0]}" != "*" ]] && ! __schema_contains "$source" "${words[@]}"; then
         return 1
     fi
 
@@ -164,16 +164,16 @@ schema_keys() {
     SCHEMA_REPEATABLE=("${__SCHEMA_COMMON_REPEATABLE[@]}")
     SCHEMA_REQUIRED=("${__SCHEMA_COMMON_REQUIRED[@]}")
 
-    read -r -a schema_words <<< "${__SCHEMA_SOURCE_KEYS[$schema_source]} ${__SCHEMA_STRATEGY_KEYS[$schema_strategy]}"
-    SCHEMA_ALLOWED+=("${schema_words[@]}")
+    read -r -a words <<< "${__SCHEMA_SOURCE_KEYS[$source]} ${__SCHEMA_STRATEGY_KEYS[$strategy]}"
+    SCHEMA_ALLOWED+=("${words[@]}")
 
-    read -r -a schema_words <<< \
-        "${__SCHEMA_SOURCE_REPEATABLE[$schema_source]} ${__SCHEMA_STRATEGY_REPEATABLE[$schema_strategy]}"
-    SCHEMA_REPEATABLE+=("${schema_words[@]}")
+    read -r -a words <<< \
+        "${__SCHEMA_SOURCE_REPEATABLE[$source]} ${__SCHEMA_STRATEGY_REPEATABLE[$strategy]}"
+    SCHEMA_REPEATABLE+=("${words[@]}")
 
-    read -r -a schema_words <<< \
-        "${__SCHEMA_SOURCE_REQUIRED[$schema_source]} ${__SCHEMA_STRATEGY_REQUIRED[$schema_strategy]}"
-    SCHEMA_REQUIRED+=("${schema_words[@]}")
+    read -r -a words <<< \
+        "${__SCHEMA_SOURCE_REQUIRED[$source]} ${__SCHEMA_STRATEGY_REQUIRED[$strategy]}"
+    SCHEMA_REQUIRED+=("${words[@]}")
 }
 
 ##
@@ -187,66 +187,66 @@ schema_keys() {
 #   keys_name          Indexed array to fill with every key.
 #   repeatable_name    Indexed array to fill with every repeatable key.
 #
-# shellcheck disable=SC2034 # schema_all_ref and schema_repeat_ref fill the caller's arrays
+# shellcheck disable=SC2034 # all_ref and repeat_ref fill the caller's arrays
 schema_all_keys() {
-    local -n schema_all_ref="$1"
-    local -n schema_repeat_ref="$2"
+    local -n all_ref="$1"
+    local -n repeat_ref="$2"
 
     if (( ${#__SCHEMA_ALL_KEYS[@]} == 0 )); then
         __schema_build_all_keys
     fi
 
-    schema_all_ref=("${__SCHEMA_ALL_KEYS[@]}")
-    schema_repeat_ref=("${__SCHEMA_ALL_REPEATABLE[@]}")
+    all_ref=("${__SCHEMA_ALL_KEYS[@]}")
+    repeat_ref=("${__SCHEMA_ALL_REPEATABLE[@]}")
 }
 
 # Fills the schema_all_keys cache.
-# shellcheck disable=SC2034 # schema_seen is used only through __schema_add_once's nameref
+# shellcheck disable=SC2034 # seen is used only through __schema_add_once's nameref
 __schema_build_all_keys() {
-    local -a schema_words
-    local -A schema_seen=()
-    local schema_name
-    local schema_key
+    local -a words
+    local -A seen=()
+    local name
+    local key
 
-    for schema_key in "${__SCHEMA_COMMON_KEYS[@]}"; do
-        __schema_add_once __SCHEMA_ALL_KEYS schema_seen "$schema_key"
+    for key in "${__SCHEMA_COMMON_KEYS[@]}"; do
+        __schema_add_once __SCHEMA_ALL_KEYS seen "$key"
     done
 
-    for schema_name in "${SCHEMA_SOURCES[@]}"; do
-        read -r -a schema_words <<< "${__SCHEMA_SOURCE_KEYS[$schema_name]}"
+    for name in "${SCHEMA_SOURCES[@]}"; do
+        read -r -a words <<< "${__SCHEMA_SOURCE_KEYS[$name]}"
 
-        for schema_key in "${schema_words[@]}"; do
-            __schema_add_once __SCHEMA_ALL_KEYS schema_seen "$schema_key"
+        for key in "${words[@]}"; do
+            __schema_add_once __SCHEMA_ALL_KEYS seen "$key"
         done
     done
 
-    for schema_name in "${SCHEMA_STRATEGIES[@]}"; do
-        read -r -a schema_words <<< "${__SCHEMA_STRATEGY_KEYS[$schema_name]}"
+    for name in "${SCHEMA_STRATEGIES[@]}"; do
+        read -r -a words <<< "${__SCHEMA_STRATEGY_KEYS[$name]}"
 
-        for schema_key in "${schema_words[@]}"; do
-            __schema_add_once __SCHEMA_ALL_KEYS schema_seen "$schema_key"
+        for key in "${words[@]}"; do
+            __schema_add_once __SCHEMA_ALL_KEYS seen "$key"
         done
     done
 
-    schema_seen=()
+    seen=()
 
-    read -r -a schema_words <<< \
+    read -r -a words <<< \
         "${__SCHEMA_COMMON_REPEATABLE[*]} ${__SCHEMA_SOURCE_REPEATABLE[*]} ${__SCHEMA_STRATEGY_REPEATABLE[*]}"
 
-    for schema_key in "${schema_words[@]}"; do
-        __schema_add_once __SCHEMA_ALL_REPEATABLE schema_seen "$schema_key"
+    for key in "${words[@]}"; do
+        __schema_add_once __SCHEMA_ALL_REPEATABLE seen "$key"
     done
 }
 
 # Returns 0 when the first argument equals one of the others.
 __schema_contains() {
-    local schema_needle="$1"
+    local needle="$1"
     shift
 
-    local schema_item
+    local item
 
-    for schema_item in "$@"; do
-        if [[ "$schema_item" == "$schema_needle" ]]; then
+    for item in "$@"; do
+        if [[ "$item" == "$needle" ]]; then
             return 0
         fi
     done
@@ -257,12 +257,12 @@ __schema_contains() {
 # Appends a key to the array named by $1 unless the set named by $2 already holds it.
 # shellcheck disable=SC2034 # the namerefs fill the caller's arrays
 __schema_add_once() {
-    local -n schema_list_ref="$1"
-    local -n schema_set_ref="$2"
-    local schema_new="$3"
+    local -n list_ref="$1"
+    local -n set_ref="$2"
+    local _new="$3"
 
-    if [[ -z "${schema_set_ref[$schema_new]+set}" ]]; then
-        schema_set_ref["$schema_new"]=1
-        schema_list_ref+=("$schema_new")
+    if [[ -z "${set_ref[$_new]+set}" ]]; then
+        set_ref["$_new"]=1
+        list_ref+=("$_new")
     fi
 }
