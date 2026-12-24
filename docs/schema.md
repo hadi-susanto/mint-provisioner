@@ -28,7 +28,8 @@ PACKAGE=htop
   or a digit (D5).
 - No value contains a tab.
 - A key that is not listed for the module's source and strategy is an error, and so is a missing required key.
-- From phase 02, a value may contain `{NAME}`, where `NAME` is a question in the module's `questions.json`.
+- A value of a source or strategy key or `PURGE_PATH` may contain `{NAME}`, where `NAME` is a question in the module's
+  `questions.json` (see [`questions.md`](questions.md)). The asset keys may contain `{VERSION}`. `{` has no other use.
 
 ## Common keys
 

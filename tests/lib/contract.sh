@@ -165,3 +165,65 @@ contract_hooks() {
         return 1
     fi
 }
+
+##
+# contract_questions <catalog>
+#
+# Checks, for every valid module, that questions.json loads, every placeholder in module.conf is valid, and choices.sh
+# exists exactly when a choice or multi question has no choices of its own. No hook runs.
+#
+# Returns:
+#   1 when a module breaks a rule.
+#
+contract_questions() {
+    local catalog="$1"
+    local -x MP_MODULES="$catalog/modules"
+    local -x MP_CATEGORIES="$catalog/categories"
+    local -a valid
+    # shellcheck disable=SC2034 # filled through a nameref
+    local -a invalid
+    # shellcheck disable=SC2034 # filled and read through namerefs
+    local -A config
+    local -a names
+    local id
+    local name
+    local needs_hook
+    local failed=0
+
+    use_lib core/module.sh core/questions.sh
+    module_load_all valid invalid 2>/dev/null || return $?
+
+    for id in "${valid[@]}"; do
+        if ! questions_load "$id"; then
+            failed=1
+            continue
+        fi
+
+        module_load "$id" config || return $?
+        questions_check_placeholders "$id" config || failed=1
+        needs_hook=0
+        mapfile -t names <<< "${QUESTION_NAMES[$id]}"
+
+        for name in "${names[@]}"; do
+            if [[ "${QUESTION_TYPE[$id.$name]:-}" != @(choice|multi) || -n "${QUESTION_CHOICES[$id.$name]+set}" ]]; then
+                continue
+            fi
+
+            needs_hook=1
+
+            if ! hook_exists "$id" choices.sh; then
+                printf 'contract: modules/%s: question %s has no choices and there is no choices.sh\n' "$id" "$name" >&2
+                failed=1
+            fi
+        done
+
+        if (( ! needs_hook )) && hook_exists "$id" choices.sh; then
+            printf 'contract: modules/%s/choices.sh is not used by any question\n' "$id" >&2
+            failed=1
+        fi
+    done
+
+    if (( failed )); then
+        return 1
+    fi
+}

@@ -15,4 +15,6 @@ change shell options, have a `__MP_<AREA>_<NAME>_LOADED` guard and no side effec
 Dependency direction: `core` ← `fetch`, `pkg`, `integrate` ← `strategy`, `vendor`. A library never sources one from a
 later group, and `fetch`, `pkg` and `integrate` do not source each other.
 
+A `jq` program longer than a few lines is a `.jq` file next to the library that runs it.
+
 Helpers used by a single module do not belong here: they go in that module's folder.

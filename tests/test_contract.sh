@@ -8,7 +8,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
 # shellcheck source=tests/lib/contract.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/contract.sh"
 
-readonly __CHECKS=(contract_entries contract_modules contract_categories contract_hooks)
+readonly __CHECKS=(contract_entries contract_modules contract_categories contract_questions contract_hooks)
 
 # Builds a valid sandbox catalog in $SANDBOX/catalog: two categories, two modules (one with hooks and a lib.sh without
 # strict mode), and README.md files.
@@ -155,6 +155,46 @@ test_hook_without_strict_mode_fails() {
     __assert_only_fails contract_hooks "contract: modules/bat/pre-install.sh must start with"
     assert_contains "$RUN_STDERR" "contract: modules/bat/remove.sh must start with"
     assert_contains "$RUN_STDERR" "contract: modules/bat/sub/lib.sh must start with"
+}
+
+test_module_with_questions_passes() {
+    __make_catalog
+    printf '{"questions": [{"name": "FLAVOR", "type": "choice", "prompt": "Which?"}]}\n' \
+        > "$SANDBOX/catalog/modules/bat/questions.json"
+    printf 'PACKAGE="bat-{FLAVOR}"\n' >> "$SANDBOX/catalog/modules/bat/module.conf"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 1\n' > "$SANDBOX/catalog/modules/bat/choices.sh"
+
+    __assert_only_fails none ""
+}
+
+test_broken_questions_fail() {
+    __make_catalog
+    printf '{"questions": [{"name": "FLAVOR", "type": "text"}]}\n' > "$SANDBOX/catalog/modules/bat/questions.json"
+
+    __assert_only_fails contract_questions "[bat] questions.json: FLAVOR: prompt must be one line of text"
+}
+
+test_unknown_placeholder_fails() {
+    __make_catalog
+    printf 'PACKAGE="bat-{FLAVOR}"\n' >> "$SANDBOX/catalog/modules/bat/module.conf"
+
+    __assert_only_fails contract_questions "[bat] module.conf: PACKAGE: {FLAVOR} is not a question of the module"
+}
+
+test_missing_choices_hook_fails() {
+    __make_catalog
+    printf '{"questions": [{"name": "FLAVOR", "type": "multi", "prompt": "Which?"}]}\n' \
+        > "$SANDBOX/catalog/modules/bat/questions.json"
+
+    __assert_only_fails contract_questions \
+        "contract: modules/bat: question FLAVOR has no choices and there is no choices.sh"
+}
+
+test_unused_choices_hook_fails() {
+    __make_catalog
+    printf '#!/usr/bin/env bash\nset -euo pipefail\n' > "$SANDBOX/catalog/modules/bat/choices.sh"
+
+    __assert_only_fails contract_questions "contract: modules/bat/choices.sh is not used by any question"
 }
 
 run_tests

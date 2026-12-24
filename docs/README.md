@@ -5,6 +5,7 @@
 | `v2-design.md` | v2 design spec; authoritative until the code exists |
 | `commands.md` | How to use the implemented `mp` commands: options, output, exit codes |
 | `schema.md` | The `module.conf` keys per source and strategy, with status; `tests/test_schema.sh` keeps it in step with `lib/core/schema.sh` |
+| `questions.md` | The `questions.json` fields for module authors, and how `module.conf` and hooks use the answers |
 | [`specs/`](specs/README.md) | One implementation spec per phase, numbered decisions (`D1`, `D2`, …), template and conventions. For contributors. |
 | `catalog/` | Generated module catalog: `README.md` and one page per category. Written by `tools/gen-catalog`; never edit by hand. |
 
