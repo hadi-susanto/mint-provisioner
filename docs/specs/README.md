@@ -12,7 +12,7 @@ that cut across phases; a spec details only its own phase. These are contributor
 | 1c | `01c-modules.md` | `module.conf` schema, module loading, resolver, contract tests | Implemented |
 | 1d | `01d-list-info.md` | `mp list`, `mp info`, tables, fixture catalogs | Implemented |
 | 2a | `02a-registry.md` | Directories, system paths, registry; replying mocks | Implemented |
-| 2b | `02b-answers.md` | Hook runner, `questions.json`, answers without prompting | Draft |
+| 2b | `02b-answers.md` | Hook runner, `questions.json`, answers without prompting | Implemented |
 | 2c | `02c-questions.md` | `mp questions` | Draft |
 | 2d | `02d-plan.md` | Detection, `mp plan`, `mp list --installed` | Draft |
 | 2e | `02e-interactive.md` | Prompts, lock, sudo | Draft |

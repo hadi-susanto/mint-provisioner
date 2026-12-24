@@ -59,8 +59,9 @@ Each module has `modules/<id>/module.conf`. The format follows rclonex pair file
 - A key not allowed for the module's `SOURCE` and `STRATEGY`, a duplicate key, or a malformed line is an error
   reported as `file:line`, listing the allowed keys. Only keys documented as repeatable may repeat.
 - Placeholders: a value may contain `{NAME}`, where `NAME` is a question the module declares (see Questions). It is
-  replaced with the answer, literally, after all answers are known. A `secret` cannot be a placeholder. The only other
-  one is `{VERSION}`, in the asset keys. Nothing else is substituted.
+  replaced with the answer, literally, after all answers are known. A `secret` or `multi` cannot be a placeholder, and
+  `NAME`, `DESCRIPTION` and the other keys shown without answers hold none. A line whose placeholder has no answer is
+  left out. The only other placeholder is `{VERSION}`, in the asset keys. Nothing else is substituted.
 
 The same parser reads category files and registry files. It runs in pure Bash with no external
 process, so `mp list` can read every module without forking once per file. Only questions and answers (see Questions and
@@ -179,8 +180,9 @@ A module ships a script only to add behavior. All hooks are optional except the 
 | `install.sh`, `upgrade.sh`, `remove.sh` | `STRATEGY=script` only | Full control |
 
 Hooks run with strict mode and receive `MP_ID`, `MP_ACTION`, `MP_PURGE`, `MP_VERSION`, `MP_DOWNLOAD_DIR`,
-`MP_WORK_DIR`, `MP_SCOPE`, `MP_INSTALL_DIR`, `MP_BIN_DIR`, `MP_SYSTEM_ROOT` and one `ANSWER_<NAME>` per question. Their
-stdin is empty. They source libraries through `MP_LIB`.
+`MP_WORK_DIR`, `MP_MODULE_DIR`, `MP_SCOPE`, `MP_INSTALL_DIR`, `MP_BIN_DIR`, `MP_SYSTEM_ROOT` and one `ANSWER_<NAME>` per
+question. Their stdin is empty and every path is absolute. They source libraries through `MP_LIB` and read the module's
+own files through `MP_MODULE_DIR`. `choices.sh` and `resolve.sh` are stopped after 10 seconds.
 
 Hooks of one module share data in two ways, and neither outlives the run:
 
@@ -248,7 +250,7 @@ More shapes, for example a database module:
     { "name": "PORT", "type": "number", "prompt": "Port", "min": 1024, "max": 65535, "default": 3306,
       "when": { "CUSTOM_PORT": true } },
     { "name": "DATA_DIR", "type": "text", "prompt": "Data directory", "pattern": "^/", "default": "/var/lib/mysql" },
-    { "name": "ROOT_PASSWORD", "type": "secret", "prompt": "Root password", "min_length": 12 },
+    { "name": "ROOT_PASSWORD", "type": "secret", "prompt": "Root password", "min": 12 },
     { "name": "TOOLS", "type": "multi", "prompt": "Extra tools", "min": 0,
       "choices": [ { "value": "shell", "label": "MySQL Shell" }, { "value": "workbench", "label": "Workbench" } ],
       "default": [] }
@@ -263,20 +265,21 @@ More shapes, for example a database module:
 | `prompt` | all, required | Question text |
 | `choices` | `choice`, `multi` | Array of `{ "value", "label" }`; when absent, `choices.sh` provides them |
 | `default` | all but `secret` | Same type as the answer: string, number, boolean, or array for `multi` |
-| `min`, `max` | `number`; `multi` (number of selections) | Inclusive bounds |
-| `min_length`, `max_length` | `text`, `secret` | Length bounds |
+| `min`, `max` | `number` (whole numbers only); `multi` (number of selections); `text`, `secret` (number of characters) | Inclusive bounds |
 | `pattern` | `text` | Bash extended regular expression the answer must match |
-| `when` | all | Object of `NAME: value` pairs naming earlier questions; the question is asked only when every answer matches (for `multi`, when it contains the value; `true`/`false` match a `confirm`). Otherwise it is not asked and its answer is its `default`, or empty without one. |
+| `when` | all | Object of `NAME: value` pairs naming earlier questions; the question is asked only when every answer matches (for `multi`, when it contains the value; `true`/`false` match a `confirm`). Otherwise it is not asked and its answer is its `default`; without one it has no answer and is not recorded. |
 
-Answers reach hooks and placeholders as text: `multi` is comma-separated, `confirm` is `1` or `0`. On the command
-line a name is case-insensitive (`--set vscode.channel=insiders`), and `confirm` accepts `yes`/`no`, `true`/`false`
-or `1`/`0`. Every validation rule applies to an answer from any source, not only to prompts. The contract tests check
-each `questions.json` against these fields with `jq`.
+Answers reach hooks and placeholders as text: `multi` is comma-separated, `confirm` is `1` or `0`. On the command line a
+name is case-insensitive (`--set vscode.channel=insiders`), and `confirm` accepts `yes`/`no`, `true`/`false` or `1`/`0`.
+Every validation rule applies to an answer from any source, not only to prompts, with one exception: `choices.sh` does
+not run to check a recorded answer or a default (D66). An answer is a single line and never empty, except a `multi` with
+nothing chosen (D67). An unknown field or an invalid `pattern` is an error, which the contract tests check for each
+`questions.json`.
 
 Every answer is known before sudo is cached and before any download. Each is resolved in this order:
 
 1. `--set <id>.<name>=<value>` on the command line.
-2. `--answers <file>`, a JSON file: `{ "<id>": { "<NAME>": <value> } }`.
+2. `--answers <file>`, a JSON file: `{ "<id>": { "<NAME>": <value> } }`. Modules that are not targets are skipped.
 3. A plain terminal prompt, only in `mp install`, when stdin is a terminal and `--non-interactive` is not given. It
    starts from the recorded answer, else the `default`, so a reinstall asks again and Enter keeps the last answer.
 4. The answer recorded in the registry by the last install. `mp upgrade` always uses it and never asks.
