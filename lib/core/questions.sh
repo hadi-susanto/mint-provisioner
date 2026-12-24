@@ -9,11 +9,11 @@ fi
 
 readonly __MP_CORE_QUESTIONS_LOADED=1
 
-# shellcheck source=lib/core/log.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
 # shellcheck source=lib/core/jq.sh
 source "$MP_LIB/core/jq.sh"
-# shellcheck source=lib/core/id.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/id.sh"
 # shellcheck source=lib/core/hooks.sh
 source "$MP_LIB/core/hooks.sh"

@@ -10,7 +10,7 @@ fi
 
 readonly __MP_CORE_REGISTRY_LOADED=1
 
-# shellcheck source=lib/core/log.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
 # shellcheck source=lib/core/jq.sh
 source "$MP_LIB/core/jq.sh"

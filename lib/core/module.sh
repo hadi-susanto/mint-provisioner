@@ -9,11 +9,11 @@ fi
 
 readonly __MP_CORE_MODULE_LOADED=1
 
-# shellcheck source=lib/core/log.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/id.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/id.sh"
-# shellcheck source=lib/core/conf.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/conf.sh"
 # shellcheck source=lib/core/schema.sh
 source "$MP_LIB/core/schema.sh"

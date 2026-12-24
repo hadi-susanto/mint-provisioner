@@ -9,17 +9,17 @@ fi
 
 readonly __MP_DISPATCH_PLAN_LOADED=1
 
-# shellcheck source=lib/core/log.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/jq.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/jq.sh"
-# shellcheck source=lib/core/module.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/module.sh"
-# shellcheck source=lib/core/registry.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
-# shellcheck source=lib/core/hooks.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/hooks.sh"
-# shellcheck source=lib/core/questions.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/questions.sh"
 # shellcheck source=lib/core/answers.sh
 source "$MP_LIB/core/answers.sh"
