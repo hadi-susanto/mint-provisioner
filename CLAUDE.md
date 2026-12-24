@@ -70,6 +70,7 @@ lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts
 lib/strategy/           package, deb, archive, binary, pipx, git, script
 lib/vendor/             shared resolvers (jetbrains, hashicorp)
+lib/dispatch/           picks the strategy or source of a module: plan (detection, install plan)
 categories/             one <category-id>.conf per category: NAME, DESCRIPTION, ICON
 modules/<id>/           module.conf and optional hooks
 ui/mp-ui                whiptail frontend over mp
@@ -82,9 +83,9 @@ completion/             bash and zsh completion shims
 docs/                   design, specs/ (one per phase), user docs, generated catalog
 ```
 
-Library dependency direction: `core` ← `fetch`, `pkg`, `integrate` ← `strategy`, `vendor`. A library never sources a
-library of a later group, and `fetch`, `pkg` and `integrate` do not source each other; a strategy passes results
-between them.
+Library dependency direction: `core` ← `fetch`, `pkg`, `integrate` ← `strategy`, `vendor` ← `dispatch`. A library never
+sources a library of a later group, and `fetch`, `pkg` and `integrate` do not source each other; a strategy passes
+results between them.
 
 ## Safety
 

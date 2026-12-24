@@ -15,6 +15,7 @@ Commands:
   help       Show this overview or the help of a command
   info       Show the details of modules
   list       List the modules
+  plan       Show what installing modules would do
   questions  Show what installing modules would ask
 
 Run 'mp help <command>' or 'mp <command> --help' for the help of a command.
@@ -67,6 +68,33 @@ Exit status: 1 when a module asked for is invalid, 2 on a usage error or a modul
 EOF
 }
 
+__print_plan_help() {
+    cat <<'EOF'
+Usage: mp plan <id|alias>... [--force] [--set <id>.<name>=<value>]... [--set-file <id>.<name>=<path>]...
+               [--answers <file>] [--porcelain]
+
+Shows what 'mp install' would do with the same arguments. Never asks and changes nothing.
+
+Options:
+  --force                      Install modules that are already installed again
+  --set <id>.<name>=<value>    Use this answer; may repeat, and wins over --answers
+  --set-file <id>.<name>=<path>
+                               Use the first line of a file as the answer to a secret; may repeat
+  --answers <file>             Use the answers of a JSON file: { "<id>": { "<NAME>": <value> } }
+  --porcelain                  Tab-separated rows without a header, for scripts
+  -h, --help                   Show this help
+
+The action is install, skip (already installed) or reinstall (with --force). An answer that is still missing is shown
+as NAME=?, and a secret as NAME=***.
+
+Porcelain columns: id, action, source, strategy, answers.
+The answers are one JSON object, or - when there are none; a missing answer is null and a secret is "***".
+
+Exit status: 1 when a module asked for is left out because of an error or an answer cannot be checked, 2 on a usage
+error, a wrong answer or a module that is not found.
+EOF
+}
+
 __print_questions_help() {
     cat <<'EOF'
 Usage: mp questions <id|alias>... [--json] [--set <id>.<name>=<value>]... [--answers <file>]
@@ -107,6 +135,9 @@ __print_command_help() {
             ;;
         list)
             __print_list_help
+            ;;
+        plan)
+            __print_plan_help
             ;;
         questions)
             __print_questions_help

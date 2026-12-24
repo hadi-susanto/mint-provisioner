@@ -19,7 +19,7 @@ mp remove vscode                  # remove what mp installed
 | `mp` | Entrypoint linked onto `PATH`; routes to `cmd/` |
 | `install.sh` | `curl \| bash` installer for `mp` itself |
 | [`cmd/`](cmd/README.md) | One script per command |
-| [`lib/`](lib/README.md) | Libraries: `core`, `fetch`, `pkg`, `integrate`, `strategy`, `vendor` |
+| [`lib/`](lib/README.md) | Libraries: `core`, `fetch`, `pkg`, `integrate`, `strategy`, `vendor`, `dispatch` |
 | [`categories/`](categories/README.md) | One `<id>.conf` per category: name, description, icon |
 | [`modules/`](modules/README.md) | The catalog: one folder per module, `module.conf` plus optional hooks |
 | [`ui/`](ui/README.md) | `mp-ui`, an optional whiptail frontend over `mp` |

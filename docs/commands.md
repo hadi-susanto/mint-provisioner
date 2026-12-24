@@ -60,6 +60,40 @@ gives one row per value, and an absent key gives none.
 A module with questions ends with a line such as `Questions: CHANNEL (choice), PORT (number)`, and with one
 `id<TAB>QUESTION<TAB>name` row per question in `--porcelain`. Reading them needs `jq`.
 
+## `mp plan`
+
+```
+mp plan <id|alias>... [--force] [--set <id>.<name>=<value>]... [--set-file <id>.<name>=<path>]... [--answers <file>]
+        [--porcelain]
+```
+
+Shows what `mp install` would do with the same arguments. It never asks and changes nothing.
+
+```
+ID            ACTION   SOURCE  STRATEGY  ANSWERS
+htop          skip     native  package   -
+vscode        install  apt     package   CHANNEL=code
+mysql-server  install  native  package   PORT=3306, DATA_DIR=?, ROOT_PASSWORD=***
+```
+
+| Action | Meaning |
+|---|---|
+| `install` | The module is not installed |
+| `skip` | It is installed. Answers given for it are not used, which is a warning |
+| `reinstall` | It is installed, and `--force` was given |
+
+`?` is an answer that is still missing, and `***` a secret. [`answers.md`](answers.md) explains where answers come from.
+
+`--porcelain` prints one tab-separated row per module without a header. The columns are `id`, `action`, `source`,
+`strategy` and `answers`: one JSON object, or `-` when there are none. Its values have the JSON type of the question, as
+in `mp questions --json`; a missing answer is `null` and a secret is `"***"`:
+
+```json
+{"CUSTOM_PORT":true,"PORT":3307,"TOOLS":["shell"],"DATA_DIR":null,"ROOT_PASSWORD":"***"}
+```
+
+Only modules with `STRATEGY=package` can be planned so far.
+
 ## `mp questions`
 
 ```
@@ -116,11 +150,11 @@ choices that `choices.sh` prints and the current default in its JSON type:
 
 ## Exit status
 
-| Status | `mp list` | `mp info` | `mp questions` |
+| Status | `mp list` | `mp info` | `mp questions`, `mp plan` |
 |---|---|---|---|
 | 0 | Success | Every module asked for was shown | Every module asked for was read |
 | 1 | A module of the catalog is invalid (the valid ones are still listed), or a catalog folder is wrong | A module asked for is invalid (the others are still shown), its category file is broken, or a catalog folder is wrong | A module asked for has an error (the others are still shown), an answer cannot be checked (nothing is shown), `jq` is missing, or a catalog folder is wrong |
 | 2 | Usage error or unknown category | Usage error, or a module that is not found (nothing is shown) | Usage error, a wrong answer, or a module that is not found (nothing is shown) |
 
-Errors go to stderr. `mp info` and `mp questions` also log other invalid modules of the catalog, without changing their
-exit status.
+Errors go to stderr. `mp info`, `mp questions` and `mp plan` also log other invalid modules of the catalog, without
+changing their exit status.

@@ -386,6 +386,7 @@ lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts
 lib/strategy/           package, deb, archive, binary, pipx, git, script
 lib/vendor/             shared resolvers: jetbrains, hashicorp
+lib/dispatch/           picks the strategy or source of a module: plan (detection, install plan)
 categories/             <category-id>.conf: NAME, DESCRIPTION, ICON
 modules/<id>/           module.conf, optional questions.json and hooks
 ui/mp-ui                whiptail frontend
