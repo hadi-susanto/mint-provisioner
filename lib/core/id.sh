@@ -21,8 +21,8 @@ readonly __MP_CORE_ID_LOADED=1
 #   1 when the text is not a valid ID.
 #
 id_is_valid() {
-    local id_text="$1"
+    local text="$1"
     local LC_ALL=C
 
-    [[ "$id_text" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+    [[ "$text" =~ ^[a-z0-9][a-z0-9-]*$ ]]
 }
