@@ -64,68 +64,68 @@ declare -gA __QUESTIONS_FETCHED=()
 #   1 when jq is missing or the file is invalid. Every problem is logged, and the module has no results then.
 #
 questions_load() {
-    local questions_id="$1"
+    local module_id="$1"
 
-    local questions_file="${MP_MODULES:-}/$questions_id/questions.json"
-    local -a questions_records=()
-    local questions_problems
-    local questions_line
+    local file="${MP_MODULES:-}/$module_id/questions.json"
+    local -a records=()
+    local problems
+    local line
 
-    if ! id_is_valid "$questions_id"; then
-        log_error "invalid module ID: $questions_id"
+    if ! id_is_valid "$module_id"; then
+        log_error "invalid module ID: $module_id"
 
         return 1
     fi
 
-    __questions_forget "$questions_id"
-    QUESTION_NAMES[$questions_id]=""
+    __questions_forget "$module_id"
+    QUESTION_NAMES[$module_id]=""
 
-    if [[ ! -e "$questions_file" && ! -L "$questions_file" ]]; then
+    if [[ ! -e "$file" && ! -L "$file" ]]; then
         return 0
     fi
 
-    if [[ ! -f "$questions_file" || -L "$questions_file" || ! -r "$questions_file" ]]; then
-        log_error "[$questions_id] questions.json: cannot read"
-        __questions_forget "$questions_id"
+    if [[ ! -f "$file" || -L "$file" || ! -r "$file" ]]; then
+        log_error "[$module_id] questions.json: cannot read"
+        __questions_forget "$module_id"
 
         return 1
     fi
 
-    if ! jq_require questions.json --id "$questions_id"; then
-        __questions_forget "$questions_id"
+    if ! jq_require questions.json --id "$module_id"; then
+        __questions_forget "$module_id"
 
         return 1
     fi
 
-    if ! questions_problems="$(jq -rs -f "$MP_LIB/jq/questions-check.jq" "$questions_file")"; then
-        log_error "[$questions_id] questions.json: not valid JSON"
-        __questions_forget "$questions_id"
+    if ! problems="$(jq -rs -f "$MP_LIB/jq/questions-check.jq" "$file")"; then
+        log_error "[$module_id] questions.json: not valid JSON"
+        __questions_forget "$module_id"
 
         return 1
     fi
 
-    if [[ -n "$questions_problems" ]]; then
-        while IFS= read -r questions_line; do
-            log_error "[$questions_id] questions.json: $questions_line"
-        done <<< "$questions_problems"
+    if [[ -n "$problems" ]]; then
+        while IFS= read -r line; do
+            log_error "[$module_id] questions.json: $line"
+        done <<< "$problems"
 
-        __questions_forget "$questions_id"
+        __questions_forget "$module_id"
 
         return 1
     fi
 
     # Tags and values alternate.
-    if ! jq_records questions_records -f "$MP_LIB/jq/questions-read.jq" "$questions_file"; then
-        log_error "[$questions_id] questions.json: cannot read"
-        __questions_forget "$questions_id"
+    if ! jq_records records -f "$MP_LIB/jq/questions-read.jq" "$file"; then
+        log_error "[$module_id] questions.json: cannot read"
+        __questions_forget "$module_id"
 
         return 1
     fi
 
-    __questions_store "$questions_id" "${questions_records[@]}"
+    __questions_store "$module_id" "${records[@]}"
 
-    if ! __questions_check_rules "$questions_id"; then
-        __questions_forget "$questions_id"
+    if ! __questions_check_rules "$module_id"; then
+        __questions_forget "$module_id"
 
         return 1
     fi
@@ -146,50 +146,50 @@ questions_load() {
 #   1 when choices.sh is missing, fails, takes too long, or prints anything but unique "value<TAB>label" lines (logged).
 #
 questions_choices() {
-    local questions_id="$1"
-    local questions_name="$2"
+    local module_id="$1"
+    local name="$2"
 
-    local questions_key="$questions_id.$questions_name"
+    local key="$module_id.$name"
     # shellcheck disable=SC2034 # filled and read through namerefs
-    local -A questions_env
-    local questions_output
-    local questions_problem
-    local questions_status=0
+    local -A env
+    local output
+    local problem
+    local status=0
 
-    if [[ -n "${QUESTION_CHOICES[$questions_key]+set}" ]]; then
+    if [[ -n "${QUESTION_CHOICES[$key]+set}" ]]; then
         return 0
     fi
 
-    if ! hook_exists "$questions_id" choices.sh; then
-        log_error "[$questions_id] $questions_name has no choices and the module has no choices.sh"
+    if ! hook_exists "$module_id" choices.sh; then
+        log_error "[$module_id] $name has no choices and the module has no choices.sh"
 
         return 1
     fi
 
-    hook_env "$questions_id" choices questions_env || return $?
-    questions_output="$(hook_run "$questions_id" choices.sh questions_env \
-        --timeout "$__QUESTIONS_CHOICES_TIMEOUT" "$questions_name")" || questions_status=$?
+    hook_env "$module_id" choices env || return $?
+    output="$(hook_run "$module_id" choices.sh env \
+        --timeout "$__QUESTIONS_CHOICES_TIMEOUT" "$name")" || status=$?
 
-    if (( questions_status == 124 )); then
-        log_error "[$questions_id] choices.sh $questions_name took longer than $__QUESTIONS_CHOICES_TIMEOUT seconds"
-
-        return 1
-    fi
-
-    if (( questions_status != 0 )); then
-        log_error "[$questions_id] choices.sh $questions_name failed with status $questions_status"
+    if (( status == 124 )); then
+        log_error "[$module_id] choices.sh $name took longer than $__QUESTIONS_CHOICES_TIMEOUT seconds"
 
         return 1
     fi
 
-    if ! __questions_check_choices "$questions_output" questions_problem; then
-        log_error "[$questions_id] choices.sh $questions_name: $questions_problem"
+    if (( status != 0 )); then
+        log_error "[$module_id] choices.sh $name failed with status $status"
 
         return 1
     fi
 
-    QUESTION_CHOICES[$questions_key]="$questions_output"
-    __QUESTIONS_FETCHED[$questions_key]=1
+    if ! __questions_check_choices "$output" problem; then
+        log_error "[$module_id] choices.sh $name: $problem"
+
+        return 1
+    fi
+
+    QUESTION_CHOICES[$key]="$output"
+    __QUESTIONS_FETCHED[$key]=1
 }
 
 ##
@@ -208,14 +208,14 @@ questions_choices() {
 # Returns:
 #   1 when the answer is not valid, 2 when an option is unknown.
 #
-# shellcheck disable=SC2034 # question_problem_ref fills the caller's variable
+# shellcheck disable=SC2034 # problem_ref fills the caller's variable
 questions_check_answer() {
-    local question_key="$1.$2"
-    local question_value="$3"
-    local -n question_problem_ref="$4"
+    local _key="$1.$2"
+    local _value="$3"
+    local -n problem_ref="$4"
     shift 4
 
-    local question_choices="${QUESTION_CHOICES[$question_key]:-}"
+    local _choices="${QUESTION_CHOICES[$_key]:-}"
 
     if (( $# > 0 )) && [[ "$1" != "--recorded" || $# -ne 1 ]]; then
         log_error "questions_check_answer: unknown option $*"
@@ -223,14 +223,14 @@ questions_check_answer() {
         return 2
     fi
 
-    if (( $# > 0 )) && [[ -n "${__QUESTIONS_FETCHED[$question_key]:-}" ]]; then
-        question_choices=""
+    if (( $# > 0 )) && [[ -n "${__QUESTIONS_FETCHED[$_key]:-}" ]]; then
+        _choices=""
     fi
 
-    question_problem_ref="$(__questions_problem "${QUESTION_TYPE[$question_key]}" "$question_value" \
-        "$question_choices" "${QUESTION_LIMITS[$question_key]:-}")"
+    problem_ref="$(__questions_problem "${QUESTION_TYPE[$_key]}" "$_value" \
+        "$_choices" "${QUESTION_LIMITS[$_key]:-}")"
 
-    [[ -z "$question_problem_ref" ]]
+    [[ -z "$problem_ref" ]]
 }
 
 ##
@@ -247,86 +247,86 @@ questions_check_answer() {
 #   1 when a placeholder is not valid. Every problem is logged.
 #
 questions_check_placeholders() {
-    local questions_id="$1"
-    local -n questions_config_ref="$2"
+    local module_id="$1"
+    local -n config_ref="$2"
 
     # In a variable, because a lone "{" inside ${...} breaks the highlighting of some editors.
-    local questions_brace="{"
-    local -a questions_keys=()
-    local questions_key
-    local questions_rest
-    local questions_problem
-    local questions_failed=0
+    local _brace="{"
+    local -a _keys=()
+    local _key
+    local _rest
+    local _problem
+    local _failed=0
 
-    mapfile -t questions_keys < <(printf '%s\n' "${!questions_config_ref[@]}" | LC_ALL=C sort)
+    mapfile -t _keys < <(printf '%s\n' "${!config_ref[@]}" | LC_ALL=C sort)
 
-    for questions_key in "${questions_keys[@]}"; do
-        questions_rest="${questions_config_ref[$questions_key]:-}"
+    for _key in "${_keys[@]}"; do
+        _rest="${config_ref[$_key]:-}"
 
-        while [[ "$questions_rest" == *"$questions_brace"* ]]; do
-            questions_rest="${questions_rest#*"$questions_brace"}"
-            questions_problem="$(__questions_placeholder_problem "$questions_id" "$questions_key" "$questions_rest")"
+        while [[ "$_rest" == *"$_brace"* ]]; do
+            _rest="${_rest#*"$_brace"}"
+            _problem="$(__questions_placeholder_problem "$module_id" "$_key" "$_rest")"
 
-            if [[ -n "$questions_problem" ]]; then
-                log_error "[$questions_id] module.conf: $questions_key: $questions_problem"
-                questions_failed=1
+            if [[ -n "$_problem" ]]; then
+                log_error "[$module_id] module.conf: $_key: $_problem"
+                _failed=1
             fi
         done
     done
 
-    return "$questions_failed"
+    return "$_failed"
 }
 
 # Prints why the text after a "{" in a value of this key is not a valid placeholder, or nothing.
 __questions_placeholder_problem() {
-    local questions_id="$1"
-    local questions_key="$2"
-    local questions_rest="$3"
+    local module_id="$1"
+    local key="$2"
+    local rest="$3"
 
     local LC_ALL=C
-    local questions_name
-    local questions_type
+    local name
+    local type
 
-    if __questions_in "$questions_key" "${__QUESTIONS_PLAIN_KEYS[@]}"; then
+    if __questions_in "$key" "${__QUESTIONS_PLAIN_KEYS[@]}"; then
         printf '"{" is not allowed, because this key is used before any answer is known'
 
         return 0
     fi
 
-    if [[ ! "$questions_rest" =~ ^([A-Z][A-Z0-9_]*)\} ]]; then
+    if [[ ! "$rest" =~ ^([A-Z][A-Z0-9_]*)\} ]]; then
         printf '"{" must start a placeholder such as {CHANNEL}'
 
         return 0
     fi
 
-    questions_name="${BASH_REMATCH[1]}"
+    name="${BASH_REMATCH[1]}"
 
-    if [[ "$questions_name" == "VERSION" ]]; then
-        if ! __questions_in "$questions_key" "${__QUESTIONS_VERSION_KEYS[@]}"; then
+    if [[ "$name" == "VERSION" ]]; then
+        if ! __questions_in "$key" "${__QUESTIONS_VERSION_KEYS[@]}"; then
             printf '{VERSION} is allowed only in %s' "${__QUESTIONS_VERSION_KEYS[*]}"
         fi
 
         return 0
     fi
 
-    questions_type="${QUESTION_TYPE[$questions_id.$questions_name]:-}"
+    type="${QUESTION_TYPE[$module_id.$name]:-}"
 
-    case "$questions_type" in
-        "") printf '{%s} is not a question of the module' "$questions_name" ;;
+    case "$type" in
+        "") printf '{%s} is not a question of the module' "$name" ;;
         secret | multi) printf '{%s} is a %s question, which cannot be a placeholder' \
-            "$questions_name" "$questions_type" ;;
+            "$name" "$type" ;;
     esac
 }
 
 # Returns 0 when the first argument equals one of the others.
 __questions_in() {
-    local questions_needle="$1"
+    local needle="$1"
     shift
 
-    local questions_item
+    local item
 
-    for questions_item in "$@"; do
-        if [[ "$questions_item" == "$questions_needle" ]]; then
+    for item in "$@"; do
+        if [[ "$item" == "$needle" ]]; then
             return 0
         fi
     done
@@ -340,113 +340,113 @@ __questions_in() {
 # Prints why a value is not a valid answer, or nothing. With empty choices, a choice or multi value is not looked up.
 #
 __questions_problem() {
-    local question_type="$1"
-    local question_value="$2"
-    local question_choices="$3"
-    local question_limits="$4"
+    local type="$1"
+    local value="$2"
+    local choices="$3"
+    local limits="$4"
 
-    if [[ "$question_value" == *[$'\n\r']* ]]; then
+    if [[ "$value" == *[$'\n\r']* ]]; then
         printf 'must be a single line'
 
         return 0
     fi
 
-    if [[ -z "$question_value" && "$question_type" != "multi" ]]; then
+    if [[ -z "$value" && "$type" != "multi" ]]; then
         printf 'must not be empty'
 
         return 0
     fi
 
-    case "$question_type" in
+    case "$type" in
         confirm)
-            if [[ "$question_value" != [01] ]]; then
+            if [[ "$value" != [01] ]]; then
                 printf 'must be yes or no'
             fi
             ;;
         choice)
-            if ! __questions_has_choice "$question_value" "$question_choices"; then
-                printf 'must be one of: %s' "$(__questions_choice_values "$question_choices")"
+            if ! __questions_has_choice "$value" "$choices"; then
+                printf 'must be one of: %s' "$(__questions_choice_values "$choices")"
             fi
             ;;
-        multi) __questions_multi_problem "$question_value" "$question_choices" "$question_limits" ;;
-        number) __questions_number_problem "$question_value" "$question_limits" ;;
-        text | secret) __questions_text_problem "$question_value" "$question_limits" ;;
+        multi) __questions_multi_problem "$value" "$choices" "$limits" ;;
+        number) __questions_number_problem "$value" "$limits" ;;
+        text | secret) __questions_text_problem "$value" "$limits" ;;
     esac
 }
 
 __questions_multi_problem() {
-    local question_value="$1"
-    local question_choices="$2"
-    local question_limits="$3"
+    local value="$1"
+    local choices="$2"
+    local limits="$3"
 
-    local -a question_items=()
-    local -A question_seen=()
-    local question_item
-    local question_limit
+    local -a items=()
+    local -A seen=()
+    local item
+    local limit
 
-    if [[ -n "$question_value" ]]; then
+    if [[ -n "$value" ]]; then
         # The extra comma keeps a trailing empty item, which read would drop.
-        IFS=, read -r -a question_items <<< "$question_value,"
+        IFS=, read -r -a items <<< "$value,"
     fi
 
-    for question_item in "${question_items[@]}"; do
-        if [[ -z "$question_item" ]]; then
+    for item in "${items[@]}"; do
+        if [[ -z "$item" ]]; then
             printf 'must not hold an empty item'
 
             return 0
         fi
 
-        if [[ -n "${question_seen[$question_item]:-}" ]]; then
+        if [[ -n "${seen[$item]:-}" ]]; then
             printf 'must not name a choice twice'
 
             return 0
         fi
 
-        question_seen["$question_item"]=1
+        seen["$item"]=1
 
-        if ! __questions_has_choice "$question_item" "$question_choices"; then
-            printf 'must be a comma-separated list of: %s' "$(__questions_choice_values "$question_choices")"
+        if ! __questions_has_choice "$item" "$choices"; then
+            printf 'must be a comma-separated list of: %s' "$(__questions_choice_values "$choices")"
 
             return 0
         fi
     done
 
-    if __questions_limit "$question_limits" min question_limit && (( ${#question_items[@]} < question_limit )); then
-        printf 'needs at least %s choices' "$question_limit"
-    elif __questions_limit "$question_limits" max question_limit && (( ${#question_items[@]} > question_limit )); then
-        printf 'allows at most %s choices' "$question_limit"
+    if __questions_limit "$limits" min limit && (( ${#items[@]} < limit )); then
+        printf 'needs at least %s choices' "$limit"
+    elif __questions_limit "$limits" max limit && (( ${#items[@]} > limit )); then
+        printf 'allows at most %s choices' "$limit"
     fi
 }
 
 __questions_number_problem() {
-    local question_value="$1"
-    local question_limits="$2"
+    local value="$1"
+    local limits="$2"
 
-    local question_limit
+    local limit
 
     # A leading zero would be octal below, and 19 digits may overflow.
-    if [[ ! "$question_value" =~ ^(0|-?[1-9][0-9]{0,17})$ ]]; then
+    if [[ ! "$value" =~ ^(0|-?[1-9][0-9]{0,17})$ ]]; then
         printf 'must be a whole number'
-    elif __questions_limit "$question_limits" min question_limit && (( question_value < question_limit )); then
-        printf 'must be at least %s' "$question_limit"
-    elif __questions_limit "$question_limits" max question_limit && (( question_value > question_limit )); then
-        printf 'must be at most %s' "$question_limit"
+    elif __questions_limit "$limits" min limit && (( value < limit )); then
+        printf 'must be at least %s' "$limit"
+    elif __questions_limit "$limits" max limit && (( value > limit )); then
+        printf 'must be at most %s' "$limit"
     fi
 }
 
 __questions_text_problem() {
-    local question_value="$1"
-    local question_limits="$2"
+    local value="$1"
+    local limits="$2"
 
-    local question_limit
+    local limit
 
-    if __questions_limit "$question_limits" min question_limit && (( ${#question_value} < question_limit )); then
-        printf 'must have at least %s characters' "$question_limit"
-    elif __questions_limit "$question_limits" max question_limit && (( ${#question_value} > question_limit )); then
-        printf 'must have at most %s characters' "$question_limit"
-    elif __questions_limit "$question_limits" pattern question_limit \
-        && [[ ! "$question_value" =~ $question_limit ]]; then
-        printf 'must match %s' "$question_limit"
+    if __questions_limit "$limits" min limit && (( ${#value} < limit )); then
+        printf 'must have at least %s characters' "$limit"
+    elif __questions_limit "$limits" max limit && (( ${#value} > limit )); then
+        printf 'must have at most %s characters' "$limit"
+    elif __questions_limit "$limits" pattern limit \
+        && [[ ! "$value" =~ $limit ]]; then
+        printf 'must match %s' "$limit"
     fi
 }
 
@@ -458,43 +458,43 @@ __questions_text_problem() {
 # Returns:
 #   1 when the question does not have this limit.
 #
-# shellcheck disable=SC2034 # questions_limit_ref fills the caller's variable
+# shellcheck disable=SC2034 # result_ref fills the caller's variable
 __questions_limit() {
-    local questions_limits="$1"
-    local questions_limit_name="$2"
-    local -n questions_limit_ref="$3"
+    local _limits="$1"
+    local _limit_name="$2"
+    local -n result_ref="$3"
 
-    local questions_line
+    local _line
 
-    while IFS= read -r questions_line; do
-        if [[ "$questions_line" == "$questions_limit_name"$'\t'* ]]; then
-            questions_limit_ref="${questions_line#*$'\t'}"
+    while IFS= read -r _line; do
+        if [[ "$_line" == "$_limit_name"$'\t'* ]]; then
+            result_ref="${_line#*$'\t'}"
 
             return 0
         fi
-    done <<< "$questions_limits"
+    done <<< "$_limits"
 
     return 1
 }
 
 # Returns 0 when the value is in the "value<TAB>label" lines, or there are none: unknown choices accept every value.
 __questions_has_choice() {
-    local question_value="$1"
-    local question_choices="$2"
+    local value="$1"
+    local choices="$2"
 
-    [[ -z "$question_choices" || $'\n'"$question_choices" == *$'\n'"$question_value"$'\t'* ]]
+    [[ -z "$choices" || $'\n'"$choices" == *$'\n'"$value"$'\t'* ]]
 }
 
 # Prints the values of "value<TAB>label" lines, joined with ", ".
 __questions_choice_values() {
-    local questions_line
-    local questions_text=""
+    local line
+    local text=""
 
-    while IFS= read -r questions_line; do
-        questions_text+="${questions_line%%$'\t'*}, "
+    while IFS= read -r line; do
+        text+="${line%%$'\t'*}, "
     done <<< "$1"
 
-    printf '%s' "${questions_text%, }"
+    printf '%s' "${text%, }"
 }
 
 ##
@@ -505,78 +505,78 @@ __questions_choice_values() {
 # Returns:
 #   1 when it is not valid; problem_name then holds the reason.
 #
-# shellcheck disable=SC2034 # questions_problem_ref fills the caller's variable
+# shellcheck disable=SC2034 # problem_ref fills the caller's variable
 __questions_check_choices() {
-    local questions_text="$1"
-    local -n questions_problem_ref="$2"
+    local _text="$1"
+    local -n problem_ref="$2"
 
     local LC_ALL=C
-    local -A questions_seen=()
-    local questions_line
-    local questions_value
+    local -A _seen=()
+    local _line
+    local _value
 
-    if [[ -z "$questions_text" ]]; then
-        questions_problem_ref="printed no choices"
+    if [[ -z "$_text" ]]; then
+        problem_ref="printed no choices"
 
         return 1
     fi
 
-    while IFS= read -r questions_line; do
-        questions_value="${questions_line%%$'\t'*}"
+    while IFS= read -r _line; do
+        _value="${_line%%$'\t'*}"
 
-        if [[ ! "$questions_line" =~ ^[^,[:cntrl:]]+$'\t'[^[:cntrl:]]+$ ]]; then
-            questions_problem_ref="not a value<TAB>label line: $questions_line"
-
-            return 1
-        fi
-
-        if [[ -n "${questions_seen[$questions_value]:-}" ]]; then
-            questions_problem_ref="printed the value $questions_value twice"
+        if [[ ! "$_line" =~ ^[^,[:cntrl:]]+$'\t'[^[:cntrl:]]+$ ]]; then
+            problem_ref="not a value<TAB>label line: $_line"
 
             return 1
         fi
 
-        questions_seen["$questions_value"]=1
-    done <<< "$questions_text"
+        if [[ -n "${_seen[$_value]:-}" ]]; then
+            problem_ref="printed the value $_value twice"
+
+            return 1
+        fi
+
+        _seen["$_value"]=1
+    done <<< "$_text"
 }
 
 # Deletes the results of one module.
 __questions_forget() {
-    local questions_id="$1"
+    local module_id="$1"
 
-    local questions_name
-    local questions_key
+    local name
+    local key
 
-    while IFS= read -r questions_name; do
-        questions_key="$questions_id.$questions_name"
-        unset 'QUESTION_TYPE[$questions_key]' 'QUESTION_PROMPT[$questions_key]' 'QUESTION_CHOICES[$questions_key]' \
-            'QUESTION_DEFAULT[$questions_key]' 'QUESTION_WHEN[$questions_key]' 'QUESTION_LIMITS[$questions_key]' \
-            '__QUESTIONS_FETCHED[$questions_key]'
-    done <<< "${QUESTION_NAMES[$questions_id]:-}"
+    while IFS= read -r name; do
+        key="$module_id.$name"
+        unset 'QUESTION_TYPE[$key]' 'QUESTION_PROMPT[$key]' 'QUESTION_CHOICES[$key]' \
+            'QUESTION_DEFAULT[$key]' 'QUESTION_WHEN[$key]' 'QUESTION_LIMITS[$key]' \
+            '__QUESTIONS_FETCHED[$key]'
+    done <<< "${QUESTION_NAMES[$module_id]:-}"
 
-    unset 'QUESTION_NAMES[$questions_id]'
+    unset 'QUESTION_NAMES[$module_id]'
 }
 
 # Fills the QUESTION_* arrays from the records of a valid file: __questions_store <id> (<tag> <value>)...
 # shellcheck disable=SC2034 # callers read the QUESTION_* arrays
 __questions_store() {
-    local questions_id="$1"
+    local module_id="$1"
     shift
 
-    local questions_key=""
+    local key=""
 
     while (( $# > 0 )); do
         case "$1" in
             name)
-                questions_key="$questions_id.$2"
-                QUESTION_NAMES[$questions_id]+="${QUESTION_NAMES[$questions_id]:+$'\n'}$2"
+                key="$module_id.$2"
+                QUESTION_NAMES[$module_id]+="${QUESTION_NAMES[$module_id]:+$'\n'}$2"
                 ;;
-            type) QUESTION_TYPE[$questions_key]="$2" ;;
-            prompt) QUESTION_PROMPT[$questions_key]="$2" ;;
-            choices) QUESTION_CHOICES[$questions_key]="$2" ;;
-            default) QUESTION_DEFAULT[$questions_key]="$2" ;;
-            when) QUESTION_WHEN[$questions_key]="$2" ;;
-            limits) QUESTION_LIMITS[$questions_key]="$2" ;;
+            type) QUESTION_TYPE[$key]="$2" ;;
+            prompt) QUESTION_PROMPT[$key]="$2" ;;
+            choices) QUESTION_CHOICES[$key]="$2" ;;
+            default) QUESTION_DEFAULT[$key]="$2" ;;
+            when) QUESTION_WHEN[$key]="$2" ;;
+            limits) QUESTION_LIMITS[$key]="$2" ;;
         esac
 
         shift 2
@@ -585,40 +585,40 @@ __questions_store() {
 
 # Checks what jq cannot: each pattern is a regular expression for Bash, and each default is a valid answer.
 __questions_check_rules() {
-    local questions_id="$1"
+    local module_id="$1"
 
-    local -a questions_names
-    local questions_name
-    local questions_key
-    local questions_pattern
-    local questions_problem
-    local questions_status
-    local questions_failed=0
+    local -a names
+    local name
+    local key
+    local pattern
+    local problem
+    local status
+    local failed=0
 
-    mapfile -t questions_names <<< "${QUESTION_NAMES[$questions_id]}"
+    mapfile -t names <<< "${QUESTION_NAMES[$module_id]}"
 
-    for questions_name in "${questions_names[@]}"; do
-        questions_key="$questions_id.$questions_name"
+    for name in "${names[@]}"; do
+        key="$module_id.$name"
 
-        if __questions_limit "${QUESTION_LIMITS[$questions_key]:-}" pattern questions_pattern; then
-            questions_status=0
-            __questions_try_pattern "$questions_pattern" 2>/dev/null || questions_status=$?
+        if __questions_limit "${QUESTION_LIMITS[$key]:-}" pattern pattern; then
+            status=0
+            __questions_try_pattern "$pattern" 2>/dev/null || status=$?
 
-            if (( questions_status == 2 )); then
-                log_error "[$questions_id] questions.json: $questions_name: pattern is not a valid regular expression"
-                questions_failed=1
+            if (( status == 2 )); then
+                log_error "[$module_id] questions.json: $name: pattern is not a valid regular expression"
+                failed=1
                 continue
             fi
         fi
 
-        if [[ -n "${QUESTION_DEFAULT[$questions_key]+set}" ]] && ! questions_check_answer "$questions_id" \
-            "$questions_name" "${QUESTION_DEFAULT[$questions_key]}" questions_problem --recorded; then
-            log_error "[$questions_id] questions.json: $questions_name: default $questions_problem"
-            questions_failed=1
+        if [[ -n "${QUESTION_DEFAULT[$key]+set}" ]] && ! questions_check_answer "$module_id" \
+            "$name" "${QUESTION_DEFAULT[$key]}" problem --recorded; then
+            log_error "[$module_id] questions.json: $name: default $problem"
+            failed=1
         fi
     done
 
-    return "$questions_failed"
+    return "$failed"
 }
 
 # Returns 2 when the pattern is not a valid regular expression, else 0 or 1.

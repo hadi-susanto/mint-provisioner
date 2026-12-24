@@ -41,18 +41,18 @@ source "$MP_LIB/core/questions.sh"
 #   2 when the file or an answer in it is not valid. Every problem is logged.
 #
 answers_read_file() {
-    local answers_file="$1"
-    local answers_targets_name="$2"
-    local answers_given_name="$3"
+    local _file="$1"
+    local _targets_name="$2"
+    local _given_name="$3"
 
     local -a answers_records=()
-    local answers_id
-    local answers_index
-    local answers_each_status
-    local answers_status=0
+    local target_id
+    local _index
+    local _each_status
+    local _status=0
 
-    if [[ ! -r "$answers_file" || -d "$answers_file" ]]; then
-        log_error "--answers $answers_file: cannot read"
+    if [[ ! -r "$_file" || -d "$_file" ]]; then
+        log_error "--answers $_file: cannot read"
 
         return 2
     fi
@@ -60,32 +60,32 @@ answers_read_file() {
     jq_require --answers || return $?
 
     # Records of ID, name, JSON type and text.
-    if ! jq_records answers_records -s -f "$MP_LIB/jq/answers-read.jq" "$answers_file"; then
-        log_error "--answers $answers_file: must be one JSON object of module IDs"
+    if ! jq_records answers_records -s -f "$MP_LIB/jq/answers-read.jq" "$_file"; then
+        log_error "--answers $_file: must be one JSON object of module IDs"
 
         return 2
     fi
 
-    for (( answers_index = 0; answers_index < ${#answers_records[@]}; answers_index += 4 )); do
-        __answers_find_target "${answers_records[answers_index]}" "$answers_targets_name" answers_id || continue
+    for (( _index = 0; _index < ${#answers_records[@]}; _index += 4 )); do
+        __answers_find_target "${answers_records[_index]}" "$_targets_name" target_id || continue
 
-        if [[ "${answers_records[answers_index + 2]}" == "not-an-object" ]]; then
-            log_error "--answers $answers_file: ${answers_records[answers_index]} must be an object of NAME: value pairs"
-            answers_status=2
+        if [[ "${answers_records[_index + 2]}" == "not-an-object" ]]; then
+            log_error "--answers $_file: ${answers_records[_index]} must be an object of NAME: value pairs"
+            _status=2
             continue
         fi
 
-        answers_each_status=0
-        __answers_add "--answers" "$answers_id" "${answers_records[answers_index + 1]}" \
-            "${answers_records[answers_index + 2]}" "${answers_records[answers_index + 3]}" "$answers_given_name" \
-            || answers_each_status=$?
+        _each_status=0
+        __answers_add "--answers" "$target_id" "${answers_records[_index + 1]}" \
+            "${answers_records[_index + 2]}" "${answers_records[_index + 3]}" "$_given_name" \
+            || _each_status=$?
 
-        if (( answers_each_status > answers_status )); then
-            answers_status="$answers_each_status"
+        if (( _each_status > _status )); then
+            _status="$_each_status"
         fi
     done
 
-    return "$answers_status"
+    return "$_status"
 }
 
 ##
@@ -103,15 +103,15 @@ answers_read_file() {
 #   2 when the text, the module, the question or the answer is not valid, or the question is a secret (logged).
 #
 answers_read_set() {
-    local answers_text="$1"
-    local answers_targets_name="$2"
-    local answers_given_name="$3"
+    local _text="$1"
+    local _targets_name="$2"
+    local _given_name="$3"
 
-    local answers_id
-    local answers_name
+    local target_id
+    local question_name
 
-    __answers_split --set value "$answers_text" "$answers_targets_name" answers_id answers_name || return $?
-    __answers_add --set "$answers_id" "$answers_name" string "${answers_text#*=}" "$answers_given_name"
+    __answers_split --set value "$_text" "$_targets_name" target_id question_name || return $?
+    __answers_add --set "$target_id" "$question_name" string "${_text#*=}" "$_given_name"
 }
 
 ##
@@ -129,26 +129,26 @@ answers_read_set() {
 #   (logged, never with the answer).
 #
 answers_read_secret() {
-    local answers_text="$1"
-    local answers_targets_name="$2"
-    local answers_given_name="$3"
+    local _text="$1"
+    local _targets_name="$2"
+    local _given_name="$3"
 
-    local answers_path="${answers_text#*=}"
-    local answers_id
-    local answers_name
-    local answers_line=""
+    local _path="${_text#*=}"
+    local target_id
+    local question_name
+    local _line=""
 
-    __answers_split --set-file path "$answers_text" "$answers_targets_name" answers_id answers_name || return $?
+    __answers_split --set-file path "$_text" "$_targets_name" target_id question_name || return $?
 
-    if [[ ! -r "$answers_path" || -d "$answers_path" ]]; then
-        log_error "--set-file $answers_id.$answers_name: cannot read $answers_path"
+    if [[ ! -r "$_path" || -d "$_path" ]]; then
+        log_error "--set-file $target_id.$question_name: cannot read $_path"
 
         return 2
     fi
 
     # read fails on a last line without a newline, which is still an answer.
-    IFS= read -r answers_line < "$answers_path" || true
-    __answers_add --set-file "$answers_id" "$answers_name" string "$answers_line" "$answers_given_name"
+    IFS= read -r _line < "$_path" || true
+    __answers_add --set-file "$target_id" "$question_name" string "$_line" "$_given_name"
 }
 
 ##
@@ -170,60 +170,60 @@ answers_read_secret() {
 #
 # shellcheck disable=SC2034,SC2178 # the namerefs fill the caller's arrays
 answers_resolve() {
-    local answers_id="$1"
-    local -n answers_given_ref="$2"
-    local -n answers_result_ref="$3"
-    local -n answers_missing_ref="$4"
-    local answers_result_name="$3"
+    local module_id="$1"
+    local -n given_ref="$2"
+    local -n answers_ref="$3"
+    local -n missing_ref="$4"
+    local _answers_name="$3"
 
-    local -a answers_names=()
+    local -a _names=()
     local -A answers_recorded=()
-    local answers_name
-    local answers_key
+    local _name
+    local _key
     local answers_problem
-    local answers_asked
+    local _asked
 
-    answers_result_ref=()
-    answers_missing_ref=()
+    answers_ref=()
+    missing_ref=()
 
-    if [[ -z "${QUESTION_NAMES[$answers_id]:-}" ]]; then
+    if [[ -z "${QUESTION_NAMES[$module_id]:-}" ]]; then
         return 0
     fi
 
-    registry_answers "$answers_id" answers_recorded || return $?
-    mapfile -t answers_names <<< "${QUESTION_NAMES[$answers_id]}"
+    registry_answers "$module_id" answers_recorded || return $?
+    mapfile -t _names <<< "${QUESTION_NAMES[$module_id]}"
 
-    for answers_name in "${answers_names[@]}"; do
-        answers_key="$answers_id.$answers_name"
-        answers_asked=0
+    for _name in "${_names[@]}"; do
+        _key="$module_id.$_name"
+        _asked=0
 
-        if __answers_is_asked "$answers_id" "$answers_name" "$answers_result_name"; then
-            answers_asked=1
+        if __answers_is_asked "$module_id" "$_name" "$_answers_name"; then
+            _asked=1
         fi
 
-        if (( ! answers_asked )); then
-            if [[ -n "${answers_given_ref[$answers_key]+set}" \
-                && "${answers_given_ref[$answers_key]}" != "${QUESTION_DEFAULT[$answers_key]:-}" ]]; then
-                log_warn "[$answers_id] the answer given for $answers_name is not used:" \
+        if (( ! _asked )); then
+            if [[ -n "${given_ref[$_key]+set}" \
+                && "${given_ref[$_key]}" != "${QUESTION_DEFAULT[$_key]:-}" ]]; then
+                log_warn "[$module_id] the answer given for $_name is not used:" \
                     "the other answers skip this question"
             fi
-        elif [[ -n "${answers_given_ref[$answers_key]+set}" ]]; then
-            answers_result_ref["$answers_name"]="${answers_given_ref[$answers_key]}"
+        elif [[ -n "${given_ref[$_key]+set}" ]]; then
+            answers_ref["$_name"]="${given_ref[$_key]}"
             continue
-        elif [[ -n "${answers_recorded[$answers_name]+set}" && "${QUESTION_TYPE[$answers_key]}" != "secret" ]]; then
-            if questions_check_answer "$answers_id" "$answers_name" "${answers_recorded[$answers_name]}" \
+        elif [[ -n "${answers_recorded[$_name]+set}" && "${QUESTION_TYPE[$_key]}" != "secret" ]]; then
+            if questions_check_answer "$module_id" "$_name" "${answers_recorded[$_name]}" \
                 answers_problem --recorded; then
-                answers_result_ref["$answers_name"]="${answers_recorded[$answers_name]}"
+                answers_ref["$_name"]="${answers_recorded[$_name]}"
                 continue
             fi
 
-            log_warn "[$answers_id] the recorded answer for $answers_name is not used: it $answers_problem"
+            log_warn "[$module_id] the recorded answer for $_name is not used: it $answers_problem"
         fi
 
-        if [[ -n "${QUESTION_DEFAULT[$answers_key]+set}" ]]; then
-            answers_result_ref["$answers_name"]="${QUESTION_DEFAULT[$answers_key]}"
-        elif (( answers_asked )); then
-            answers_missing_ref+=("$answers_name")
+        if [[ -n "${QUESTION_DEFAULT[$_key]+set}" ]]; then
+            answers_ref["$_name"]="${QUESTION_DEFAULT[$_key]}"
+        elif (( _asked )); then
+            missing_ref+=("$_name")
         fi
     done
 }
@@ -238,19 +238,19 @@ answers_resolve() {
 #   answers_name     Associative array filled by answers_resolve.
 #   recorded_name    Associative array to fill, reset first, for registry_write.
 #
-# shellcheck disable=SC2034,SC2178 # answers_recorded_ref fills the caller's array
+# shellcheck disable=SC2034,SC2178 # recorded_ref fills the caller's array
 answers_record() {
-    local answers_id="$1"
-    local -n answers_result_ref="$2"
-    local -n answers_recorded_ref="$3"
+    local module_id="$1"
+    local -n answers_ref="$2"
+    local -n recorded_ref="$3"
 
-    local answers_name
+    local _name
 
-    answers_recorded_ref=()
+    recorded_ref=()
 
-    for answers_name in "${!answers_result_ref[@]}"; do
-        if [[ "${QUESTION_TYPE[$answers_id.$answers_name]:-}" != "secret" ]]; then
-            answers_recorded_ref["$answers_name"]="${answers_result_ref[$answers_name]}"
+    for _name in "${!answers_ref[@]}"; do
+        if [[ "${QUESTION_TYPE[$module_id.$_name]:-}" != "secret" ]]; then
+            recorded_ref["$_name"]="${answers_ref[$_name]}"
         fi
     done
 }
@@ -270,48 +270,48 @@ answers_record() {
 # Returns:
 #   1 when a required key has no line left (logged).
 #
-# shellcheck disable=SC2178 # answers_config_ref changes the caller's array
+# shellcheck disable=SC2178 # config_ref changes the caller's array
 answers_substitute() {
-    local answers_id="$1"
-    local -n answers_config_ref="$2"
-    local answers_result_name="$3"
+    local module_id="$1"
+    local -n config_ref="$2"
+    local _answers_name="$3"
 
-    local answers_key
-    local answers_line
+    local _key
+    local _line
     local answers_text
-    local answers_lines
-    local answers_failed=0
+    local _lines
+    local _failed=0
 
-    for answers_key in "${!answers_config_ref[@]}"; do
-        if [[ "${answers_config_ref[$answers_key]}" != *"{"* ]]; then
+    for _key in "${!config_ref[@]}"; do
+        if [[ "${config_ref[$_key]}" != *"{"* ]]; then
             continue
         fi
 
-        answers_lines=""
+        _lines=""
 
-        while IFS= read -r answers_line; do
-            if __answers_replace "$answers_line" "$answers_result_name" answers_text; then
-                answers_lines+="${answers_lines:+$'\n'}$answers_text"
+        while IFS= read -r _line; do
+            if __answers_replace "$_line" "$_answers_name" answers_text; then
+                _lines+="${_lines:+$'\n'}$answers_text"
             fi
-        done <<< "${answers_config_ref[$answers_key]}"
+        done <<< "${config_ref[$_key]}"
 
-        if [[ -n "$answers_lines" ]]; then
-            answers_config_ref["$answers_key"]="$answers_lines"
+        if [[ -n "$_lines" ]]; then
+            config_ref["$_key"]="$_lines"
         else
-            unset 'answers_config_ref[$answers_key]'
+            unset 'config_ref[$_key]'
         fi
     done
 
-    schema_keys "${answers_config_ref[SOURCE]:-}" "${answers_config_ref[STRATEGY]:-}" || return $?
+    schema_keys "${config_ref[SOURCE]:-}" "${config_ref[STRATEGY]:-}" || return $?
 
-    for answers_key in "${SCHEMA_REQUIRED[@]}"; do
-        if [[ -z "${answers_config_ref[$answers_key]+set}" ]]; then
-            log_error "[$answers_id] module.conf: no $answers_key is left, because its placeholders have no answer"
-            answers_failed=1
+    for _key in "${SCHEMA_REQUIRED[@]}"; do
+        if [[ -z "${config_ref[$_key]+set}" ]]; then
+            log_error "[$module_id] module.conf: no $_key is left, because its placeholders have no answer"
+            _failed=1
         fi
     done
 
-    return "$answers_failed"
+    return "$_failed"
 }
 
 ##
@@ -324,23 +324,23 @@ answers_substitute() {
 #   answers_name    Associative array filled by answers_resolve.
 #   env_name        Associative array filled by hook_env, added to.
 #
-# shellcheck disable=SC2034,SC2178 # answers_env_ref fills the caller's array
+# shellcheck disable=SC2034,SC2178 # env_ref fills the caller's array
 answers_env() {
-    local answers_id="$1"
-    local -n answers_result_ref="$2"
-    local -n answers_env_ref="$3"
+    local module_id="$1"
+    local -n answers_ref="$2"
+    local -n env_ref="$3"
 
-    local -a answers_names=()
-    local answers_name
+    local -a _names=()
+    local _name
 
-    if [[ -z "${QUESTION_NAMES[$answers_id]:-}" ]]; then
+    if [[ -z "${QUESTION_NAMES[$module_id]:-}" ]]; then
         return 0
     fi
 
-    mapfile -t answers_names <<< "${QUESTION_NAMES[$answers_id]}"
+    mapfile -t _names <<< "${QUESTION_NAMES[$module_id]}"
 
-    for answers_name in "${answers_names[@]}"; do
-        answers_env_ref["ANSWER_$answers_name"]="${answers_result_ref[$answers_name]:-}"
+    for _name in "${_names[@]}"; do
+        env_ref["ANSWER_$_name"]="${answers_ref[$_name]:-}"
     done
 }
 
@@ -352,29 +352,29 @@ answers_env() {
 # Returns:
 #   1 when no target has this ID or alias.
 #
-# shellcheck disable=SC2034 # answers_id_ref fills the caller's variable
+# shellcheck disable=SC2034 # id_ref fills the caller's variable
 __answers_find_target() {
-    local answers_text="$1"
-    local -n answers_targets_ref="$2"
-    local -n answers_id_ref="$3"
+    local _text="$1"
+    local -n targets_ref="$2"
+    local -n id_ref="$3"
 
-    local answers_target
+    local _target
 
-    for answers_target in "${answers_targets_ref[@]}"; do
-        if [[ "$answers_text" == "$answers_target" ]]; then
-            answers_id_ref="$answers_target"
+    for _target in "${targets_ref[@]}"; do
+        if [[ "$_text" == "$_target" ]]; then
+            id_ref="$_target"
 
             return 0
         fi
     done
 
-    if ! id_is_valid "$answers_text"; then
+    if ! id_is_valid "$_text"; then
         return 1
     fi
 
-    for answers_target in "${answers_targets_ref[@]}"; do
-        if [[ $'\n'"${MODULE_ALIASES[$answers_target]:-}"$'\n' == *$'\n'"$answers_text"$'\n'* ]]; then
-            answers_id_ref="$answers_target"
+    for _target in "${targets_ref[@]}"; do
+        if [[ $'\n'"${MODULE_ALIASES[$_target]:-}"$'\n' == *$'\n'"$_text"$'\n'* ]]; then
+            id_ref="$_target"
 
             return 0
         fi
@@ -391,30 +391,30 @@ __answers_find_target() {
 # Returns:
 #   2 when the text has another form or names no target (logged).
 #
-# shellcheck disable=SC2034 # answers_name_ref fills the caller's variable
+# shellcheck disable=SC2034 # name_ref fills the caller's variable
 __answers_split() {
-    local answers_option="$1"
-    local answers_what="$2"
-    local answers_text="$3"
-    local answers_targets_name="$4"
-    local answers_id_name="$5"
-    local -n answers_name_ref="$6"
+    local _option="$1"
+    local _what="$2"
+    local _text="$3"
+    local _targets_name="$4"
+    local _id_name="$5"
+    local -n name_ref="$6"
 
-    local answers_left="${answers_text%%=*}"
+    local _left="${_text%%=*}"
 
-    if [[ "$answers_text" != *=* || ! "$answers_left" =~ ^[^.]+\.[^.]+$ ]]; then
-        log_error "$answers_option needs <id>.<name>=<$answers_what>"
-
-        return 2
-    fi
-
-    if ! __answers_find_target "${answers_left%%.*}" "$answers_targets_name" "$answers_id_name"; then
-        log_error "$answers_option $answers_left: ${answers_left%%.*} is not one of the modules of this command"
+    if [[ "$_text" != *=* || ! "$_left" =~ ^[^.]+\.[^.]+$ ]]; then
+        log_error "$_option needs <id>.<name>=<$_what>"
 
         return 2
     fi
 
-    answers_name_ref="${answers_left#*.}"
+    if ! __answers_find_target "${_left%%.*}" "$_targets_name" "$_id_name"; then
+        log_error "$_option $_left: ${_left%%.*} is not one of the modules of this command"
+
+        return 2
+    fi
+
+    name_ref="${_left#*.}"
 }
 
 ##
@@ -426,93 +426,93 @@ __answers_split() {
 #   1 when the choices of the question cannot be listed.
 #   2 when the question or the answer is not valid (logged; a secret's answer is never printed).
 #
-# shellcheck disable=SC2034,SC2178 # answers_given_ref fills the caller's array
+# shellcheck disable=SC2034,SC2178 # given_ref fills the caller's array
 __answers_add() {
-    local answers_option="$1"
-    local answers_id="$2"
-    local answers_name="${3^^}"
-    local answers_json="$4"
-    local answers_value="$5"
-    local -n answers_given_ref="$6"
+    local _option="$1"
+    local module_id="$2"
+    local _name="${3^^}"
+    local _json="$4"
+    local _value="$5"
+    local -n given_ref="$6"
 
-    local answers_key="$answers_id.$answers_name"
-    local answers_type="${QUESTION_TYPE[$answers_key]:-}"
+    local _key="$module_id.$_name"
+    local _type="${QUESTION_TYPE[$_key]:-}"
     local answers_problem
 
-    if [[ -z "$answers_type" ]]; then
-        log_error "$answers_option: [$answers_id] has no question $answers_name"
+    if [[ -z "$_type" ]]; then
+        log_error "$_option: [$module_id] has no question $_name"
 
         return 2
     fi
 
-    if [[ "$answers_type" == "secret" && "$answers_option" != "--set-file" ]]; then
-        log_error "$answers_option: [$answers_id] $answers_name is a secret; use --set-file" \
-            "$answers_id.$answers_name=<path>"
+    if [[ "$_type" == "secret" && "$_option" != "--set-file" ]]; then
+        log_error "$_option: [$module_id] $_name is a secret; use --set-file" \
+            "$module_id.$_name=<path>"
 
         return 2
     fi
 
-    if [[ "$answers_type" != "secret" && "$answers_option" == "--set-file" ]]; then
-        log_error "$answers_option: [$answers_id] $answers_name is not a secret; use --set"
+    if [[ "$_type" != "secret" && "$_option" == "--set-file" ]]; then
+        log_error "$_option: [$module_id] $_name is not a secret; use --set"
 
         return 2
     fi
 
-    if [[ "$answers_json" != "string" && "$answers_type:$answers_json" != @(confirm:boolean|number:number|multi:array) ]]; then
-        log_error "$answers_option: [$answers_id] $answers_name has the wrong JSON type for a $answers_type question"
+    if [[ "$_json" != "string" && "$_type:$_json" != @(confirm:boolean|number:number|multi:array) ]]; then
+        log_error "$_option: [$module_id] $_name has the wrong JSON type for a $_type question"
 
         return 2
     fi
 
-    if [[ "$answers_type" == "confirm" ]]; then
-        case "${answers_value,,}" in
-            yes | true) answers_value=1 ;;
-            no | false) answers_value=0 ;;
+    if [[ "$_type" == "confirm" ]]; then
+        case "${_value,,}" in
+            yes | true) _value=1 ;;
+            no | false) _value=0 ;;
         esac
     fi
 
-    if [[ "$answers_type" == @(choice|multi) ]]; then
-        questions_choices "$answers_id" "$answers_name" || return $?
+    if [[ "$_type" == @(choice|multi) ]]; then
+        questions_choices "$module_id" "$_name" || return $?
     fi
 
-    if ! questions_check_answer "$answers_id" "$answers_name" "$answers_value" answers_problem; then
-        log_error "$answers_option: [$answers_id] $answers_name $answers_problem"
+    if ! questions_check_answer "$module_id" "$_name" "$_value" answers_problem; then
+        log_error "$_option: [$module_id] $_name $answers_problem"
 
         return 2
     fi
 
-    answers_given_ref["$answers_key"]="$answers_value"
+    given_ref["$_key"]="$_value"
 }
 
 # Returns 0 when every condition of the question's `when` matches the answers found so far. A question without an answer
 # never matches.
 __answers_is_asked() {
-    local answers_key="$1.$2"
-    local -n answers_so_far_ref="$3"
+    local _key="$1.$2"
+    local -n so_far_ref="$3"
 
-    local answers_id="$1"
-    local answers_line
-    local answers_other
-    local answers_wanted
+    local module_id="$1"
+    local _line
+    local _other
+    local _wanted
 
-    if [[ -z "${QUESTION_WHEN[$answers_key]:-}" ]]; then
+    if [[ -z "${QUESTION_WHEN[$_key]:-}" ]]; then
         return 0
     fi
 
-    while IFS= read -r answers_line; do
-        answers_other="${answers_line%%$'\t'*}"
-        answers_wanted="${answers_line#*$'\t'}"
+    while IFS= read -r _line; do
+        _other="${_line%%$'\t'*}"
+        _wanted="${_line#*$'\t'}"
 
-        if [[ -z "${answers_so_far_ref[$answers_other]+set}" ]]; then
+        if [[ -z "${so_far_ref[$_other]+set}" ]]; then
             return 1
         fi
 
-        if [[ "${QUESTION_TYPE[$answers_id.$answers_other]}" == "multi" ]]; then
-            [[ ",${answers_so_far_ref[$answers_other]}," == *",$answers_wanted,"* ]] || return 1
+        if [[ "${QUESTION_TYPE[$module_id.$_other]}" == "multi" ]]; then
+            [[ ",${so_far_ref[$_other]}," == *",$_wanted,"* ]] || return 1
         else
-            [[ "${answers_so_far_ref[$answers_other]}" == "$answers_wanted" ]] || return 1
+            [[ "${so_far_ref[$_other]}" == "$_wanted" ]] || return 1
         fi
-    done <<< "${QUESTION_WHEN[$answers_key]}"
+    done <<< "${QUESTION_WHEN[$_key]}"
 }
 
 ##
@@ -523,29 +523,29 @@ __answers_is_asked() {
 # Returns:
 #   1 when a placeholder has no answer.
 #
-# shellcheck disable=SC2034 # answers_replaced_ref fills the caller's variable
+# shellcheck disable=SC2034,SC2178 # result_ref fills the caller's variable
 __answers_replace() {
-    local answers_rest="$1"
-    local -n answers_values_ref="$2"
-    local -n answers_replaced_ref="$3"
+    local _rest="$1"
+    local -n answers_ref="$2"
+    local -n result_ref="$3"
 
     local LC_ALL=C
-    local answers_done=""
-    local answers_placeholder
+    local _done=""
+    local _placeholder
 
-    while [[ "$answers_rest" =~ \{([A-Z][A-Z0-9_]*)\} ]]; do
-        answers_placeholder="${BASH_REMATCH[1]}"
-        answers_done+="${answers_rest%%"{$answers_placeholder}"*}"
-        answers_rest="${answers_rest#*"{$answers_placeholder}"}"
+    while [[ "$_rest" =~ \{([A-Z][A-Z0-9_]*)\} ]]; do
+        _placeholder="${BASH_REMATCH[1]}"
+        _done+="${_rest%%"{$_placeholder}"*}"
+        _rest="${_rest#*"{$_placeholder}"}"
 
-        if [[ "$answers_placeholder" == "VERSION" ]]; then
-            answers_done+="{VERSION}"
-        elif [[ -n "${answers_values_ref[$answers_placeholder]:-}" ]]; then
-            answers_done+="${answers_values_ref[$answers_placeholder]}"
+        if [[ "$_placeholder" == "VERSION" ]]; then
+            _done+="{VERSION}"
+        elif [[ -n "${answers_ref[$_placeholder]:-}" ]]; then
+            _done+="${answers_ref[$_placeholder]}"
         else
             return 1
         fi
     done
 
-    answers_replaced_ref="$answers_done$answers_rest"
+    result_ref="$_done$_rest"
 }

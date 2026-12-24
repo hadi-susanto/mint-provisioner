@@ -27,24 +27,24 @@ source "$MP_LIB/core/id.sh"
 # Returns:
 #   1 when MP_CATEGORIES is not set or is not a folder (D52).
 #
-# shellcheck disable=SC2034 # category_ids_ref fills the caller's array
+# shellcheck disable=SC2034 # ids_ref fills the caller's array
 category_ids() {
-    local -n category_ids_ref="$1"
+    local -n ids_ref="$1"
 
     local LC_ALL=C
-    local category_file
+    local _file
     local category_id
 
-    category_ids_ref=()
+    ids_ref=()
 
     __category_dir_set || return $?
 
-    for category_file in "$MP_CATEGORIES"/*.conf; do
-        category_id="${category_file##*/}"
+    for _file in "$MP_CATEGORIES"/*.conf; do
+        category_id="${_file##*/}"
         category_id="${category_id%.conf}"
 
-        if __category_is_file "$category_file" && id_is_valid "$category_id"; then
-            category_ids_ref+=("$category_id")
+        if __category_is_file "$_file" && id_is_valid "$category_id"; then
+            ids_ref+=("$category_id")
         fi
     done
 }
@@ -71,9 +71,9 @@ category_load() {
     local LC_ALL=C
     local -a category_allowed=(NAME DESCRIPTION ICON)
     local -a category_repeatable=()
-    local category_file
-    local category_key
-    local category_failed=0
+    local _file
+    local _key
+    local _failed=0
 
     __category_dir_set || return $?
 
@@ -83,24 +83,24 @@ category_load() {
         return 1
     fi
 
-    category_file="$MP_CATEGORIES/$category_id.conf"
+    _file="$MP_CATEGORIES/$category_id.conf"
 
-    if ! __category_is_file "$category_file"; then
+    if ! __category_is_file "$_file"; then
         log_error "unknown category: $category_id"
 
         return 1
     fi
 
-    conf_read "$category_file" category_ref category_allowed category_repeatable || return $?
+    conf_read "$_file" "$2" category_allowed category_repeatable || return $?
 
-    for category_key in NAME DESCRIPTION; do
-        if [[ -z "${category_ref[$category_key]+set}" ]]; then
-            log_error "$category_file: missing required key $category_key"
-            category_failed=1
+    for _key in NAME DESCRIPTION; do
+        if [[ -z "${category_ref[$_key]+set}" ]]; then
+            log_error "$_file: missing required key $_key"
+            _failed=1
         fi
     done
 
-    if (( category_failed )); then
+    if (( _failed )); then
         return 1
     fi
 }
@@ -140,7 +140,7 @@ __category_dir_set() {
 }
 
 __category_is_file() {
-    local category_file="$1"
+    local file="$1"
 
-    [[ -f "$category_file" && ! -L "$category_file" ]]
+    [[ -f "$file" && ! -L "$file" ]]
 }

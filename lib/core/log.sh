@@ -62,17 +62,17 @@ log_success() {
 
 # Prints "<colored prefix> <message>" to stderr. Never fails, so a log call cannot trip `set -e` in the caller.
 __log_write() {
-    local log_color="$1"
-    local log_prefix="$2"
+    local color="$1"
+    local prefix="$2"
     shift 2
 
-    local log_start=""
-    local log_reset=""
+    local start=""
+    local reset=""
 
-    log_start="$(color_code 2 "$log_color")" || log_start=""
-    log_reset="$(color_code 2 reset)" || log_reset=""
+    start="$(color_code 2 "$color")" || start=""
+    reset="$(color_code 2 reset)" || reset=""
 
-    printf '%s%s%s %s\n' "$log_start" "$log_prefix" "$log_reset" "$*" >&2 || true
+    printf '%s%s%s %s\n' "$start" "$prefix" "$reset" "$*" >&2 || true
 
     return 0
 }

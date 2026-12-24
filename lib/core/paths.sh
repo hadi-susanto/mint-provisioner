@@ -87,34 +87,34 @@ mp_bin_dir() {
 #   1 when HOME is needed but not set, or the result is not an absolute path.
 #
 __paths_print() {
-    local paths_override="$1"
-    local paths_xdg="$2"
-    local paths_home_path="$3"
-    local paths_suffix="$4"
+    local override="$1"
+    local xdg="$2"
+    local home_path="$3"
+    local suffix="$4"
 
-    local paths_origin
-    local paths_result
+    local origin
+    local result
 
-    if [[ -n "${!paths_override:-}" ]]; then
-        paths_origin="$paths_override"
-        paths_result="${!paths_override}"
-    elif [[ -n "$paths_xdg" && -n "${!paths_xdg:-}" ]]; then
-        paths_origin="$paths_xdg"
-        paths_result="${!paths_xdg}$paths_suffix"
+    if [[ -n "${!override:-}" ]]; then
+        origin="$override"
+        result="${!override}"
+    elif [[ -n "$xdg" && -n "${!xdg:-}" ]]; then
+        origin="$xdg"
+        result="${!xdg}$suffix"
     elif [[ -n "${HOME:-}" ]]; then
-        paths_origin="HOME"
-        paths_result="$HOME/$paths_home_path$paths_suffix"
+        origin="HOME"
+        result="$HOME/$home_path$suffix"
     else
-        log_error "HOME is not set; set it or $paths_override"
+        log_error "HOME is not set; set it or $override"
 
         return 1
     fi
 
-    if [[ "$paths_result" != /* ]]; then
-        log_error "$paths_origin must be an absolute path: ${!paths_origin}"
+    if [[ "$result" != /* ]]; then
+        log_error "$origin must be an absolute path: ${!origin}"
 
         return 1
     fi
 
-    printf '%s\n' "$paths_result"
+    printf '%s\n' "$result"
 }

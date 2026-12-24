@@ -52,13 +52,13 @@ readonly -a __INFO_STATE_KEYS=(INSTALLED INSTALLED_VERSION RECORDED_VERSION INST
 # Returns:
 #   2 on an unknown option.
 #
-# shellcheck disable=SC2034 # options_ref and args_ref fill the caller's arrays
+# shellcheck disable=SC2034,SC2153 # options_ref and args_ref fill the caller's arrays
 __parse_args() {
     local -n options_ref="$1"
     local -n args_ref="$2"
     shift 2
 
-    local arg
+    local _arg
 
     options_ref=(
         [HELP]=0
@@ -67,8 +67,8 @@ __parse_args() {
 
     args_ref=()
 
-    for arg in "$@"; do
-        case "$arg" in
+    for _arg in "$@"; do
+        case "$_arg" in
             -h | --help)
                 options_ref[HELP]=1
                 ;;
@@ -76,22 +76,23 @@ __parse_args() {
                 options_ref[PORCELAIN]=1
                 ;;
             -*)
-                log_error "Unknown option: $arg. Run 'mp help info' for usage."
+                log_error "Unknown option: $_arg. Run 'mp help info' for usage."
 
                 return 2
                 ;;
             *)
-                args_ref+=("$arg")
+                args_ref+=("$_arg")
                 ;;
         esac
     done
 }
 
 # Returns 2 when there is no target.
+# shellcheck disable=SC2178 # args_ref is a nameref
 __validate_options() {
-    local -n valid_args_ref="$1"
+    local -n args_ref="$1"
 
-    if (( ${#valid_args_ref[@]} == 0 )); then
+    if (( ${#args_ref[@]} == 0 )); then
         log_error "No module given. Run 'mp help info' for usage."
 
         return 2
@@ -112,44 +113,46 @@ __validate_options() {
 # Returns:
 #   1 when the state cannot be found out (logged); the array is empty then.
 #
-# shellcheck disable=SC2034 # recorded is filled and read through namerefs
+# shellcheck disable=SC2034 # state_recorded is filled and read through namerefs
 __read_state() {
-    local id="$1"
+    local module_id="$1"
     local -n state_ref="$2"
 
-    local -A recorded
-    local version=""
-    local detected=0
+    local -A state_recorded
+    local state_version=""
+    local _detected=0
 
     state_ref=()
-    plan_detect "$id" || detected=$?
+    plan_detect "$module_id" || _detected=$?
 
-    if (( detected > 1 )); then
+    if (( _detected > 1 )); then
         return 1
     fi
 
-    if (( detected == 1 )); then
+    if (( _detected == 1 )); then
         state_ref[INSTALLED]=0
 
         return 0
     fi
 
     # Only installed.sh can find a module that is not recorded.
-    if registry_exists "$id"; then
-        registry_load "$id" recorded || return 1
-        plan_version recorded version || (( $? == 1 )) || return 1
-        state_ref[INSTALLED_AT]="${recorded[INSTALLED_AT]}"
+    if registry_exists "$module_id"; then
+        registry_load "$module_id" state_recorded || return 1
+        plan_version state_recorded state_version || (( $? == 1 )) || return 1
+        state_ref[INSTALLED_AT]="${state_recorded[INSTALLED_AT]}"
 
-        if [[ -n "${recorded[VERSION]:-}" ]]; then
-            state_ref[RECORDED_VERSION]="${recorded[VERSION]}"
+        if [[ -n "${state_recorded[VERSION]:-}" ]]; then
+            state_ref[RECORDED_VERSION]="${state_recorded[VERSION]}"
         fi
 
-        if [[ -n "$version" ]]; then
-            state_ref[INSTALLED_VERSION]="$version"
+        if [[ -n "$state_version" ]]; then
+            state_ref[INSTALLED_VERSION]="$state_version"
         fi
 
-        if [[ -n "$version" && -n "${recorded[VERSION]:-}" && "$version" != "${recorded[VERSION]}" ]]; then
-            log_warn "[$id] the installed version $version differs from the recorded ${recorded[VERSION]}"
+        if [[ -n "$state_version" && -n "${state_recorded[VERSION]:-}" \
+            && "$state_version" != "${state_recorded[VERSION]}" ]]; then
+            log_warn "[$module_id] the installed version $state_version differs from the recorded" \
+                "${state_recorded[VERSION]}"
         fi
     fi
 
@@ -157,65 +160,67 @@ __read_state() {
 }
 
 # Prints the state of an installed or not installed module as one text, such as "yes (1.2, recorded 1.1, 2026-12-22)".
+# shellcheck disable=SC2178 # state_ref is a nameref
 __state_text() {
-    local -n text_state_ref="$1"
+    local -n state_ref="$1"
 
-    local version="${text_state_ref[INSTALLED_VERSION]:-}"
-    local recorded="${text_state_ref[RECORDED_VERSION]:-}"
-    local day="${text_state_ref[INSTALLED_AT]:-}"
-    local text="$version"
+    local _version="${state_ref[INSTALLED_VERSION]:-}"
+    local _recorded="${state_ref[RECORDED_VERSION]:-}"
+    local _day="${state_ref[INSTALLED_AT]:-}"
+    local _text="$_version"
 
-    if (( ! text_state_ref[INSTALLED] )); then
+    if (( ! state_ref[INSTALLED] )); then
         printf 'no'
 
         return 0
     fi
 
-    if [[ -n "$recorded" && "$recorded" != "$version" ]]; then
-        text+="${text:+, }recorded $recorded"
+    if [[ -n "$_recorded" && "$_recorded" != "$_version" ]]; then
+        _text+="${_text:+, }recorded $_recorded"
     fi
 
-    if [[ -n "$day" ]]; then
-        text+="${text:+, }${day%%T*}"
+    if [[ -n "$_day" ]]; then
+        _text+="${_text:+, }${_day%%T*}"
     fi
 
-    printf 'yes%s' "${text:+ ($text)}"
+    printf 'yes%s' "${_text:+ ($_text)}"
 }
 
 # Prints the --porcelain rows of one module: id, key and value, keys in schema order, one row per value; then one
 # QUESTION row per question and the known keys of its state.
+# shellcheck disable=SC2178 # conf_ref and state_ref are namerefs
 __print_porcelain() {
-    local id="$1"
-    local -n porcelain_conf_ref="$2"
-    local -n porcelain_state_ref="$3"
+    local module_id="$1"
+    local -n conf_ref="$2"
+    local -n state_ref="$3"
 
-    local -a values
-    local key
-    local value
+    local -a _values
+    local _key
+    local _value
 
-    schema_keys "${porcelain_conf_ref[SOURCE]}" "${porcelain_conf_ref[STRATEGY]}" || return $?
+    schema_keys "${conf_ref[SOURCE]}" "${conf_ref[STRATEGY]}" || return $?
 
-    for key in "${SCHEMA_ALLOWED[@]}"; do
-        if [[ -z "${porcelain_conf_ref[$key]+set}" ]]; then
+    for _key in "${SCHEMA_ALLOWED[@]}"; do
+        if [[ -z "${conf_ref[$_key]+set}" ]]; then
             continue
         fi
 
-        mapfile -t values <<< "${porcelain_conf_ref[$key]}"
+        mapfile -t _values <<< "${conf_ref[$_key]}"
 
-        for value in "${values[@]}"; do
-            printf '%s\t%s\t%s\n' "$id" "$key" "$value"
+        for _value in "${_values[@]}"; do
+            printf '%s\t%s\t%s\n' "$module_id" "$_key" "$_value"
         done
     done
 
-    if [[ -n "${QUESTION_NAMES[$id]}" ]]; then
-        while IFS= read -r value; do
-            printf '%s\tQUESTION\t%s\n' "$id" "$value"
-        done <<< "${QUESTION_NAMES[$id]}"
+    if [[ -n "${QUESTION_NAMES[$module_id]}" ]]; then
+        while IFS= read -r _value; do
+            printf '%s\tQUESTION\t%s\n' "$module_id" "$_value"
+        done <<< "${QUESTION_NAMES[$module_id]}"
     fi
 
-    for key in "${__INFO_STATE_KEYS[@]}"; do
-        if [[ -n "${porcelain_state_ref[$key]+set}" ]]; then
-            printf '%s\t%s\t%s\n' "$id" "$key" "${porcelain_state_ref[$key]}"
+    for _key in "${__INFO_STATE_KEYS[@]}"; do
+        if [[ -n "${state_ref[$_key]+set}" ]]; then
+            printf '%s\t%s\t%s\n' "$module_id" "$_key" "${state_ref[$_key]}"
         fi
     done
 }
@@ -230,82 +235,82 @@ __print_porcelain() {
 #   1 when the category file does not load (logged); the category is then shown by its ID alone.
 #
 __print_block() {
-    local id="$1"
-    local -n block_conf_ref="$2"
-    local -n block_state_ref="$3"
+    local module_id="$1"
+    local -n conf_ref="$2"
+    local -n state_ref="$3"
 
-    local -A category
-    local -A shown=()
-    local -a labels=("ID")
-    local -a values=("$id")
-    local -a ordered
-    local key
-    local label
-    local value
-    local index
-    local width=0
-    local status=0
+    local -A block_category
+    local -A _shown=()
+    local -a _labels=("ID")
+    local -a _values=("$module_id")
+    local -a _ordered
+    local _key
+    local _label
+    local _value
+    local _index
+    local _width=0
+    local _status=0
 
-    schema_keys "${block_conf_ref[SOURCE]}" "${block_conf_ref[STRATEGY]}" || return $?
+    schema_keys "${conf_ref[SOURCE]}" "${conf_ref[STRATEGY]}" || return $?
 
-    ordered=("${__INFO_KEYS[@]}")
+    _ordered=("${__INFO_KEYS[@]}")
 
-    for key in "${__INFO_KEYS[@]}"; do
-        shown[$key]=1
+    for _key in "${__INFO_KEYS[@]}"; do
+        _shown[$_key]=1
     done
 
-    for key in "${SCHEMA_ALLOWED[@]}"; do
-        if [[ -z "${shown[$key]:-}" ]]; then
-            ordered+=("$key")
+    for _key in "${SCHEMA_ALLOWED[@]}"; do
+        if [[ -z "${_shown[$_key]:-}" ]]; then
+            _ordered+=("$_key")
         fi
     done
 
-    for key in "${ordered[@]}"; do
-        if [[ -z "${block_conf_ref[$key]+set}" ]]; then
+    for _key in "${_ordered[@]}"; do
+        if [[ -z "${conf_ref[$_key]+set}" ]]; then
             continue
         fi
 
-        value="${block_conf_ref[$key]//$'\n'/, }"
+        _value="${conf_ref[$_key]//$'\n'/, }"
 
-        if [[ "$key" == "CATEGORY" ]]; then
-            if category_load "$value" category; then
-                value="${category[NAME]} ($value)"
+        if [[ "$_key" == "CATEGORY" ]]; then
+            if category_load "$_value" block_category; then
+                _value="${block_category[NAME]} ($_value)"
             else
-                status=1
+                _status=1
             fi
         fi
 
-        labels+=("${__INFO_LABELS[$key]:-$key}")
-        values+=("$value")
+        _labels+=("${__INFO_LABELS[$_key]:-$_key}")
+        _values+=("$_value")
     done
 
-    if [[ -n "${QUESTION_NAMES[$id]}" ]]; then
-        value=""
+    if [[ -n "${QUESTION_NAMES[$module_id]}" ]]; then
+        _value=""
 
-        while IFS= read -r key; do
-            value+="${value:+, }$key (${QUESTION_TYPE[$id.$key]})"
-        done <<< "${QUESTION_NAMES[$id]}"
+        while IFS= read -r _key; do
+            _value+="${_value:+, }$_key (${QUESTION_TYPE[$module_id.$_key]})"
+        done <<< "${QUESTION_NAMES[$module_id]}"
 
-        labels+=("Questions")
-        values+=("$value")
+        _labels+=("Questions")
+        _values+=("$_value")
     fi
 
-    if [[ -n "${block_state_ref[INSTALLED]:-}" ]]; then
-        labels+=("Installed")
-        values+=("$(__state_text block_state_ref)")
+    if [[ -n "${state_ref[INSTALLED]:-}" ]]; then
+        _labels+=("Installed")
+        _values+=("$(__state_text "$3")")
     fi
 
-    for label in "${labels[@]}"; do
-        if (( ${#label} > width )); then
-            width=${#label}
+    for _label in "${_labels[@]}"; do
+        if (( ${#_label} > _width )); then
+            _width=${#_label}
         fi
     done
 
-    for index in "${!labels[@]}"; do
-        printf '%-*s %s\n' $(( width + 1 )) "${labels[index]}:" "${values[index]}"
+    for _index in "${!_labels[@]}"; do
+        printf '%-*s %s\n' $(( _width + 1 )) "${_labels[_index]}:" "${_values[_index]}"
     done
 
-    return "$status"
+    return "$_status"
 }
 
 # shellcheck disable=SC2034 # the arrays are filled and read through namerefs
@@ -318,7 +323,7 @@ main() {
     local -A is_invalid=()
     local -A conf
     local -A state
-    local id
+    local module_id
     local printed=0
     local status=0
 
@@ -335,21 +340,23 @@ main() {
     resolve_targets ids invalid "${args[@]}" || return $?
     trap hook_cleanup EXIT
 
-    for id in "${invalid[@]}"; do
-        is_invalid[$id]=1
+    for module_id in "${invalid[@]}"; do
+        is_invalid[$module_id]=1
     done
 
-    for id in "${ids[@]}"; do
-        if [[ -n "${is_invalid[$id]:-}" ]] || ! module_load "$id" conf || ! questions_load "$id"; then
+    for module_id in "${ids[@]}"; do
+        if [[ -n "${is_invalid[$module_id]:-}" ]] \
+            || ! module_load "$module_id" conf \
+            || ! questions_load "$module_id"; then
             status=1
             continue
         fi
 
         # Without its state, a module is still worth showing.
-        __read_state "$id" state || status=1
+        __read_state "$module_id" state || status=1
 
         if (( options[PORCELAIN] )); then
-            __print_porcelain "$id" conf state || status=1
+            __print_porcelain "$module_id" conf state || status=1
             continue
         fi
 
@@ -357,7 +364,7 @@ main() {
             printf '\n'
         fi
 
-        __print_block "$id" conf state || status=1
+        __print_block "$module_id" conf state || status=1
         printed=1
     done
 

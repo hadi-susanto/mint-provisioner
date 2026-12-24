@@ -33,91 +33,91 @@ source "$MP_LIB/core/log.sh"
 # Returns:
 #   1 when the file cannot be read or holds any error; the result must not be used then.
 #
-# shellcheck disable=SC2034 # conf_result_ref fills the caller's array
+# shellcheck disable=SC2034 # result_ref fills the caller's array
 conf_read() {
-    local conf_file="$1"
-    local -n conf_result_ref="$2"
-    local -n conf_allowed_ref="$3"
-    local -n conf_repeatable_ref="$4"
+    local _file="$1"
+    local -n result_ref="$2"
+    local -n allowed_ref="$3"
+    local -n repeatable_ref="$4"
 
     local LC_ALL=C
-    local -A conf_allowed_set=()
-    local -A conf_repeatable_set=()
-    local -A conf_first_line=()
-    local conf_line
-    local conf_line_no=0
-    local conf_key
+    local -A _allowed_set=()
+    local -A _repeatable_set=()
+    local -A _first_line=()
+    local _line
+    local _line_no=0
+    local _key
     local conf_value
     local conf_message
-    local conf_failed=0
+    local _failed=0
 
-    conf_result_ref=()
+    result_ref=()
 
-    if [[ ! -f "$conf_file" || ! -r "$conf_file" ]]; then
-        log_error "$conf_file: cannot read"
+    if [[ ! -f "$_file" || ! -r "$_file" ]]; then
+        log_error "$_file: cannot read"
 
         return 1
     fi
 
-    for conf_key in "${conf_allowed_ref[@]}"; do
-        conf_allowed_set[$conf_key]=1
+    for _key in "${allowed_ref[@]}"; do
+        _allowed_set[$_key]=1
     done
 
-    for conf_key in "${conf_repeatable_ref[@]}"; do
-        conf_repeatable_set[$conf_key]=1
+    for _key in "${repeatable_ref[@]}"; do
+        _repeatable_set[$_key]=1
     done
 
-    while IFS= read -r conf_line || [[ -n "$conf_line" ]]; do
-        conf_line_no=$(( conf_line_no + 1 ))
+    while IFS= read -r _line || [[ -n "$_line" ]]; do
+        _line_no=$(( _line_no + 1 ))
 
-        if [[ "$conf_line" == *$'\r'* ]]; then
-            log_error "$conf_file: CRLF line endings are not allowed"
-            conf_result_ref=()
+        if [[ "$_line" == *$'\r'* ]]; then
+            log_error "$_file: CRLF line endings are not allowed"
+            result_ref=()
 
             return 1
         fi
 
-        if [[ "$conf_line" =~ ^[[:blank:]]*$ || "$conf_line" == "#"* ]]; then
+        if [[ "$_line" =~ ^[[:blank:]]*$ || "$_line" == "#"* ]]; then
             continue
         fi
 
-        if [[ ! "$conf_line" =~ ^([A-Z][A-Z0-9_]*)=(.*)$ ]]; then
-            log_error "$conf_file:$conf_line_no: $(__conf_line_problem "$conf_line")"
-            conf_failed=1
+        if [[ ! "$_line" =~ ^([A-Z][A-Z0-9_]*)=(.*)$ ]]; then
+            log_error "$_file:$_line_no: $(__conf_line_problem "$_line")"
+            _failed=1
             continue
         fi
 
-        conf_key="${BASH_REMATCH[1]}"
+        _key="${BASH_REMATCH[1]}"
 
-        if [[ -z "${conf_allowed_set[$conf_key]:-}" ]]; then
-            log_error "$conf_file:$conf_line_no: unknown key $conf_key (allowed: $(__conf_join "${conf_allowed_ref[@]}"))"
-            conf_failed=1
+        if [[ -z "${_allowed_set[$_key]:-}" ]]; then
+            log_error "$_file:$_line_no: unknown key $_key (allowed: $(__conf_join "${allowed_ref[@]}"))"
+            _failed=1
             continue
         fi
 
         if ! __conf_value "${BASH_REMATCH[2]}" conf_value conf_message; then
-            log_error "$conf_file:$conf_line_no: $conf_key: $conf_message"
-            conf_failed=1
+            log_error "$_file:$_line_no: $_key: $conf_message"
+            _failed=1
             continue
         fi
 
-        if [[ -n "${conf_first_line[$conf_key]:-}" && -z "${conf_repeatable_set[$conf_key]:-}" ]]; then
-            log_error "$conf_file:$conf_line_no: duplicate key $conf_key (first set on line ${conf_first_line[$conf_key]})"
-            conf_failed=1
+        if [[ -n "${_first_line[$_key]:-}" && -z "${_repeatable_set[$_key]:-}" ]]; then
+            log_error "$_file:$_line_no: duplicate key $_key (first set on line ${_first_line[$_key]})"
+            _failed=1
             continue
         fi
 
-        if [[ -n "${conf_first_line[$conf_key]:-}" ]]; then
-            conf_result_ref["$conf_key"]+=$'\n'"$conf_value"
+        if [[ -n "${_first_line[$_key]:-}" ]]; then
+            result_ref["$_key"]+=$'\n'"$conf_value"
             continue
         fi
 
-        conf_first_line[$conf_key]="$conf_line_no"
-        conf_result_ref["$conf_key"]="$conf_value"
-    done < "$conf_file"
+        _first_line[$_key]="$_line_no"
+        result_ref["$_key"]="$conf_value"
+    done < "$_file"
 
-    if (( conf_failed )); then
-        conf_result_ref=()
+    if (( _failed )); then
+        result_ref=()
 
         return 1
     fi
@@ -131,94 +131,94 @@ conf_read() {
 # Returns:
 #   1 when the value is invalid; message_name then holds the reason.
 #
-# shellcheck disable=SC2034 # conf_value_ref and conf_message_ref fill the caller's variables
+# shellcheck disable=SC2034 # value_ref and message_ref fill the caller's variables
 __conf_value() {
-    local conf_raw="$1"
-    local -n conf_value_ref="$2"
-    local -n conf_message_ref="$3"
+    local _raw="$1"
+    local -n value_ref="$2"
+    local -n message_ref="$3"
 
-    local conf_quote
-    local conf_inner
+    local _quote
+    local _inner
 
-    conf_value_ref=""
-    conf_message_ref=""
+    value_ref=""
+    message_ref=""
 
-    if [[ -z "$conf_raw" ]]; then
-        conf_message_ref="empty value; leave the key out instead"
-
-        return 1
-    fi
-
-    if [[ "$conf_raw" =~ ^[[:blank:]] ]]; then
-        conf_message_ref="no whitespace is allowed around '='"
+    if [[ -z "$_raw" ]]; then
+        message_ref="empty value; leave the key out instead"
 
         return 1
     fi
 
-    conf_quote="${conf_raw:0:1}"
+    if [[ "$_raw" =~ ^[[:blank:]] ]]; then
+        message_ref="no whitespace is allowed around '='"
 
-    if [[ "$conf_quote" != '"' && "$conf_quote" != "'" ]]; then
-        if [[ "$conf_raw" =~ [[:blank:]]# ]]; then
-            conf_message_ref="inline comments are not allowed"
+        return 1
+    fi
 
-            return 1
-        fi
+    _quote="${_raw:0:1}"
 
-        if [[ "$conf_raw" =~ [[:space:]] ]]; then
-            conf_message_ref="unquoted value contains whitespace; quote it"
-
-            return 1
-        fi
-
-        if [[ "$conf_raw" == *[\"\']* ]]; then
-            conf_message_ref="unquoted value contains a quote"
+    if [[ "$_quote" != '"' && "$_quote" != "'" ]]; then
+        if [[ "$_raw" =~ [[:blank:]]# ]]; then
+            message_ref="inline comments are not allowed"
 
             return 1
         fi
 
-        conf_value_ref="$conf_raw"
+        if [[ "$_raw" =~ [[:space:]] ]]; then
+            message_ref="unquoted value contains whitespace; quote it"
+
+            return 1
+        fi
+
+        if [[ "$_raw" == *[\"\']* ]]; then
+            message_ref="unquoted value contains a quote"
+
+            return 1
+        fi
+
+        value_ref="$_raw"
 
         return 0
     fi
 
-    if (( ${#conf_raw} < 2 )) || [[ "${conf_raw: -1}" != "$conf_quote" ]]; then
-        if [[ "${conf_raw:1}" == *"$conf_quote"*[[:blank:]]#* ]]; then
-            conf_message_ref="inline comments are not allowed"
+    if (( ${#_raw} < 2 )) || [[ "${_raw: -1}" != "$_quote" ]]; then
+        if [[ "${_raw:1}" == *"$_quote"*[[:blank:]]#* ]]; then
+            message_ref="inline comments are not allowed"
         else
-            conf_message_ref="quoted value must end the line with its closing $conf_quote"
+            message_ref="quoted value must end the line with its closing $_quote"
         fi
 
         return 1
     fi
 
-    conf_inner="${conf_raw:1:${#conf_raw}-2}"
+    _inner="${_raw:1:${#_raw}-2}"
 
-    if [[ -z "$conf_inner" ]]; then
-        conf_message_ref="empty value; leave the key out instead"
-
-        return 1
-    fi
-
-    if [[ "$conf_inner" == *"$conf_quote"* ]]; then
-        conf_message_ref="quoted value contains its own quote $conf_quote"
+    if [[ -z "$_inner" ]]; then
+        message_ref="empty value; leave the key out instead"
 
         return 1
     fi
 
-    conf_value_ref="$conf_inner"
+    if [[ "$_inner" == *"$_quote"* ]]; then
+        message_ref="quoted value contains its own quote $_quote"
+
+        return 1
+    fi
+
+    value_ref="$_inner"
 }
 
 # Prints why a line is neither blank, a comment nor KEY=value.
 __conf_line_problem() {
-    local conf_line="$1"
+    local line="$1"
 
-    if [[ "$conf_line" =~ ^[[:blank:]] ]]; then
+    if [[ "$line" =~ ^[[:blank:]] ]]; then
         printf 'keys and comments must start in the first column'
 
         return 0
     fi
 
-    if [[ "$conf_line" =~ ^[A-Z][A-Z0-9_]*[[:blank:]]+= ]]; then
+    if [[ "$line" =~ ^[A-Z][A-Z0-9_]*[[:blank:]]+= ]]; then
         printf "no whitespace is allowed around '='"
 
         return 0
@@ -229,11 +229,11 @@ __conf_line_problem() {
 
 # Prints the arguments joined with ", ".
 __conf_join() {
-    local conf_text=""
+    local text=""
 
     if (( $# > 0 )); then
-        printf -v conf_text '%s, ' "$@"
+        printf -v text '%s, ' "$@"
     fi
 
-    printf '%s' "${conf_text%, }"
+    printf '%s' "${text%, }"
 }

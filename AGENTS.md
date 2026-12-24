@@ -141,13 +141,43 @@ calls) declares a local with the same name, the nameref binds to the local inste
 associative array then silently becomes a string or an indexed array, and a key such as `[URL]` is evaluated
 arithmetically, failing under `set -u` with `URL: unbound variable`.
 
-* Name nameref variables with a `_ref` suffix (`config_ref`, `answers_ref`) and never reuse that name for anything else.
-* Do not declare locals with generic names that callers commonly use for output arrays (`config`, `result`,
-  `release`, `asset`, `versions`, `answers`, `options`, `args`) in a function that receives a nameref. Use specific
-  names such as `release_json` or `row_notes`.
+Bash looks a variable up in the current function first, then in its callers, and a nameref holds only a name. The
+prefix of a local therefore depends on whether the function **receives a variable name**: it has a `local -n`, or takes
+a name only to pass it on.
+
+| Variable | Name | Example |
+|---|---|---|
+| Global of a library | The library's prefix | `QUESTION_TYPE`, `__HOOKS_WORK_DIRS` |
+| Local of a function that receives no variable name | Plain | `key`, `line`, `status` |
+| Local of a function that receives a variable name | A leading underscore | `_key`, `_line`, `_status` |
+| The same, when the local is itself passed on by name | At least two words, and no leading underscore | `plan_answers`, `target_id` |
+| Nameref | What it holds, with a `_ref` suffix | `config_ref`, `answers_ref` |
+| String holding a variable name to pass on | A `_name` suffix | `_given_name` |
+| Module ID, in every function | `module_id` | |
+| Category ID, in every function | `category_id` | |
+
+* Never pass a variable by name that starts with `_`, ends in `_ref`, or is called `module_id` or `category_id`: the
+  called function may have a local with that name. To pass on what a nameref points to, pass the original name (`"$2"`
+  or `"$_given_name"`).
+* An array that such a function passes on is named after the library or the function (`answers_recorded`), so it differs
+  from the names its own callers use.
 * Check every function between the caller and the function that dereferences the nameref; a nested helper that
   receives the same name can be shadowed by a local of an intermediate function.
 * Test functions that fill a caller's array with the variable name real callers use, not only a convenient test name.
+* `tests/test_naming.sh` checks these rules in `lib/`, `cmd/` and the tools. `tests/lib/harness.sh` keeps its
+  `harness_` prefix, because its locals are visible in every test.
+
+```bash
+# Receives a variable name, so its locals start with an underscore.
+category_names() {
+    local -n names_ref="$1"
+
+    local category_id
+    local _file
+
+    ...
+}
+```
 
 ## Return and Exit Statements
 

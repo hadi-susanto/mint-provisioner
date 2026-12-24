@@ -25,7 +25,7 @@ source "$MP_LIB/dispatch/plan.sh"
 # Returns:
 #   2 on an unknown option, --answers given twice, or a value that is missing, empty or starts with -.
 #
-# shellcheck disable=SC2034 # the namerefs fill the caller's arrays
+# shellcheck disable=SC2034,SC2153 # the namerefs fill the caller's arrays
 __parse_args() {
     local -n options_ref="$1"
     local -n args_ref="$2"
@@ -91,10 +91,11 @@ __parse_args() {
 }
 
 # Returns 2 when there is no target.
+# shellcheck disable=SC2178 # args_ref is a nameref
 __validate_options() {
-    local -n valid_args_ref="$1"
+    local -n args_ref="$1"
 
-    if (( ${#valid_args_ref[@]} == 0 )); then
+    if (( ${#args_ref[@]} == 0 )); then
         log_error "No module given. Run 'mp help plan' for usage."
 
         return 2

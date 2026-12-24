@@ -102,22 +102,23 @@ contract_categories() {
     local -a invalid
     local -A used=()
     local -A category
-    local id
+    local module_id
+    local category_id
     local failed=0
 
     use_lib core/module.sh
     category_ids categories || return $?
     module_load_all valid invalid 2>/dev/null || return $?
 
-    for id in "${valid[@]}"; do
-        used[${MODULE_CATEGORY[$id]}]=1
+    for module_id in "${valid[@]}"; do
+        used[${MODULE_CATEGORY[$module_id]}]=1
     done
 
-    for id in "${categories[@]}"; do
-        if ! category_load "$id" category; then
+    for category_id in "${categories[@]}"; do
+        if ! category_load "$category_id" category; then
             failed=1
-        elif [[ -z "${used[$id]:-}" ]]; then
-            printf 'contract: category %s is not used by any module\n' "$id" >&2
+        elif [[ -z "${used[$category_id]:-}" ]]; then
+            printf 'contract: category %s is not used by any module\n' "$category_id" >&2
             failed=1
         fi
     done
@@ -185,7 +186,7 @@ contract_questions() {
     # shellcheck disable=SC2034 # filled and read through namerefs
     local -A config
     local -a names
-    local id
+    local module_id
     local name
     local needs_hook
     local failed=0
@@ -193,32 +194,34 @@ contract_questions() {
     use_lib core/module.sh core/questions.sh
     module_load_all valid invalid 2>/dev/null || return $?
 
-    for id in "${valid[@]}"; do
-        if ! questions_load "$id"; then
+    for module_id in "${valid[@]}"; do
+        if ! questions_load "$module_id"; then
             failed=1
             continue
         fi
 
-        module_load "$id" config || return $?
-        questions_check_placeholders "$id" config || failed=1
+        module_load "$module_id" config || return $?
+        questions_check_placeholders "$module_id" config || failed=1
         needs_hook=0
-        mapfile -t names <<< "${QUESTION_NAMES[$id]}"
+        mapfile -t names <<< "${QUESTION_NAMES[$module_id]}"
 
         for name in "${names[@]}"; do
-            if [[ "${QUESTION_TYPE[$id.$name]:-}" != @(choice|multi) || -n "${QUESTION_CHOICES[$id.$name]+set}" ]]; then
+            if [[ "${QUESTION_TYPE[$module_id.$name]:-}" != @(choice|multi) \
+                || -n "${QUESTION_CHOICES[$module_id.$name]+set}" ]]; then
                 continue
             fi
 
             needs_hook=1
 
-            if ! hook_exists "$id" choices.sh; then
-                printf 'contract: modules/%s: question %s has no choices and there is no choices.sh\n' "$id" "$name" >&2
+            if ! hook_exists "$module_id" choices.sh; then
+                printf 'contract: modules/%s: question %s has no choices and there is no choices.sh\n' \
+                    "$module_id" "$name" >&2
                 failed=1
             fi
         done
 
-        if (( ! needs_hook )) && hook_exists "$id" choices.sh; then
-            printf 'contract: modules/%s/choices.sh is not used by any question\n' "$id" >&2
+        if (( ! needs_hook )) && hook_exists "$module_id" choices.sh; then
+            printf 'contract: modules/%s/choices.sh is not used by any question\n' "$module_id" >&2
             failed=1
         fi
     done
