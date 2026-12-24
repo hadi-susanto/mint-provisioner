@@ -325,7 +325,8 @@ Columns are only ever appended. `mp list --porcelain`: `id`, `category`, `name`,
 `source`, `strategy`, `description` (lists comma-joined; an empty column is `-`). `mp info --porcelain`:
 `id<TAB>key<TAB>value` rows. `mp questions --json` follows the same rules but prints one JSON document,
 `{ "modules": [ { "id", "questions" } ] }`, with each question as in `questions.json` plus resolved `choices` and the
-current `default`, because questions do not fit in rows; without `--json` it prints a table. `mp plan --porcelain`:
+current `default`, because questions do not fit in rows; `default` is left out when `choices.sh` no longer lists it
+(D69). Without `--json` it prints a table. `mp plan --porcelain`:
 `id`, `action` (`install`, `reinstall`, `skip`), `source`, `strategy`, `answers` (one compact JSON object, secrets as
 `"***"`, missing answers as `null`), `scope`. These two formats are the only interfaces other programs may rely on.
 
