@@ -61,6 +61,8 @@ Options:
   --porcelain  One id<TAB>key<TAB>value row per value, keys as in module.conf, for scripts
   -h, --help   Show this help
 
+Each question of a module adds a porcelain row with the key QUESTION and the question's name.
+
 Exit status: 1 when a module asked for is invalid, 2 on a usage error or a module that is not found.
 EOF
 }

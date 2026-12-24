@@ -57,6 +57,9 @@ The keys of the module's source and strategy follow, under their `module.conf` n
 `--porcelain` prints one `id<TAB>key<TAB>value` row per value, with the keys as in `module.conf`. A repeatable key
 gives one row per value, and an absent key gives none.
 
+A module with questions ends with a line such as `Questions: CHANNEL (choice), PORT (number)`, and with one
+`id<TAB>QUESTION<TAB>name` row per question in `--porcelain`. Reading them needs `jq`.
+
 ## `mp questions`
 
 ```

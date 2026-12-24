@@ -75,6 +75,39 @@ test_porcelain_rows_follow_the_schema_order() {
     assert_eq "${expected%$'\n'}" "$RUN_STDOUT"
 }
 
+test_questions_end_the_block_and_the_rows() {
+    use_catalog questions
+
+    mp_run info code htop
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" $'PACKAGE:     {CHANNEL}\nQuestions:   CHANNEL (choice)\n\nID:          htop'
+    assert_eq 1 "$(grep -c '^Questions:' <<< "$RUN_STDOUT")"
+
+    mp_run info mysql-server
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "Questions:   CHANNEL (choice), CUSTOM_PORT (confirm), PORT (number), DATA_DIR (text)"
+
+    mp_run info --porcelain code htop nerd-font
+    assert_status 0
+    assert_contains "$RUN_STDOUT" $'vscode\tPACKAGE\t{CHANNEL}\nvscode\tQUESTION\tCHANNEL\nhtop\tNAME\thtop'
+    assert_contains "$RUN_STDOUT" \
+        $'nerd-font\tQUESTION\tMORE\nnerd-font\tQUESTION\tFAMILY\nnerd-font\tQUESTION\tEXTRA'
+    assert_not_contains "$RUN_STDOUT" $'htop\tQUESTION'
+}
+
+test_broken_questions_make_the_target_invalid() {
+    __copy_catalog
+    printf '{\n' > "$MP_MODULES/vscode/questions.json"
+
+    mp_run info vscode htop
+
+    assert_status 1
+    assert_not_contains "$RUN_STDOUT" "vscode"
+    assert_contains "$RUN_STDOUT" "ID:          htop"
+    assert_contains "$RUN_STDERR" "[vscode] questions.json: not valid JSON"
+}
+
 test_unknown_module_prints_nothing_and_exits_2() {
     use_catalog basic
 
