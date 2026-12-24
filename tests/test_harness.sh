@@ -327,6 +327,48 @@ test_run_tty_types_input() {
     assert_contains "$RUN_STDOUT" "got typed"
 }
 
+test_run_dialog_types_after_the_text_and_passes_the_status() {
+    local -a steps=("Name: " $'mint\n' "Again: " $'secret\n')
+
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    run_dialog steps bash -c 'read -r -p "Name: " a; read -r -s -p "Again: " b; echo "<$a|${#b}>"; exit 4'
+
+    assert_status 4
+    assert_contains "$RUN_STDOUT" "<mint|6>"
+    assert_not_contains "$RUN_STDOUT" "secret"
+    assert_eq "" "$RUN_STDERR"
+}
+
+test_run_dialog_waits_for_new_output() {
+    local -a steps=("Next: " $'one\n' "Next: " $'two\n')
+
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    run_dialog steps bash -c 'read -r -p "Next: " a; sleep 0.2; read -r -s -p "Next: " b; echo "<$a|$b>"'
+
+    assert_status 0
+    assert_eq $'Next: one\nNext: <one|two>' "$RUN_STDOUT"
+}
+
+test_run_dialog_passes_ctrl_c() {
+    local -a steps=("Name: " $'\x03')
+
+    run_dialog steps bash -c 'read -r -p "Name: "; echo not-reached'
+
+    assert_status 130
+    assert_not_contains "$RUN_STDOUT" "not-reached"
+}
+
+test_run_dialog_fails_and_stops_the_command_when_a_text_never_comes() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("Never" "")
+
+    # Longer than the timeout of a test, so this one fails when the command is not stopped.
+    run_cmd run_dialog steps sleep 60
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "missing: Never"
+}
+
 test_use_lib_exports_paths_and_sources() {
     use_lib core/color.sh
 
