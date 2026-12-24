@@ -26,15 +26,15 @@ source "$MP_LIB/core/log.sh"
 #   1 when the path is not absolute.
 #
 mp_system_path() {
-    local system_path="$1"
+    local path="$1"
 
-    if [[ "$system_path" != /* ]]; then
-        log_error "system path must be absolute: $system_path"
+    if [[ "$path" != /* ]]; then
+        log_error "system path must be absolute: $path"
 
         return 1
     fi
 
-    printf '%s\n' "${MP_SYSTEM_ROOT:-}$system_path"
+    printf '%s\n' "${MP_SYSTEM_ROOT:-}$path"
 }
 
 ##
@@ -51,15 +51,15 @@ mp_system_path() {
 #   1 when the path is not absolute or the copy failed.
 #
 system_write() {
-    local system_source="$1"
-    local system_path="$2"
+    local source="$1"
+    local path="$2"
 
-    local system_target
+    local target
 
-    system_target="$(mp_system_path "$system_path")" || return $?
+    target="$(mp_system_path "$path")" || return $?
 
-    if ! sudo install -D -m 644 -- "$system_source" "$system_target"; then
-        log_error "cannot write $system_path"
+    if ! sudo install -D -m 644 -- "$source" "$target"; then
+        log_error "cannot write $path"
 
         return 1
     fi
@@ -77,14 +77,14 @@ system_write() {
 #   1 when the path is not absolute or the file cannot be deleted.
 #
 system_remove() {
-    local system_path="$1"
+    local path="$1"
 
-    local system_target
+    local target
 
-    system_target="$(mp_system_path "$system_path")" || return $?
+    target="$(mp_system_path "$path")" || return $?
 
-    if ! sudo rm -f -- "${system_target:?}"; then
-        log_error "cannot delete $system_path"
+    if ! sudo rm -f -- "${target:?}"; then
+        log_error "cannot delete $path"
 
         return 1
     fi
