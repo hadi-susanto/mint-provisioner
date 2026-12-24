@@ -27,10 +27,10 @@ source "$MP_LIB/core/log.sh"
 #   2 when an option is unknown or has no value.
 #
 jq_require() {
-    local jq_what="$1"
+    local what="$1"
     shift
 
-    local jq_prefix=""
+    local prefix=""
 
     while (( $# > 0 )); do
         if [[ "$1" != "--id" || $# -lt 2 ]]; then
@@ -39,12 +39,12 @@ jq_require() {
             return 2
         fi
 
-        jq_prefix="[$2] "
+        prefix="[$2] "
         shift 2
     done
 
     if ! command -v jq >/dev/null 2>&1; then
-        log_error "${jq_prefix}jq is not installed; it is needed for $jq_what"
+        log_error "${prefix}jq is not installed; it is needed for $what"
 
         return 1
     fi
@@ -63,19 +63,19 @@ jq_require() {
 # Returns:
 #   The status of jq when it fails.
 #
-# shellcheck disable=SC2034 # jq_records_ref fills the caller's array
+# shellcheck disable=SC2034 # records_ref fills the caller's array
 jq_records() {
-    local -n jq_records_ref="$1"
+    local -n records_ref="$1"
     shift
 
-    local jq_status=0
+    local _status=0
 
-    mapfile -d '' -t jq_records_ref < <(jq -j "$@")
-    wait "$!" || jq_status=$?
+    mapfile -d '' -t records_ref < <(jq -j "$@")
+    wait "$!" || _status=$?
 
-    if (( jq_status != 0 )); then
-        jq_records_ref=()
+    if (( _status != 0 )); then
+        records_ref=()
     fi
 
-    return "$jq_status"
+    return "$_status"
 }
