@@ -5,6 +5,8 @@ set -euo pipefail
 
 # shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
+# shellcheck source=lib/core/jq.sh
+source "$MP_LIB/core/jq.sh"
 # shellcheck source=lib/core/category.sh
 source "$MP_LIB/core/category.sh"
 # shellcheck source=lib/core/module.sh
@@ -284,10 +286,8 @@ main() {
     category_ids categories || return $?
     resolve_targets ids invalid "${args[@]}" || return $?
 
-    if (( options[JSON] )) && ! command -v jq >/dev/null 2>&1; then
-        log_error "jq is not installed; it is needed for --json"
-
-        return 1
+    if (( options[JSON] )); then
+        jq_require --json || return $?
     fi
 
     trap hook_cleanup EXIT

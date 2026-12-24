@@ -179,8 +179,8 @@ left.
 
 ### Reading an answers file
 
-`answers_read_file` gets the content of the file from the private `__answers_read_json`, which runs `jq` once and prints
-four items per answer: module, question name, JSON type and text. For this file:
+`answers_read_file` reads the file with one `jq` call. The program, `lib/jq/answers-read.jq`, prints four items per
+answer: module, question name, JSON type and text. For this file:
 
 ```json
 {
@@ -197,11 +197,11 @@ four items per answer: module, question name, JSON type and text. For this file:
 | `mysql` | `DATA_DIR` | `string` | `/data` |
 | `vscode` | `CHANNEL` | `string` | `code` |
 
-The output is one stream with a NUL after each item, and the exit status of `jq` as the last item. With only
+The output is one stream with a NUL after each item, which `jq_records` (`lib/core/jq.sh`) puts in an array. With only
 `PORT` in the file, and `|` for NUL:
 
 ```text
-mysql|PORT|number|3307|0|
+mysql|PORT|number|3307|
 ```
 
 A value that no question accepts is marked, not refused here:
@@ -218,9 +218,9 @@ A value that no question accepts is marked, not refused here:
 | `mysql` | `DATA_DIR` | `invalid` | | An object is not an answer |
 | `mysql` | `X` | `invalid` | | `a,b` in one item would look like two choices |
 
-A file that is not one JSON object, such as `[]` or unfinished JSON, gives only a status that is not 0. Then
-`answers_read_file` logs `must be one JSON object of module IDs`.
+A file that is not one JSON object, such as `[]` or unfinished JSON, makes `jq` fail. Then `answers_read_file`
+logs `must be one JSON object of module IDs`.
 
-`__answers_read_json` does not know the questions. `answers_read_file` skips the modules that are not targets, and
+The program does not know the questions. `answers_read_file` skips the modules that are not targets, and
 `__answers_add` compares the type with the question, turns `true` into `1` and checks the value. So `1` for a `confirm`
 arrives as `number` and is refused, while `"1"` arrives as `string` and is accepted.
