@@ -25,36 +25,36 @@ source "$MP_LIB/core/log.sh"
 #   1 when the package is not installed.
 #   2 when dpkg-query fails (logged).
 #
-# shellcheck disable=SC2034 # dpkg_version_ref fills the caller's variable
+# shellcheck disable=SC2034 # result_ref fills the caller's variable
 dpkg_version() {
-    local dpkg_package="$1"
-    local -n dpkg_version_ref="$2"
+    local _package="$1"
+    local -n result_ref="$2"
 
-    local dpkg_output
-    local dpkg_line
-    local dpkg_status=0
+    local _output
+    local _line
+    local _status=0
 
-    dpkg_version_ref=""
+    result_ref=""
 
     # Not ${Status}: it starts with "hold" instead of "install" for a package on hold.
-    dpkg_output="$(dpkg-query -W -f='${db:Status-Status}\t${Version}\n' -- "$dpkg_package" 2>/dev/null)" \
-        || dpkg_status=$?
+    _output="$(dpkg-query -W -f='${db:Status-Status}\t${Version}\n' -- "$_package" 2>/dev/null)" \
+        || _status=$?
 
     # 1 means that dpkg does not know the package.
-    if (( dpkg_status > 1 )); then
-        log_error "dpkg-query failed with status $dpkg_status for package $dpkg_package"
+    if (( _status > 1 )); then
+        log_error "dpkg-query failed with status $_status for package $_package"
 
         return 2
     fi
 
     # One line per architecture that dpkg knows the package for.
-    while IFS= read -r dpkg_line; do
-        if [[ "$dpkg_line" == installed$'\t'* ]]; then
-            dpkg_version_ref="${dpkg_line#*$'\t'}"
+    while IFS= read -r _line; do
+        if [[ "$_line" == installed$'\t'* ]]; then
+            result_ref="${_line#*$'\t'}"
 
             return 0
         fi
-    done <<< "$dpkg_output"
+    done <<< "$_output"
 
     return 1
 }
@@ -71,7 +71,7 @@ dpkg_version() {
 #
 dpkg_installed() {
     # shellcheck disable=SC2034 # only the status matters
-    local dpkg_unused
+    local unused
 
-    dpkg_version "$1" dpkg_unused
+    dpkg_version "$1" unused
 }
