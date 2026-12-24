@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Resolves command arguments to module IDs. Only IDs and aliases resolve; anything else, a category name included, is
-# "module not found" (D7).
+# Resolves command arguments to module IDs, and loads those modules. Only IDs and aliases resolve; anything else, a
+# category name included, is "module not found" (D7).
 
 if [[ -n "${__MP_CORE_RESOLVER_LOADED:-}" ]]; then
     return 0
@@ -15,6 +15,8 @@ source "$MP_LIB/core/log.sh"
 source "$MP_LIB/core/id.sh"
 # shellcheck source=lib/core/module.sh
 source "$MP_LIB/core/module.sh"
+# shellcheck source=lib/core/questions.sh
+source "$MP_LIB/core/questions.sh"
 
 ##
 # resolve_targets <ids_name> <invalid_name> <arg>...
@@ -99,4 +101,49 @@ resolve_targets() {
     if (( resolve_failed )); then
         return 2
     fi
+}
+
+##
+# resolve_load <ids_name> <invalid_name> <loaded_name>
+#
+# Loads module.conf and the questions of each target, and checks the placeholders, so every later step can rely on them.
+#
+# Parameters:
+#   ids_name        Indexed array filled by resolve_targets.
+#   invalid_name    Indexed array filled by resolve_targets.
+#   loaded_name     Indexed array to fill, reset first, with the targets that loaded, in the same order.
+#
+# Returns:
+#   1 when a target did not load (logged).
+#
+# shellcheck disable=SC2034,SC2178 # resolve_config is filled and read through namerefs, and the others are namerefs
+resolve_load() {
+    local -n resolve_ids_ref="$1"
+    local -n resolve_bad_ref="$2"
+    local -n resolve_loaded_ref="$3"
+
+    local -A resolve_config
+    local -A resolve_is_invalid=()
+    local resolve_each
+    local resolve_failed=0
+
+    resolve_loaded_ref=()
+
+    for resolve_each in "${resolve_bad_ref[@]}"; do
+        resolve_is_invalid[$resolve_each]=1
+    done
+
+    for resolve_each in "${resolve_ids_ref[@]}"; do
+        if [[ -n "${resolve_is_invalid[$resolve_each]:-}" ]] \
+            || ! module_load "$resolve_each" resolve_config \
+            || ! questions_load "$resolve_each" \
+            || ! questions_check_placeholders "$resolve_each" resolve_config; then
+            resolve_failed=1
+            continue
+        fi
+
+        resolve_loaded_ref+=("$resolve_each")
+    done
+
+    return "$resolve_failed"
 }

@@ -6,7 +6,7 @@
 #   $records    NUL-terminated kind, question name and text, repeated. The kind is "choices", with "value<TAB>label"
 #               lines, or "default", with the answer as text.
 #
-# Usage: jq -nc --arg id <id> --rawfile records <file> -f questions-entry.jq [questions.json] </dev/null
+# Usage: jq -L lib/jq -nc --arg id <id> --rawfile records <file> -f questions-entry.jq [questions.json] </dev/null
 # Without the file, the module has no questions.
 #
 # Example, with the ID fonts and these records, with | for NUL and \n for a newline:
@@ -17,12 +17,7 @@
 #   {"id":"fonts","questions":[{"name":"FAMILY","type":"choice","prompt":"Which family?","default":"Meslo",
 #   "choices":[{"value":"Hack","label":"Hack"},{"value":"Meslo","label":"Meslo LG"}]}]}
 
-# Answer text in the JSON type of the question.
-def native($type):
-    if $type == "number" then tonumber
-    elif $type == "confirm" then . == "1"
-    elif $type == "multi" then split(",")
-    else . end;
+include "native";
 
 # The records as { "choices": { NAME: text }, "default": { NAME: text } }.
 ($records | split("\u0000")) as $fields

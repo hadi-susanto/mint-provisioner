@@ -12,11 +12,14 @@ change shell options, have a `__MP_<AREA>_<NAME>_LOADED` guard and no side effec
 | `integrate/` | Desktop entries, symlinks, PATH entries, fonts |
 | `strategy/` | One file per `STRATEGY` (`package`, `deb`, `archive`, `binary`, `pipx`, `git`, `script`): install, upgrade, removal and detection |
 | `vendor/` | Shared `RESOLVER`s for `SOURCE=external` (`jetbrains`, `hashicorp`) |
+| `dispatch/` | Libraries that pick the strategy or source of a module: `plan.sh` detects modules and plans an install |
 
-Dependency direction: `core` ← `fetch`, `pkg`, `integrate` ← `strategy`, `vendor`. A library never sources one from a
-later group, and `fetch`, `pkg` and `integrate` do not source each other.
+Dependency direction: `core` ← `fetch`, `pkg`, `integrate` ← `strategy`, `vendor` ← `dispatch`. A library never sources
+one from a later group, and `fetch`, `pkg` and `integrate` do not source each other.
 
 A `jq` program longer than a few lines is a file in `jq/`, run with `-f "$MP_LIB/jq/<name>.jq"`. Its first comment says
 what it reads and prints, how to run it, and shows a small example. A shorter one stays inline.
+
+`native.jq` is not a program but a `jq` module that others include; they run with `-L "$MP_LIB/jq"`.
 
 Helpers used by a single module do not belong here: they go in that module's folder.

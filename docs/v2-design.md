@@ -78,7 +78,7 @@ answers) are JSON and use `jq`, and only for the modules a command actually targ
 | `VENDOR` | no | Vendor name, for display and `mp list --vendor` |
 | `HOMEPAGE` | no | Project page, shown by `mp info` |
 | `ALIAS` | no, repeatable | Extra name the resolver accepts |
-| `CLI` | no | Command the module provides, shown by `mp info` and used by default detection |
+| `CLI` | no | Command the module provides, shown by `mp info` |
 | `SOURCE` | yes | Where the version and artifact come from (below) |
 | `STRATEGY` | yes | How the artifact is installed (below) |
 | `UPDATE` | no | `none` opts out of `mp outdated` and `mp upgrade` |
@@ -173,7 +173,7 @@ A module ships a script only to add behavior. All hooks are optional except the 
 |---|---|---|
 | `resolve.sh` | `SOURCE=external` without `RESOLVER` | Print `VERSION`, `URL`, `SHA256`, `EXTRA_URL` |
 | `choices.sh` | Before listing or asking a `choice` or `multi` question that has no `choices` | Receives the question name; prints `value<TAB>label` lines (for example the Nerd Font family list) |
-| `installed.sh` | Detection | Exit 0 when installed, 1 when not; replaces the default check |
+| `installed.sh` | Detection | Exit 0 when installed, 1 when not; replaces the default check. Gets no `ANSWER_<NAME>` (D74) |
 | `pre-install.sh` | After download, before the strategy, on install and upgrade | Prepare (for example a vendor-specific key) |
 | `post-install.sh` | After the strategy, on install and upgrade | Extra steps (for example Lapce's tree-sitter grammars); `MP_ACTION` is `install` or `upgrade` |
 | `pre-remove.sh`, `post-remove.sh` | Around removal | Extra cleanup; `MP_PURGE` is `1` with `--purge` |
@@ -327,8 +327,9 @@ Columns are only ever appended. `mp list --porcelain`: `id`, `category`, `name`,
 `{ "modules": [ { "id", "questions" } ] }`, with each question as in `questions.json` plus resolved `choices` and the
 current `default`, because questions do not fit in rows; `default` is left out when `choices.sh` no longer lists it
 (D69). Without `--json` it prints a table. `mp plan --porcelain`:
-`id`, `action` (`install`, `reinstall`, `skip`), `source`, `strategy`, `answers` (one compact JSON object, secrets as
-`"***"`, missing answers as `null`), `scope`. These two formats are the only interfaces other programs may rely on.
+`id`, `action` (`install`, `reinstall`, `skip`), `source`, `strategy`, `answers` (one compact JSON object, values in the
+JSON type of their question, secrets as `"***"`, missing answers as `null`), `scope`. These two formats are the
+only interfaces other programs may rely on.
 
 ## `mp-ui`
 
@@ -385,6 +386,7 @@ lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts
 lib/strategy/           package, deb, archive, binary, pipx, git, script
 lib/vendor/             shared resolvers: jetbrains, hashicorp
+lib/dispatch/           picks the strategy or source of a module: plan (detection, install plan)
 categories/             <category-id>.conf: NAME, DESCRIPTION, ICON
 modules/<id>/           module.conf, optional questions.json and hooks
 ui/mp-ui                whiptail frontend

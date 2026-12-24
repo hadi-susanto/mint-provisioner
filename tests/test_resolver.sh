@@ -135,4 +135,30 @@ test_other_caller_variable_names_work() {
     assert_eq "htop" "${modules[*]}"
 }
 
+test_load_keeps_the_targets_that_loaded_in_order() {
+    __setup
+    local -a ids
+    local -a bad
+    local -a loaded=(old)
+
+    __valid_module typo $'PURGE_PATH=.config/{CHANEL}\n'
+    __valid_module json
+    printf '{\n' > "$MP_MODULES/json/questions.json"
+    resolve_targets ids bad vscode broken typo json htop 2>/dev/null
+
+    run_cmd resolve_load ids bad loaded
+
+    assert_status 1
+    assert_eq "vscode htop" "${loaded[*]}"
+    assert_contains "$RUN_STDERR" "[typo] module.conf: PURGE_PATH: {CHANEL} is not a question of the module"
+    assert_contains "$RUN_STDERR" "[json] questions.json: not valid JSON"
+    assert_not_contains "$RUN_STDERR" "[broken]" "resolve_targets already logged it"
+
+    resolve_targets ids bad htop 2>/dev/null
+    run_cmd resolve_load ids bad loaded
+    assert_status 0
+    assert_eq "htop" "${loaded[*]}"
+    assert_eq "" "$RUN_STDERR"
+}
+
 run_tests

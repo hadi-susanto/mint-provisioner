@@ -65,6 +65,9 @@ main() {
         list)
             exec bash "$MP_CMD/list.sh" "${args[@]}"
             ;;
+        plan)
+            exec bash "$MP_CMD/plan.sh" "${args[@]}"
+            ;;
         questions)
             exec bash "$MP_CMD/questions.sh" "${args[@]}"
             ;;

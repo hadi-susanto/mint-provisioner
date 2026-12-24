@@ -11,12 +11,18 @@ source "$MP_LIB/core/category.sh"
 source "$MP_LIB/core/module.sh"
 # shellcheck source=lib/core/table.sh
 source "$MP_LIB/core/table.sh"
+# shellcheck source=lib/core/registry.sh
+source "$MP_LIB/core/registry.sh"
+# shellcheck source=lib/core/hooks.sh
+source "$MP_LIB/core/hooks.sh"
+# shellcheck source=lib/dispatch/plan.sh
+source "$MP_LIB/dispatch/plan.sh"
 
 ##
 # __parse_args <options_name> [arg...]
 #
 # Stores the filters in options[CATEGORY], options[TAG] and options[VENDOR] (empty when not given), and the switches in
-# options[HELP] and options[PORCELAIN] (1 or 0).
+# options[HELP], options[PORCELAIN] and options[INSTALLED] (1 or 0).
 #
 # Returns:
 #   2 on an unknown option or argument, a filter given twice, or a filter value that is missing, empty or starts with -.
@@ -31,6 +37,7 @@ __parse_args() {
     options_ref=(
         [HELP]=0
         [PORCELAIN]=0
+        [INSTALLED]=0
         [CATEGORY]=""
         [TAG]=""
         [VENDOR]=""
@@ -43,6 +50,9 @@ __parse_args() {
                 ;;
             --porcelain)
                 options_ref[PORCELAIN]=1
+                ;;
+            --installed)
+                options_ref[INSTALLED]=1
                 ;;
             --category | --tag | --vendor)
                 key="${1#--}"
@@ -106,6 +116,65 @@ __matches() {
     [[ -z "$tag" || $'\n'"${MODULE_TAGS[$id]}"$'\n' == *$'\n'"$tag"$'\n'* ]]
 }
 
+##
+# __keep_installed <matched_name> <all_name>
+#
+# Removes the modules that are not installed. Only those with a registry entry or an installed.sh are checked. A
+# recorded module that left the catalog is a warning.
+#
+# Parameters:
+#   matched_name    Indexed array of module IDs, changed in place.
+#   all_name        Indexed array of every module ID of the catalog, valid or not.
+#
+# Returns:
+#   1 when there is no state directory, or a module could not be checked (logged); that module is removed too.
+#
+__keep_installed() {
+    local -n keep_ids_ref="$1"
+    local -n keep_all_ref="$2"
+
+    local -a recorded
+    local -a kept=()
+    local -A is_recorded=()
+    local -A is_known=()
+    local id
+    local detected
+    local failed=0
+
+    registry_ids recorded || return $?
+
+    for id in "${keep_all_ref[@]}"; do
+        is_known[$id]=1
+    done
+
+    for id in "${recorded[@]}"; do
+        is_recorded[$id]=1
+
+        if [[ -z "${is_known[$id]:-}" ]]; then
+            log_warn "[$id] is recorded as installed but is not in the catalog; 'mp remove $id' removes it"
+        fi
+    done
+
+    for id in "${keep_ids_ref[@]}"; do
+        if [[ -z "${is_recorded[$id]:-}" ]] && ! hook_exists "$id" installed.sh; then
+            continue
+        fi
+
+        detected=0
+        plan_detect "$id" || detected=$?
+
+        if (( detected == 0 )); then
+            kept+=("$id")
+        elif (( detected > 1 )); then
+            failed=1
+        fi
+    done
+
+    keep_ids_ref=("${kept[@]}")
+
+    return "$failed"
+}
+
 # Prints the --porcelain row of one module. Columns are only ever appended (D9); an empty one is - (D51).
 __print_porcelain_row() {
     local id="$1"
@@ -125,9 +194,11 @@ main() {
     local -a categories
     local -a valid
     local -a invalid
+    local -a all
     local -a matched=()
     local -a rows=($'ID\tNAME\tCATEGORY')
     local id
+    local status=0
 
     __parse_args options "$@" || return $?
 
@@ -146,6 +217,16 @@ main() {
         fi
     done
 
+    if (( ${#invalid[@]} > 0 )); then
+        status=1
+    fi
+
+    if (( options[INSTALLED] )); then
+        trap hook_cleanup EXIT
+        all=("${valid[@]}" "${invalid[@]}")
+        __keep_installed matched all || status=1
+    fi
+
     if (( options[PORCELAIN] )); then
         for id in "${matched[@]}"; do
             __print_porcelain_row "$id"
@@ -158,9 +239,7 @@ main() {
         table_render rows
     fi
 
-    if (( ${#invalid[@]} > 0 )); then
-        return 1
-    fi
+    return "$status"
 }
 
 main "$@"

@@ -15,6 +15,7 @@ Commands:
   help       Show this overview or the help of a command
   info       Show the details of modules
   list       List the modules
+  plan       Show what installing modules would do
   questions  Show what installing modules would ask
 
 Run 'mp help <command>' or 'mp <command> --help' for the help of a command.
@@ -33,7 +34,7 @@ EOF
 
 __print_list_help() {
     cat <<'EOF'
-Usage: mp list [--category <id>] [--tag <tag>] [--vendor <vendor>] [--porcelain]
+Usage: mp list [--category <id>] [--tag <tag>] [--vendor <vendor>] [--installed] [--porcelain]
 
 Lists the modules, sorted by ID. Filters combine: a module must pass all of them.
 
@@ -41,13 +42,15 @@ Options:
   --category <id>    Only modules of this category
   --tag <tag>        Only modules with this tag
   --vendor <vendor>  Only modules of this vendor
+  --installed        Only modules that are installed
   --porcelain        Tab-separated rows without a header, for scripts
   -h, --help         Show this help
 
 Porcelain columns: id, category, name, vendor, tags, aliases, source, strategy, description.
 Tags and aliases are comma-joined; an empty vendor, tags or aliases is -.
 
-Exit status: 1 when a module of the catalog is invalid, 2 on a usage error or an unknown category.
+Exit status: 1 when a module of the catalog is invalid or --installed cannot check one, 2 on a usage error or an unknown
+category.
 EOF
 }
 
@@ -61,9 +64,39 @@ Options:
   --porcelain  One id<TAB>key<TAB>value row per value, keys as in module.conf, for scripts
   -h, --help   Show this help
 
-Each question of a module adds a porcelain row with the key QUESTION and the question's name.
+Each question of a module adds a porcelain row with the key QUESTION and the question's name. The row INSTALLED is 1 or
+0; an installed module adds INSTALLED_VERSION, RECORDED_VERSION and INSTALLED_AT when they are known. The installed and
+the recorded version differ when the module was updated without mp.
 
-Exit status: 1 when a module asked for is invalid, 2 on a usage error or a module that is not found.
+Exit status: 1 when a module asked for is invalid or its installed state cannot be found out, 2 on a usage error or a
+module that is not found.
+EOF
+}
+
+__print_plan_help() {
+    cat <<'EOF'
+Usage: mp plan <id|alias>... [--force] [--set <id>.<name>=<value>]... [--set-file <id>.<name>=<path>]...
+               [--answers <file>] [--porcelain]
+
+Shows what 'mp install' would do with the same arguments. Never asks and changes nothing.
+
+Options:
+  --force                      Install modules that are already installed again
+  --set <id>.<name>=<value>    Use this answer; may repeat, and wins over --answers
+  --set-file <id>.<name>=<path>
+                               Use the first line of a file as the answer to a secret; may repeat
+  --answers <file>             Use the answers of a JSON file: { "<id>": { "<NAME>": <value> } }
+  --porcelain                  Tab-separated rows without a header, for scripts
+  -h, --help                   Show this help
+
+The action is install, skip (already installed) or reinstall (with --force). An answer that is still missing is shown
+as NAME=?, and a secret as NAME=***.
+
+Porcelain columns: id, action, source, strategy, answers.
+The answers are one JSON object, or - when there are none; a missing answer is null and a secret is "***".
+
+Exit status: 1 when a module asked for is left out because of an error or an answer cannot be checked, 2 on a usage
+error, a wrong answer or a module that is not found.
 EOF
 }
 
@@ -107,6 +140,9 @@ __print_command_help() {
             ;;
         list)
             __print_list_help
+            ;;
+        plan)
+            __print_plan_help
             ;;
         questions)
             __print_questions_help
