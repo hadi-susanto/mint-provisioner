@@ -3,7 +3,7 @@
 How `mp` finds the answer to each question of a module. The questions are declared in `questions.json`, described in
 [`questions.md`](questions.md).
 
-**Status:** the library exists since phase 02b. `mp questions` (02c), `mp plan` (02d) and `mp install` (02g) use it.
+**Status:** used by `mp questions`; `mp plan` (02d) and `mp install` (02g) follow.
 
 ## Where an answer comes from
 

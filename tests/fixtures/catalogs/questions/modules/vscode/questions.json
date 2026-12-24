@@ -1,0 +1,14 @@
+{
+  "questions": [
+    {
+      "name": "CHANNEL",
+      "type": "choice",
+      "prompt": "Which channel?",
+      "choices": [
+        { "value": "code", "label": "Stable (recommended)" },
+        { "value": "code-insiders", "label": "Insiders" }
+      ],
+      "default": "code"
+    }
+  ]
+}

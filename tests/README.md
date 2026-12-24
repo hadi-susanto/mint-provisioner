@@ -90,7 +90,8 @@ assert_mock_log $'sudo apt-get install -y htop\napt-get install -y htop'
 | `assert_file <path> [--content <text>]`, `assert_no_file <path>` | File checks |
 | `use_catalog <name>` | Point `MP_MODULES` and `MP_CATEGORIES` at `fixtures/catalogs/<name>` |
 
-The fixture catalogs are `basic` (valid modules), `broken` (`basic` plus one invalid module) and `empty`.
+The fixture catalogs are `basic` (valid modules), `broken` (`basic` plus one invalid module), `questions` (a module for
+every question type, `when` and a `choices.sh`) and `empty`.
 
 Test layers: unit (libraries), commands (`mp` end to end, every `--porcelain`), contract (every module in
 `modules/`, plus `tools/gen-catalog --check`), and optional container integration tests in CI.
