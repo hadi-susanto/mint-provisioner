@@ -2,11 +2,24 @@
 set -euo pipefail
 
 # Runs ShellCheck on every Bash file of the repository: tracked and untracked (not ignored) files that end in `.sh`
-# or start with a Bash shebang. Extra arguments go to shellcheck before the file list.
+# or start with a Bash shebang. ShellCheck uses a single core, so each file gets its own process, one per core at a
+# time. Extra arguments go to every process before the file.
 #
 # Usage: tools/shellcheck-all [shellcheck option...]
 #
-# Exit status: shellcheck's status, or 2 when this is not a git checkout or shellcheck is missing.
+# Exit status: 0 when every file is clean, 1 when a file is not, 2 when this is not a git checkout or ShellCheck is
+# missing.
+
+# Folder with the output of each shellcheck, deleted on exit.
+__log_dir=""
+
+trap '__cleanup' EXIT
+
+__cleanup() {
+    if [[ -n "$__log_dir" ]]; then
+        rm -rf -- "${__log_dir:?}"
+    fi
+}
 
 ##
 # __is_bash_file <file>
@@ -29,6 +42,42 @@ __is_bash_file() {
     first_line="$(head -n 1 -- "$file")"
 
     [[ "$first_line" == '#!/usr/bin/env bash' || "$first_line" == '#!/bin/bash' ]]
+}
+
+##
+# __check_files <files_name> [shellcheck option...]
+#
+# Runs shellcheck on every file in parallel, then prints the output of each one in one piece, in the order of their
+# names.
+#
+# Returns:
+#   1 when shellcheck failed for any file.
+#
+__check_files() {
+    local -n files_ref="$1"
+    shift
+
+    local -a options=()
+    local log
+    local status=0
+
+    # The output goes through a file, so shellcheck cannot see the terminal itself.
+    if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+        options=(--color=always)
+    fi
+
+    __log_dir="$(mktemp -d)"
+
+    # shellcheck disable=SC2016 # expanded by the inner bash; its last argument is the file
+    printf '%s\0' "${files_ref[@]}" | xargs -0 -n 1 -P "$(nproc)" \
+        bash -c 'file="${!#}"; exec shellcheck -x "${@:2}" >"$1/${file//\//%}" 2>&1' \
+        shellcheck-one "$__log_dir" "${options[@]}" "$@" || status=1
+
+    for log in "$__log_dir"/*; do
+        cat -- "$log"
+    done
+
+    return "$status"
 }
 
 main() {
@@ -66,7 +115,7 @@ main() {
     fi
 
     printf '[INFO] ShellCheck %s on %d file(s)\n' "$(shellcheck --version | sed -n 's/^version: //p')" "${#files[@]}" >&2
-    shellcheck -x "$@" "${files[@]}"
+    __check_files files "$@"
 }
 
 main "$@"

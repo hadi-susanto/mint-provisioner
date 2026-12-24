@@ -359,7 +359,8 @@ main "$@"
 After modifying Bash files:
 
 - Run `bash -n` on every changed Bash script.
-- Run `tools/shellcheck-all` (`shellcheck -x` on every Bash file, from the repository root so `source` paths resolve).
+- Run `tools/shellcheck-all` (`shellcheck -x` on every Bash file in parallel, from the repository root so `source` paths
+  resolve).
   ShellCheck cannot follow namerefs: put `# shellcheck disable=SC2034,SC2178` with a reason directly above a function
   that writes through a nameref (or whose array is only used through one), adding `SC2153` when it misreads an option
   key as a misspelled variable, never as a file-wide or `.shellcheckrc` disable.
