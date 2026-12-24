@@ -35,70 +35,70 @@ source "$MP_LIB/core/questions.sh"
 #   1 when MP_MODULES is not set.
 #   2 when any argument is not a module ID or alias (each logged as "module not found: <arg>").
 #
-# shellcheck disable=SC2034 # the namerefs fill the caller's arrays; the module lists are filled by namerefs
+# shellcheck disable=SC2034,SC2178 # the namerefs fill the caller's arrays; the module lists are filled by namerefs
 resolve_targets() {
-    local -n resolve_ids_ref="$1"
-    local -n resolve_bad_ref="$2"
+    local -n ids_ref="$1"
+    local -n invalid_ref="$2"
     shift 2
 
     local -a resolve_valid
     local -a resolve_invalid
-    local -a resolve_aliases
-    local -A resolve_index=()
-    local -A resolve_seen=()
-    local -A resolve_is_invalid=()
-    local resolve_each
-    local resolve_alias
-    local resolve_target
-    local resolve_failed=0
+    local -a _aliases
+    local -A _index=()
+    local -A _seen=()
+    local -A _is_invalid=()
+    local _each
+    local _alias
+    local module_id
+    local _failed=0
 
-    resolve_ids_ref=()
-    resolve_bad_ref=()
+    ids_ref=()
+    invalid_ref=()
 
     module_load_all resolve_valid resolve_invalid || return $?
 
-    for resolve_each in "${resolve_valid[@]}" "${resolve_invalid[@]}"; do
-        resolve_index[$resolve_each]="$resolve_each"
+    for _each in "${resolve_valid[@]}" "${resolve_invalid[@]}"; do
+        _index[$_each]="$_each"
     done
 
-    for resolve_each in "${resolve_invalid[@]}"; do
-        resolve_is_invalid["$resolve_each"]=1
+    for _each in "${resolve_invalid[@]}"; do
+        _is_invalid["$_each"]=1
     done
 
-    for resolve_each in "${resolve_valid[@]}"; do
-        if [[ -z "${MODULE_ALIASES[$resolve_each]}" ]]; then
+    for _each in "${resolve_valid[@]}"; do
+        if [[ -z "${MODULE_ALIASES[$_each]}" ]]; then
             continue
         fi
 
-        mapfile -t resolve_aliases <<< "${MODULE_ALIASES[$resolve_each]}"
+        mapfile -t _aliases <<< "${MODULE_ALIASES[$_each]}"
 
-        for resolve_alias in "${resolve_aliases[@]}"; do
-            resolve_index[$resolve_alias]="$resolve_each"
+        for _alias in "${_aliases[@]}"; do
+            _index[$_alias]="$_each"
         done
     done
 
-    for resolve_each in "$@"; do
+    for _each in "$@"; do
         # Every ID and alias is a valid ID, so anything else is not found; this also keeps "@" or "" out of the
         # subscripts.
-        if ! id_is_valid "$resolve_each" || [[ -z "${resolve_index[$resolve_each]+set}" ]]; then
-            log_error "module not found: $resolve_each"
-            resolve_failed=1
+        if ! id_is_valid "$_each" || [[ -z "${_index[$_each]+set}" ]]; then
+            log_error "module not found: $_each"
+            _failed=1
             continue
         fi
 
-        resolve_target="${resolve_index[$resolve_each]}"
+        module_id="${_index[$_each]}"
 
-        if [[ -z "${resolve_seen[$resolve_target]:-}" ]]; then
-            resolve_seen[$resolve_target]=1
-            resolve_ids_ref+=("$resolve_target")
+        if [[ -z "${_seen[$module_id]:-}" ]]; then
+            _seen[$module_id]=1
+            ids_ref+=("$module_id")
 
-            if [[ -n "${resolve_is_invalid[$resolve_target]:-}" ]]; then
-                resolve_bad_ref+=("$resolve_target")
+            if [[ -n "${_is_invalid[$module_id]:-}" ]]; then
+                invalid_ref+=("$module_id")
             fi
         fi
     done
 
-    if (( resolve_failed )); then
+    if (( _failed )); then
         return 2
     fi
 }
@@ -118,32 +118,32 @@ resolve_targets() {
 #
 # shellcheck disable=SC2034,SC2178 # resolve_config is filled and read through namerefs, and the others are namerefs
 resolve_load() {
-    local -n resolve_ids_ref="$1"
-    local -n resolve_bad_ref="$2"
-    local -n resolve_loaded_ref="$3"
+    local -n ids_ref="$1"
+    local -n invalid_ref="$2"
+    local -n loaded_ref="$3"
 
     local -A resolve_config
-    local -A resolve_is_invalid=()
-    local resolve_each
-    local resolve_failed=0
+    local -A _is_invalid=()
+    local module_id
+    local _failed=0
 
-    resolve_loaded_ref=()
+    loaded_ref=()
 
-    for resolve_each in "${resolve_bad_ref[@]}"; do
-        resolve_is_invalid[$resolve_each]=1
+    for module_id in "${invalid_ref[@]}"; do
+        _is_invalid[$module_id]=1
     done
 
-    for resolve_each in "${resolve_ids_ref[@]}"; do
-        if [[ -n "${resolve_is_invalid[$resolve_each]:-}" ]] \
-            || ! module_load "$resolve_each" resolve_config \
-            || ! questions_load "$resolve_each" \
-            || ! questions_check_placeholders "$resolve_each" resolve_config; then
-            resolve_failed=1
+    for module_id in "${ids_ref[@]}"; do
+        if [[ -n "${_is_invalid[$module_id]:-}" ]] \
+            || ! module_load "$module_id" resolve_config \
+            || ! questions_load "$module_id" \
+            || ! questions_check_placeholders "$module_id" resolve_config; then
+            _failed=1
             continue
         fi
 
-        resolve_loaded_ref+=("$resolve_each")
+        loaded_ref+=("$module_id")
     done
 
-    return "$resolve_failed"
+    return "$_failed"
 }
