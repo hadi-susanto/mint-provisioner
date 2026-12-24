@@ -1,0 +1,13 @@
+{
+  "questions": [
+    { "name": "CHANNEL", "type": "choice", "prompt": "Which version?", "default": "lts",
+      "choices": [ { "value": "lts", "label": "LTS" }, { "value": "innovation", "label": "Innovation" } ] },
+    { "name": "CUSTOM_PORT", "type": "confirm", "prompt": "Use a port other than 3306?", "default": false },
+    { "name": "PORT", "type": "number", "prompt": "Port", "min": 1024, "max": 65535, "default": 3306,
+      "when": { "CUSTOM_PORT": true } },
+    { "name": "DATA_DIR", "type": "text", "prompt": "Data directory", "pattern": "^/" },
+    { "name": "TOOLS", "type": "multi", "prompt": "Extra tools", "default": [],
+      "choices": [ { "value": "shell", "label": "Shell" }, { "value": "router", "label": "Router" } ] },
+    { "name": "ROOT_PASSWORD", "type": "secret", "prompt": "Root password", "min": 12 }
+  ]
+}

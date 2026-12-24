@@ -57,12 +57,70 @@ The keys of the module's source and strategy follow, under their `module.conf` n
 `--porcelain` prints one `id<TAB>key<TAB>value` row per value, with the keys as in `module.conf`. A repeatable key
 gives one row per value, and an absent key gives none.
 
+A module with questions ends with a line such as `Questions: CHANNEL (choice), PORT (number)`, and with one
+`id<TAB>QUESTION<TAB>name` row per question in `--porcelain`. Reading them needs `jq`.
+
+## `mp questions`
+
+```
+mp questions <id|alias>... [--json] [--set <id>.<name>=<value>]... [--answers <file>]
+```
+
+Shows what installing the modules would ask, and the current default of each question: the answer from `--set` or
+`--answers`, else the one recorded by the last install, else the default of the module. It never asks and changes
+nothing.
+
+```
+ID            QUESTION     TYPE     DEFAULT  PROMPT
+vscode        CHANNEL      choice   code     Which channel?
+mysql-server  CUSTOM_PORT  confirm  0        Use a port other than 3306?
+mysql-server  DATA_DIR     text     -        Data directory
+```
+
+A default is `-` when there is none, always for a `secret`; that of a `confirm` is `1` or `0`. Modules without questions
+have no row.
+
+`--set` may repeat, and wins over `--answers`; [`answers.md`](answers.md) has the rules and the format of the file.
+`--set-file` is refused, because secrets are never shown.
+
+`--json` prints one document. Each question is as in `questions.json` (see [`questions.md`](questions.md)), with the
+choices that `choices.sh` prints and the current default in its JSON type:
+
+```json
+{
+  "modules": [
+    {
+      "id": "vscode",
+      "questions": [
+        {
+          "name": "CHANNEL",
+          "type": "choice",
+          "prompt": "Which channel?",
+          "choices": [
+            { "value": "code", "label": "Stable (recommended)" },
+            { "value": "code-insiders", "label": "Insiders" }
+          ],
+          "default": "code"
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `when` is included and not evaluated, so a frontend can show and hide questions as the user answers.
+- A default that `choices.sh` no longer lists is left out, with a warning.
+- A module without questions has an empty list.
+- `--json` runs `choices.sh`, which may use the network. The table does so only to check an answer from `--set` or
+  `--answers`, so use `--json` to see which values are accepted.
+
 ## Exit status
 
-| Status | `mp list` | `mp info` |
-|---|---|---|
-| 0 | Success | Every module asked for was shown |
-| 1 | A module of the catalog is invalid (the valid ones are still listed), or a catalog folder is wrong | A module asked for is invalid (the others are still shown), its category file is broken, or a catalog folder is wrong |
-| 2 | Usage error or unknown category | Usage error, or a module that is not found (nothing is shown) |
+| Status | `mp list` | `mp info` | `mp questions` |
+|---|---|---|---|
+| 0 | Success | Every module asked for was shown | Every module asked for was read |
+| 1 | A module of the catalog is invalid (the valid ones are still listed), or a catalog folder is wrong | A module asked for is invalid (the others are still shown), its category file is broken, or a catalog folder is wrong | A module asked for has an error (the others are still shown), an answer cannot be checked (nothing is shown), `jq` is missing, or a catalog folder is wrong |
+| 2 | Usage error or unknown category | Usage error, or a module that is not found (nothing is shown) | Usage error, a wrong answer, or a module that is not found (nothing is shown) |
 
-Errors go to stderr. `mp info` also logs other invalid modules of the catalog, without changing its exit status.
+Errors go to stderr. `mp info` and `mp questions` also log other invalid modules of the catalog, without changing their
+exit status.

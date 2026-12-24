@@ -1,0 +1,8 @@
+{
+  "questions": [
+    { "name": "MORE", "type": "confirm", "prompt": "Install extra families?", "default": false },
+    { "name": "FAMILY", "type": "choice", "prompt": "Which family?", "default": "Hack" },
+    { "name": "EXTRA", "type": "multi", "prompt": "Extra families", "default": ["Hack", "FiraCode"],
+      "when": { "MORE": true } }
+  ]
+}

@@ -12,9 +12,10 @@ __print_overview() {
 Usage: mp <command> [options]
 
 Commands:
-  help    Show this overview or the help of a command
-  info    Show the details of modules
-  list    List the modules
+  help       Show this overview or the help of a command
+  info       Show the details of modules
+  list       List the modules
+  questions  Show what installing modules would ask
 
 Run 'mp help <command>' or 'mp <command> --help' for the help of a command.
 EOF
@@ -60,7 +61,29 @@ Options:
   --porcelain  One id<TAB>key<TAB>value row per value, keys as in module.conf, for scripts
   -h, --help   Show this help
 
+Each question of a module adds a porcelain row with the key QUESTION and the question's name.
+
 Exit status: 1 when a module asked for is invalid, 2 on a usage error or a module that is not found.
+EOF
+}
+
+__print_questions_help() {
+    cat <<'EOF'
+Usage: mp questions <id|alias>... [--json] [--set <id>.<name>=<value>]... [--answers <file>]
+
+Shows the questions of one or more modules and their current defaults: the given answer, else the one recorded by the
+last install, else the default of the module. Never asks and changes nothing.
+
+Options:
+  --json                      One JSON document, with the choices of each question
+  --set <id>.<name>=<value>   Use this answer; may repeat, and wins over --answers
+  --answers <file>            Use the answers of a JSON file: { "<id>": { "<NAME>": <value> } }
+  -h, --help                  Show this help
+
+A default is - when there is none; that of a confirm is 1 or 0. Use --json to see which values --set accepts.
+
+Exit status: 1 when a module asked for is left out because of an error or an answer cannot be checked, 2 on a usage
+error, a wrong answer or a module that is not found.
 EOF
 }
 
@@ -84,6 +107,9 @@ __print_command_help() {
             ;;
         list)
             __print_list_help
+            ;;
+        questions)
+            __print_questions_help
             ;;
         *)
             log_error "Unknown command: $command. Run 'mp help' for the list of commands."

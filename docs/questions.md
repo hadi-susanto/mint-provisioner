@@ -3,8 +3,8 @@
 A module that needs input declares its questions in `modules/<id>/questions.json`. `mp` finds the answers before it
 starts any work; a module and its hooks never prompt. A module without questions has no such file.
 
-**Status:** the format is checked by the contract tests since phase 02b. `mp questions` (02c) and `mp install` (02g) use
-it.
+**Status:** the format is checked by the contract tests. `mp questions` and `mp info` show the questions; `mp install`
+(02g) will ask them.
 
 ## Format
 

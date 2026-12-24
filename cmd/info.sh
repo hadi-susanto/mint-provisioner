@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# mp info: the module.conf of each target, as labelled lines or as --porcelain rows.
+# mp info: the module.conf and the questions of each target, as labelled lines or as --porcelain rows.
 
 # shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
@@ -13,6 +13,8 @@ source "$MP_LIB/core/module.sh"
 source "$MP_LIB/core/schema.sh"
 # shellcheck source=lib/core/resolver.sh
 source "$MP_LIB/core/resolver.sh"
+# shellcheck source=lib/core/questions.sh
+source "$MP_LIB/core/questions.sh"
 
 # The common keys in display order, with their labels. The source and strategy keys follow, labelled with their own
 # names. CATEGORY, which shows the category's name, is handled on its own.
@@ -86,7 +88,8 @@ __validate_options() {
     fi
 }
 
-# Prints the --porcelain rows of one module: id, key and value, keys in schema order, one row per value.
+# Prints the --porcelain rows of one module: id, key and value, keys in schema order, one row per value; then one
+# QUESTION row per question.
 __print_porcelain() {
     local id="$1"
     local -n porcelain_conf_ref="$2"
@@ -108,13 +111,19 @@ __print_porcelain() {
             printf '%s\t%s\t%s\n' "$id" "$key" "$value"
         done
     done
+
+    if [[ -n "${QUESTION_NAMES[$id]}" ]]; then
+        while IFS= read -r value; do
+            printf '%s\tQUESTION\t%s\n' "$id" "$value"
+        done <<< "${QUESTION_NAMES[$id]}"
+    fi
 }
 
 ##
 # __print_block <id> <conf_name>
 #
 # Prints one module as "Label: value" lines with aligned labels. Repeatable values are joined with ", " and absent keys
-# are left out.
+# are left out. A module with questions ends with their names and types.
 #
 # Returns:
 #   1 when the category file does not load (logged); the category is then shown by its ID alone.
@@ -168,6 +177,17 @@ __print_block() {
         values+=("$value")
     done
 
+    if [[ -n "${QUESTION_NAMES[$id]}" ]]; then
+        value=""
+
+        while IFS= read -r key; do
+            value+="${value:+, }$key (${QUESTION_TYPE[$id.$key]})"
+        done <<< "${QUESTION_NAMES[$id]}"
+
+        labels+=("Questions")
+        values+=("$value")
+    fi
+
     for label in "${labels[@]}"; do
         if (( ${#label} > width )); then
             width=${#label}
@@ -211,7 +231,7 @@ main() {
     done
 
     for id in "${ids[@]}"; do
-        if [[ -n "${is_invalid[$id]:-}" ]] || ! module_load "$id" conf; then
+        if [[ -n "${is_invalid[$id]:-}" ]] || ! module_load "$id" conf || ! questions_load "$id"; then
             status=1
             continue
         fi
