@@ -57,13 +57,13 @@ __check_files() {
     local -n files_ref="$1"
     shift
 
-    local -a options=()
-    local log
-    local status=0
+    local -a _options=()
+    local _log
+    local _status=0
 
     # The output goes through a file, so shellcheck cannot see the terminal itself.
     if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
-        options=(--color=always)
+        _options=(--color=always)
     fi
 
     __log_dir="$(mktemp -d)"
@@ -71,13 +71,13 @@ __check_files() {
     # shellcheck disable=SC2016 # expanded by the inner bash; its last argument is the file
     printf '%s\0' "${files_ref[@]}" | xargs -0 -n 1 -P "$(nproc)" \
         bash -c 'file="${!#}"; exec shellcheck -x "${@:2}" >"$1/${file//\//%}" 2>&1' \
-        shellcheck-one "$__log_dir" "${options[@]}" "$@" || status=1
+        shellcheck-one "$__log_dir" "${_options[@]}" "$@" || _status=1
 
-    for log in "$__log_dir"/*; do
-        cat -- "$log"
+    for _log in "$__log_dir"/*; do
+        cat -- "$_log"
     done
 
-    return "$status"
+    return "$_status"
 }
 
 main() {

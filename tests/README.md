@@ -14,6 +14,7 @@ tools/check                           # ShellCheck, then every test (what CI run
 | `run.sh` | Runner: exit 0 all passed, 1 any failure, 2 usage, 130 interrupted |
 | `lib/harness.sh` | Sandbox, asserts and helpers; sourced by every test file |
 | `lib/contract.sh` | Contract checks over a catalog folder; `test_contract.sh` runs them on the real catalog |
+| `lib/naming.awk` | Checks the names of local variables (`AGENTS.md`, "Nameref Shadowing"); `test_naming.sh` runs it |
 | `mocks/mock` | One generic mock, linked as `sudo`, `apt-get`, `curl`, `aria2c`, `git`, ... ; logs every call and gives canned replies |
 | `fixtures/` | Test files for the runner tests, canned API responses, archives and sample catalogs |
 | `test_<area>.sh` | One file per area; every `test_*` function is a test |

@@ -47,27 +47,27 @@ __collect_files() {
     local -n files_ref="$1"
     shift
 
-    local file
+    local _file
 
     files_ref=()
 
     if (( $# > 0 )); then
-        for file in "$@"; do
-            if [[ ! -f "$file" || "${file##*/}" != test_*.sh ]]; then
-                printf 'Not a test file (tests/test_*.sh): %s\n' "$file" >&2
+        for _file in "$@"; do
+            if [[ ! -f "$_file" || "${_file##*/}" != test_*.sh ]]; then
+                printf 'Not a test file (tests/test_*.sh): %s\n' "$_file" >&2
 
                 return 2
             fi
 
-            files_ref+=("$file")
+            files_ref+=("$_file")
         done
 
         return 0
     fi
 
-    for file in "$__tests_dir"/test_*.sh; do
-        if [[ -f "$file" ]]; then
-            files_ref+=("$file")
+    for _file in "$__tests_dir"/test_*.sh; do
+        if [[ -f "$_file" ]]; then
+            files_ref+=("$_file")
         fi
     done
 }
