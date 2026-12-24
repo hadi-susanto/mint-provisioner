@@ -42,14 +42,14 @@ declare -gra __REGISTRY_REQUIRED=(INSTALLED_AT SOURCE STRATEGY)
 #   1 when the module is not recorded, the text is not a valid ID, or there is no state directory (logged).
 #
 registry_exists() {
-    local registry_id="$1"
+    local module_id="$1"
 
-    local registry_dir
+    local dir
 
-    id_is_valid "$registry_id" || return 1
-    registry_dir="$(__registry_dir)" || return 1
+    id_is_valid "$module_id" || return 1
+    dir="$(__registry_dir)" || return 1
 
-    __registry_is_file "$registry_dir/$registry_id.conf"
+    __registry_is_file "$dir/$module_id.conf"
 }
 
 ##
@@ -64,24 +64,24 @@ registry_exists() {
 # Returns:
 #   1 when there is no state directory.
 #
-# shellcheck disable=SC2034 # registry_ids_ref fills the caller's array
+# shellcheck disable=SC2034 # ids_ref fills the caller's array
 registry_ids() {
-    local -n registry_ids_ref="$1"
+    local -n ids_ref="$1"
 
     local LC_ALL=C
-    local registry_dir
-    local registry_file
-    local registry_id
+    local _dir
+    local _file
+    local module_id
 
-    registry_ids_ref=()
-    registry_dir="$(__registry_dir)" || return $?
+    ids_ref=()
+    _dir="$(__registry_dir)" || return $?
 
-    for registry_file in "$registry_dir"/*.conf; do
-        registry_id="${registry_file##*/}"
-        registry_id="${registry_id%.conf}"
+    for _file in "$_dir"/*.conf; do
+        module_id="${_file##*/}"
+        module_id="${module_id%.conf}"
 
-        if __registry_is_file "$registry_file" && id_is_valid "$registry_id"; then
-            registry_ids_ref+=("$registry_id")
+        if __registry_is_file "$_file" && id_is_valid "$module_id"; then
+            ids_ref+=("$module_id")
         fi
     done
 }
@@ -98,36 +98,36 @@ registry_ids() {
 # Returns:
 #   1 when the ID is invalid, or the entry is missing or broken; the result must not be used then.
 #
-# shellcheck disable=SC2034 # registry_values_ref fills the caller's array
+# shellcheck disable=SC2034 # values_ref fills the caller's array
 registry_load() {
-    local registry_id="$1"
-    local -n registry_values_ref="$2"
+    local module_id="$1"
+    local -n values_ref="$2"
 
-    local registry_dir
-    local registry_key
-    local registry_failed=0
+    local _dir
+    local _key
+    local _failed=0
 
-    registry_values_ref=()
-    __registry_check_id "$registry_id" || return $?
-    registry_dir="$(__registry_dir)" || return $?
+    values_ref=()
+    __registry_check_id "$module_id" || return $?
+    _dir="$(__registry_dir)" || return $?
 
-    if ! __registry_is_file "$registry_dir/$registry_id.conf"; then
-        log_error "[$registry_id] not in the registry"
+    if ! __registry_is_file "$_dir/$module_id.conf"; then
+        log_error "[$module_id] not in the registry"
 
         return 1
     fi
 
-    conf_read "$registry_dir/$registry_id.conf" registry_values_ref __REGISTRY_KEYS __REGISTRY_REPEATABLE || return $?
+    conf_read "$_dir/$module_id.conf" "$2" __REGISTRY_KEYS __REGISTRY_REPEATABLE || return $?
 
-    for registry_key in "${__REGISTRY_REQUIRED[@]}"; do
-        if [[ -z "${registry_values_ref[$registry_key]:-}" ]]; then
-            log_error "$registry_dir/$registry_id.conf: $registry_key is missing"
-            registry_failed=1
+    for _key in "${__REGISTRY_REQUIRED[@]}"; do
+        if [[ -z "${values_ref[$_key]:-}" ]]; then
+            log_error "$_dir/$module_id.conf: $_key is missing"
+            _failed=1
         fi
     done
 
-    if (( registry_failed )); then
-        registry_values_ref=()
+    if (( _failed )); then
+        values_ref=()
 
         return 1
     fi
@@ -146,36 +146,36 @@ registry_load() {
 # Returns:
 #   1 when the ID is invalid, jq is missing or the file is broken; the result must not be used then.
 #
-# shellcheck disable=SC2034 # registry_answers_ref fills the caller's array
+# shellcheck disable=SC2034 # answers_ref fills the caller's array
 registry_answers() {
-    local registry_id="$1"
-    local -n registry_answers_ref="$2"
+    local module_id="$1"
+    local -n answers_ref="$2"
 
-    local registry_dir
-    local registry_file
+    local _dir
+    local _file
     local -a registry_records=()
-    local registry_index
+    local _index
 
-    registry_answers_ref=()
-    __registry_check_id "$registry_id" || return $?
-    registry_dir="$(__registry_dir)" || return $?
-    registry_file="$registry_dir/$registry_id.answers.json"
+    answers_ref=()
+    __registry_check_id "$module_id" || return $?
+    _dir="$(__registry_dir)" || return $?
+    _file="$_dir/$module_id.answers.json"
 
-    if ! __registry_is_file "$registry_dir/$registry_id.conf" || ! __registry_is_file "$registry_file"; then
+    if ! __registry_is_file "$_dir/$module_id.conf" || ! __registry_is_file "$_file"; then
         return 0
     fi
 
-    jq_require "the recorded answers" --id "$registry_id" || return $?
+    jq_require "the recorded answers" --id "$module_id" || return $?
 
     # Names and values alternate.
-    if ! jq_records registry_records -s -f "$MP_LIB/jq/registry-read.jq" "$registry_file" 2>/dev/null; then
-        log_error "$registry_file: not a JSON object of NAME: \"text\" pairs"
+    if ! jq_records registry_records -s -f "$MP_LIB/jq/registry-read.jq" "$_file" 2>/dev/null; then
+        log_error "$_file: not a JSON object of NAME: \"text\" pairs"
 
         return 1
     fi
 
-    for (( registry_index = 0; registry_index < ${#registry_records[@]}; registry_index += 2 )); do
-        registry_answers_ref["${registry_records[registry_index]}"]="${registry_records[registry_index + 1]}"
+    for (( _index = 0; _index < ${#registry_records[@]}; _index += 2 )); do
+        answers_ref["${registry_records[_index]}"]="${registry_records[_index + 1]}"
     done
 }
 
@@ -194,39 +194,38 @@ registry_answers() {
 # Returns:
 #   1 when the ID, a key or a value cannot be recorded, jq is needed but missing, or a file cannot be written.
 #
-# shellcheck disable=SC2034,SC2178 # the namerefs are only passed on, and also fill arrays in other functions
 registry_write() {
-    local registry_id="$1"
-    local -n registry_values_ref="$2"
-    local -n registry_answers_ref="$3"
+    local module_id="$1"
+    local _values_name="$2"
+    local _answers_name="$3"
 
-    local registry_dir
-    local registry_conf_tmp=""
-    local registry_answers_tmp=""
+    local _dir
+    local _conf_tmp=""
+    local _answers_tmp=""
 
-    __registry_check_id "$registry_id" || return $?
-    __registry_check_values "$registry_id" registry_values_ref || return $?
-    __registry_check_answers "$registry_id" registry_answers_ref || return $?
-    registry_dir="$(__registry_dir)" || return $?
+    __registry_check_id "$module_id" || return $?
+    __registry_check_values "$module_id" "$_values_name" || return $?
+    __registry_check_answers "$module_id" "$_answers_name" || return $?
+    _dir="$(__registry_dir)" || return $?
 
-    if mkdir -p -- "$registry_dir" \
-        && registry_conf_tmp="$(mktemp -- "$registry_dir/.$registry_id.conf.XXXXXX")" \
-        && __registry_print_conf registry_values_ref > "$registry_conf_tmp" \
-        && registry_answers_tmp="$(mktemp -- "$registry_dir/.$registry_id.answers.XXXXXX")" \
-        && __registry_print_answers registry_answers_ref > "$registry_answers_tmp" \
-        && __registry_replace_answers "$registry_answers_tmp" "$registry_dir/$registry_id.answers.json" \
-        && mv -fT -- "$registry_conf_tmp" "$registry_dir/$registry_id.conf"; then
+    if mkdir -p -- "$_dir" \
+        && _conf_tmp="$(mktemp -- "$_dir/.$module_id.conf.XXXXXX")" \
+        && __registry_print_conf "$_values_name" > "$_conf_tmp" \
+        && _answers_tmp="$(mktemp -- "$_dir/.$module_id.answers.XXXXXX")" \
+        && __registry_print_answers "$_answers_name" > "$_answers_tmp" \
+        && __registry_replace_answers "$_answers_tmp" "$_dir/$module_id.answers.json" \
+        && mv -fT -- "$_conf_tmp" "$_dir/$module_id.conf"; then
         return 0
     fi
 
-    log_error "[$registry_id] cannot write the registry in $registry_dir"
+    log_error "[$module_id] cannot write the registry in $_dir"
 
-    if [[ -n "$registry_conf_tmp" ]]; then
-        rm -f -- "${registry_conf_tmp:?}"
+    if [[ -n "$_conf_tmp" ]]; then
+        rm -f -- "${_conf_tmp:?}"
     fi
 
-    if [[ -n "$registry_answers_tmp" ]]; then
-        rm -f -- "${registry_answers_tmp:?}"
+    if [[ -n "$_answers_tmp" ]]; then
+        rm -f -- "${_answers_tmp:?}"
     fi
 
     return 1
@@ -244,16 +243,16 @@ registry_write() {
 #   1 when the ID is invalid or a file cannot be deleted.
 #
 registry_delete() {
-    local registry_id="$1"
+    local module_id="$1"
 
-    local registry_dir
+    local dir
 
-    __registry_check_id "$registry_id" || return $?
-    registry_dir="$(__registry_dir)" || return $?
+    __registry_check_id "$module_id" || return $?
+    dir="$(__registry_dir)" || return $?
 
-    if ! rm -f -- "${registry_dir:?}/${registry_id:?}.conf" \
-        || ! rm -f -- "${registry_dir:?}/${registry_id:?}.answers.json"; then
-        log_error "[$registry_id] cannot delete the registry entry in $registry_dir"
+    if ! rm -f -- "${dir:?}/${module_id:?}.conf" \
+        || ! rm -f -- "${dir:?}/${module_id:?}.answers.json"; then
+        log_error "[$module_id] cannot delete the registry entry in $dir"
 
         return 1
     fi
@@ -261,11 +260,11 @@ registry_delete() {
 
 # Prints the registry folder.
 __registry_dir() {
-    local registry_state
+    local state
 
-    registry_state="$(mp_state_dir)" || return $?
+    state="$(mp_state_dir)" || return $?
 
-    printf '%s/registry\n' "$registry_state"
+    printf '%s/registry\n' "$state"
 }
 
 __registry_is_file() {
@@ -288,166 +287,169 @@ __registry_check_id() {
 # Returns:
 #   1 when a value or key cannot be recorded.
 #
+# shellcheck disable=SC2178 # values_ref is a nameref
 __registry_check_values() {
-    local registry_check_id="$1"
-    local -n registry_check_ref="$2"
+    local module_id="$1"
+    local -n values_ref="$2"
 
-    local registry_check_key
-    local registry_check_problem
-    local registry_check_failed=0
+    local _key
+    local _problem
+    local _failed=0
 
-    for registry_check_key in "${!registry_check_ref[@]}"; do
-        registry_check_problem="$(__registry_value_problem "$registry_check_key" \
-            "${registry_check_ref[$registry_check_key]}")"
+    for _key in "${!values_ref[@]}"; do
+        _problem="$(__registry_value_problem "$_key" \
+            "${values_ref[$_key]}")"
 
-        if [[ -n "$registry_check_problem" ]]; then
-            log_error "[$registry_check_id] cannot record $registry_check_key: $registry_check_problem"
-            registry_check_failed=1
+        if [[ -n "$_problem" ]]; then
+            log_error "[$module_id] cannot record $_key: $_problem"
+            _failed=1
         fi
     done
 
-    for registry_check_key in "${__REGISTRY_REQUIRED[@]}"; do
-        if [[ -z "${registry_check_ref[$registry_check_key]+set}" ]]; then
-            log_error "[$registry_check_id] cannot record the module without $registry_check_key"
-            registry_check_failed=1
+    for _key in "${__REGISTRY_REQUIRED[@]}"; do
+        if [[ -z "${values_ref[$_key]+set}" ]]; then
+            log_error "[$module_id] cannot record the module without $_key"
+            _failed=1
         fi
     done
 
-    return "$registry_check_failed"
+    return "$_failed"
 }
 
 # Prints why conf_read could not read back a key with this value, or nothing.
 __registry_value_problem() {
-    local registry_key="$1"
-    local registry_value="$2"
+    local key="$1"
+    local value="$2"
 
-    local registry_line
+    local line
 
-    if ! __registry_in "$registry_key" "${__REGISTRY_KEYS[@]}"; then
+    if ! __registry_in "$key" "${__REGISTRY_KEYS[@]}"; then
         printf 'unknown key'
 
         return 0
     fi
 
-    if [[ "$registry_value" == *$'\r'* ]]; then
+    if [[ "$value" == *$'\r'* ]]; then
         printf 'the value holds a carriage return'
 
         return 0
     fi
 
-    if [[ "$registry_value" == *$'\n'* ]] && ! __registry_in "$registry_key" "${__REGISTRY_REPEATABLE[@]}"; then
+    if [[ "$value" == *$'\n'* ]] && ! __registry_in "$key" "${__REGISTRY_REPEATABLE[@]}"; then
         printf 'the value holds a newline'
 
         return 0
     fi
 
-    while IFS= read -r registry_line; do
-        if [[ -z "$registry_line" ]]; then
+    while IFS= read -r line; do
+        if [[ -z "$line" ]]; then
             printf 'empty value'
 
             return 0
         fi
 
-        if [[ "$registry_line" == *\"* && "$registry_line" == *\'* ]]; then
+        if [[ "$line" == *\"* && "$line" == *\'* ]]; then
             printf 'the value holds both quote characters'
 
             return 0
         fi
-    done <<< "$registry_value"
+    done <<< "$value"
 }
 
 # Checks the answer names and, when there are answers, that jq is there to write them.
+# shellcheck disable=SC2178 # answers_ref is a nameref
 __registry_check_answers() {
-    local registry_check_id="$1"
-    local -n registry_check_ref="$2"
+    local module_id="$1"
+    local -n answers_ref="$2"
 
     local LC_ALL=C
-    local registry_check_name
+    local _name
 
-    if (( ${#registry_check_ref[@]} == 0 )); then
+    if (( ${#answers_ref[@]} == 0 )); then
         return 0
     fi
 
-    for registry_check_name in "${!registry_check_ref[@]}"; do
-        if [[ ! "$registry_check_name" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
-            log_error "[$registry_check_id] cannot record an answer named $registry_check_name"
+    for _name in "${!answers_ref[@]}"; do
+        if [[ ! "$_name" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
+            log_error "[$module_id] cannot record an answer named $_name"
 
             return 1
         fi
     done
 
-    jq_require "the recorded answers" --id "$registry_check_id"
+    jq_require "the recorded answers" --id "$module_id"
 }
 
 # Prints checked values in the .conf format, in the order of __REGISTRY_KEYS.
 __registry_print_conf() {
-    local -n registry_print_ref="$1"
+    local -n values_ref="$1"
 
-    local registry_print_key
-    local registry_print_line
-    local registry_print_quote
+    local _key
+    local _line
+    local _quote
 
-    for registry_print_key in "${__REGISTRY_KEYS[@]}"; do
-        if [[ -z "${registry_print_ref[$registry_print_key]+set}" ]]; then
+    for _key in "${__REGISTRY_KEYS[@]}"; do
+        if [[ -z "${values_ref[$_key]+set}" ]]; then
             continue
         fi
 
-        while IFS= read -r registry_print_line; do
-            registry_print_quote='"'
+        while IFS= read -r _line; do
+            _quote='"'
 
-            if [[ "$registry_print_line" == *\"* ]]; then
-                registry_print_quote="'"
+            if [[ "$_line" == *\"* ]]; then
+                _quote="'"
             fi
 
-            printf '%s=%s%s%s\n' "$registry_print_key" "$registry_print_quote" "$registry_print_line" \
-                "$registry_print_quote" || return 1
-        done <<< "${registry_print_ref[$registry_print_key]}"
+            printf '%s=%s%s%s\n' "$_key" "$_quote" "$_line" \
+                "$_quote" || return 1
+        done <<< "${values_ref[$_key]}"
     done
 }
 
 # Prints the answers as a JSON object sorted by name, or nothing when there are none. Each value is the argument of an
 # --arg, so one that starts with "-" is not read as an option.
+# shellcheck disable=SC2178 # answers_ref is a nameref
 __registry_print_answers() {
-    local -n registry_print_ref="$1"
+    local -n answers_ref="$1"
 
-    local -a registry_print_args=()
-    local registry_print_name
+    local -a _args=()
+    local _name
 
-    if (( ${#registry_print_ref[@]} == 0 )); then
+    if (( ${#answers_ref[@]} == 0 )); then
         return 0
     fi
 
-    for registry_print_name in "${!registry_print_ref[@]}"; do
-        registry_print_args+=(--arg "$registry_print_name" "${registry_print_ref[$registry_print_name]}")
+    for _name in "${!answers_ref[@]}"; do
+        _args+=(--arg "$_name" "${answers_ref[$_name]}")
     done
 
     # shellcheck disable=SC2016 # a jq program, not a shell expansion
-    jq -nS "${registry_print_args[@]}" '$ARGS.named'
+    jq -nS "${_args[@]}" '$ARGS.named'
 }
 
 # Moves the new answers into place, or deletes both files when the new one is empty.
 __registry_replace_answers() {
-    local registry_new="$1"
-    local registry_old="$2"
+    local new="$1"
+    local old="$2"
 
-    if [[ -s "$registry_new" ]]; then
-        mv -fT -- "$registry_new" "$registry_old"
+    if [[ -s "$new" ]]; then
+        mv -fT -- "$new" "$old"
 
         return $?
     fi
 
-    rm -f -- "${registry_new:?}" "${registry_old:?}"
+    rm -f -- "${new:?}" "${old:?}"
 }
 
 # Checks whether the first argument equals one of the others.
 __registry_in() {
-    local registry_needle="$1"
+    local needle="$1"
     shift
 
-    local registry_each
+    local each
 
-    for registry_each in "$@"; do
-        if [[ "$registry_each" == "$registry_needle" ]]; then
+    for each in "$@"; do
+        if [[ "$each" == "$needle" ]]; then
             return 0
         fi
     done
