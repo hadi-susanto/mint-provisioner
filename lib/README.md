@@ -19,4 +19,6 @@ later group, and `fetch`, `pkg` and `integrate` do not source each other.
 A `jq` program longer than a few lines is a file in `jq/`, run with `-f "$MP_LIB/jq/<name>.jq"`. Its first comment says
 what it reads and prints, how to run it, and shows a small example. A shorter one stays inline.
 
+`native.jq` is not a program but a `jq` module that others include; they run with `-L "$MP_LIB/jq"`.
+
 Helpers used by a single module do not belong here: they go in that module's folder.

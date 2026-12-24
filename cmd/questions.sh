@@ -106,51 +106,6 @@ __validate_options() {
     fi
 }
 
-##
-# __load_targets <ids_name> <invalid_name> <loaded_name>
-#
-# Loads module.conf and the questions of each target, and checks the placeholders.
-#
-# Parameters:
-#   ids_name        Indexed array of the targets.
-#   invalid_name    Indexed array of the targets that resolve_targets found invalid.
-#   loaded_name     Indexed array to fill with the targets that loaded, in the same order.
-#
-# Returns:
-#   1 when a target did not load (logged).
-#
-# shellcheck disable=SC2034 # load_config is filled and read through namerefs
-__load_targets() {
-    local -n load_ids_ref="$1"
-    local -n load_invalid_ref="$2"
-    local -n load_done_ref="$3"
-
-    local -A load_config
-    local -A load_is_invalid=()
-    local load_id
-    local load_status=0
-
-    load_done_ref=()
-
-    for load_id in "${load_invalid_ref[@]}"; do
-        load_is_invalid[$load_id]=1
-    done
-
-    for load_id in "${load_ids_ref[@]}"; do
-        if [[ -n "${load_is_invalid[$load_id]:-}" ]] \
-            || ! module_load "$load_id" load_config \
-            || ! questions_load "$load_id" \
-            || ! questions_check_placeholders "$load_id" load_config; then
-            load_status=1
-            continue
-        fi
-
-        load_done_ref+=("$load_id")
-    done
-
-    return "$load_status"
-}
-
 # Gets the choices of every choice and multi question of a module. Returns 1 when choices.sh fails (logged).
 __fetch_choices() {
     local id="$1"
@@ -251,7 +206,7 @@ __print_entry() {
         files=("$MP_MODULES/$id/questions.json")
     fi
 
-    jq -nc --arg id "$id" --rawfile records <(__print_records "$id" "$entry_answers_name") \
+    jq -L "$MP_LIB/jq" -nc --arg id "$id" --rawfile records <(__print_records "$id" "$entry_answers_name") \
         -f "$MP_LIB/jq/questions-entry.jq" "${files[@]}" </dev/null
 }
 
@@ -291,7 +246,7 @@ main() {
     fi
 
     trap hook_cleanup EXIT
-    __load_targets ids invalid loaded || status=1
+    resolve_load ids invalid loaded || status=1
 
     # One answers file can serve many commands, so it may hold a target that did not load. A --set may not (D70).
     if [[ -n "${options[FILE]}" ]]; then
