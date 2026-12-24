@@ -15,7 +15,7 @@ means the clone's folder, and a value that is not a folder is an error.
 ## `mp list`
 
 ```
-mp list [--category <id>] [--tag <tag>] [--vendor <vendor>] [--porcelain]
+mp list [--category <id>] [--tag <tag>] [--vendor <vendor>] [--installed] [--porcelain]
 ```
 
 Lists the modules, sorted by ID. Filters combine, and each may be given once. A value is the next word:
@@ -29,6 +29,10 @@ vscode        Visual Studio Code  dev
 ```
 
 An unknown tag or vendor matches nothing; an unknown category is an error.
+
+`--installed` shows only the modules that are installed: those that `mp` recorded and whose packages are still there, or
+that the module's own `installed.sh` finds. Software installed without `mp` does not count. A recorded module that is no
+longer in the catalog is a warning.
 
 `--porcelain` prints one tab-separated row per module without a header. The columns are `id`, `category`, `name`,
 `vendor`, `tags`, `aliases`, `source`, `strategy` and `description`. Tags and aliases are comma-joined, and an empty
@@ -57,8 +61,19 @@ The keys of the module's source and strategy follow, under their `module.conf` n
 `--porcelain` prints one `id<TAB>key<TAB>value` row per value, with the keys as in `module.conf`. A repeatable key
 gives one row per value, and an absent key gives none.
 
-A module with questions ends with a line such as `Questions: CHANNEL (choice), PORT (number)`, and with one
+A module with questions has a line such as `Questions: CHANNEL (choice), PORT (number)`, and one
 `id<TAB>QUESTION<TAB>name` row per question in `--porcelain`. Reading them needs `jq`.
+
+The last line is the installed state:
+
+| Line | Meaning |
+|---|---|
+| `Installed: no` | Not installed by `mp` |
+| `Installed: yes (3.3.0, 2026-12-22)` | Version and day of the install |
+| `Installed: yes (3.4.0, recorded 3.3.0, 2026-12-22)` | The version changed without `mp`, for example by `apt upgrade`; also a warning |
+
+`--porcelain` ends with the row `INSTALLED` (`1` or `0`). For an installed module, `INSTALLED_VERSION` (now),
+`RECORDED_VERSION` (at the last install by `mp`) and `INSTALLED_AT` follow when they are known.
 
 ## `mp plan`
 
@@ -153,7 +168,7 @@ choices that `choices.sh` prints and the current default in its JSON type:
 | Status | `mp list` | `mp info` | `mp questions`, `mp plan` |
 |---|---|---|---|
 | 0 | Success | Every module asked for was shown | Every module asked for was read |
-| 1 | A module of the catalog is invalid (the valid ones are still listed), or a catalog folder is wrong | A module asked for is invalid (the others are still shown), its category file is broken, or a catalog folder is wrong | A module asked for has an error (the others are still shown), an answer cannot be checked (nothing is shown), `jq` is missing, or a catalog folder is wrong |
+| 1 | A module of the catalog is invalid or `--installed` cannot check one (the others are still listed), or a catalog folder is wrong | A module asked for is invalid (the others are still shown), its category file is broken, its installed state cannot be found out, or a catalog folder is wrong | A module asked for has an error (the others are still shown), an answer cannot be checked (nothing is shown), `jq` is missing, or a catalog folder is wrong |
 | 2 | Usage error or unknown category | Usage error, or a module that is not found (nothing is shown) | Usage error, a wrong answer, or a module that is not found (nothing is shown) |
 
 Errors go to stderr. `mp info`, `mp questions` and `mp plan` also log other invalid modules of the catalog, without

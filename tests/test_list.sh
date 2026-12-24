@@ -184,4 +184,75 @@ test_folder_that_is_not_a_folder_is_one_error() {
     done
 }
 
+# Records modules as installed, each with the package named after it: __record <id>...
+__record() {
+    local id
+
+    mkdir -p -- "$MP_STATE_DIR/registry"
+
+    for id in "$@"; do
+        printf '%s\n' INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=native STRATEGY=package "PACKAGE=$id" \
+            > "$MP_STATE_DIR/registry/$id.conf"
+    done
+}
+
+test_installed_shows_only_installed_modules() {
+    use_catalog basic
+
+    mp_run list --installed
+    assert_status 0
+    assert_eq "ID  NAME  CATEGORY" "$RUN_STDOUT"
+    assert_mock_log ""
+
+    __record htop vscode
+    mock_reply dpkg-query 0 --stdout $'installed\t1\n'
+    mp_run list --installed
+    assert_status 0
+    assert_eq $'ID      NAME                CATEGORY\nhtop    htop                tui\nvscode  Visual Studio Code  dev' \
+        "$RUN_STDOUT"
+
+    mp_run list --installed --category tui --porcelain
+    assert_status 0
+    assert_eq $'htop\ttui\thtop\t-\t-\t-\tnative\tpackage\tInteractive process viewer.' "$RUN_STDOUT"
+
+    mock_reply dpkg-query 1 --args "* vscode"
+    mp_run list --installed --porcelain
+    assert_not_contains "$RUN_STDOUT" "vscode"
+    assert_eq "" "$RUN_STDERR"
+}
+
+test_installed_runs_installed_sh() {
+    cp -r -- "$HARNESS_TESTS_DIR/fixtures/catalogs/basic" "$SANDBOX/catalog"
+    export MP_MODULES="$SANDBOX/catalog/modules" MP_CATEGORIES="$SANDBOX/catalog/categories"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\necho noise\n' > "$MP_MODULES/apache-maven/installed.sh"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 5\n' > "$MP_MODULES/htop/installed.sh"
+
+    mp_run list --installed
+
+    assert_status 1
+    assert_eq $'ID            NAME          CATEGORY\napache-maven  Apache Maven  dev' "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "[htop] installed.sh failed with status 5"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
+}
+
+test_installed_warns_about_modules_that_left_the_catalog() {
+    use_catalog broken
+    __record gone half-done htop
+    mock_reply dpkg-query 0 --stdout $'installed\t1\n'
+
+    mp_run list --installed
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[WARN] [gone] is recorded as installed but is not in the catalog; 'mp remove gone'"
+    assert_not_contains "$RUN_STDERR" "[WARN] [half-done]"
+
+    use_catalog basic
+    mp_run list --installed --category tui
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "htop"
+
+    mp_run list
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+}
+
 run_tests

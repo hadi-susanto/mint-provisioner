@@ -32,7 +32,8 @@ test_block_shows_every_key_in_order_with_aligned_labels() {
         "REPO_URL:       https://packages.microsoft.com/repos/code" \
         "REPO_SUITE:     stable" \
         "REPO_COMPONENT: main" \
-        "PACKAGE:        code"
+        "PACKAGE:        code" \
+        "Installed:      no"
 
     mp_run info vscode
 
@@ -47,7 +48,7 @@ test_aliases_resolve_and_modules_follow_argument_order_once() {
     mp_run info code htop vscode
 
     assert_status 0
-    assert_contains "$RUN_STDOUT" $'PACKAGE:        code\n\nID:          htop'
+    assert_contains "$RUN_STDOUT" $'Installed:      no\n\nID:          htop'
     assert_eq 2 "$(grep -c '^ID:' <<< "$RUN_STDOUT")"
 }
 
@@ -67,7 +68,8 @@ test_porcelain_rows_follow_the_schema_order() {
         ARCHIVE_ROOT "*" \
         BIN bin/mvn \
         KEEP_PATH conf/settings.xml \
-        KEEP_PATH conf/toolchains.xml
+        KEEP_PATH conf/toolchains.xml \
+        INSTALLED 0
 
     mp_run info --porcelain apache-maven
 
@@ -81,7 +83,7 @@ test_questions_end_the_block_and_the_rows() {
     mp_run info code htop
 
     assert_status 0
-    assert_contains "$RUN_STDOUT" $'PACKAGE:     {CHANNEL}\nQuestions:   CHANNEL (choice)\n\nID:          htop'
+    assert_contains "$RUN_STDOUT" $'PACKAGE:     {CHANNEL}\nQuestions:   CHANNEL (choice)\nInstalled:   no\n\nID:          htop'
     assert_eq 1 "$(grep -c '^Questions:' <<< "$RUN_STDOUT")"
 
     mp_run info mysql-server
@@ -90,7 +92,7 @@ test_questions_end_the_block_and_the_rows() {
 
     mp_run info --porcelain code htop nerd-font
     assert_status 0
-    assert_contains "$RUN_STDOUT" $'vscode\tPACKAGE\t{CHANNEL}\nvscode\tQUESTION\tCHANNEL\nhtop\tNAME\thtop'
+    assert_contains "$RUN_STDOUT" $'vscode\tPACKAGE\t{CHANNEL}\nvscode\tQUESTION\tCHANNEL\nvscode\tINSTALLED\t0\nhtop\tNAME\thtop'
     assert_contains "$RUN_STDOUT" \
         $'nerd-font\tQUESTION\tMORE\nnerd-font\tQUESTION\tFAMILY\nnerd-font\tQUESTION\tEXTRA'
     assert_not_contains "$RUN_STDOUT" $'htop\tQUESTION'
@@ -185,6 +187,90 @@ test_folder_that_is_not_a_folder_is_an_error() {
     assert_status 1
     assert_eq "" "$RUN_STDOUT"
     assert_contains "$RUN_STDERR" "MP_MODULES is not a folder"
+}
+
+# Records htop with this version, or without one: __record_htop [version].
+__record_htop() {
+    mkdir -p -- "$MP_STATE_DIR/registry"
+    printf '%s\n' ${1:+"VERSION=$1"} INSTALLED_AT=2026-12-22T10:15:00+07:00 SOURCE=native STRATEGY=package \
+        PACKAGE=htop > "$MP_STATE_DIR/registry/htop.conf"
+}
+
+# Checks the end of the last output: __assert_end <text>.
+__assert_end() {
+    assert_eq "$1" "$(tail -n "$(wc -l <<< "$1")" <<< "$RUN_STDOUT")"
+}
+
+test_installed_module_shows_its_version_and_date() {
+    local rows
+
+    use_catalog basic
+    __record_htop 3.3
+    mock_reply dpkg-query 0 --stdout $'installed\t3.3\n'
+    printf -v rows 'htop\t%s\t%s\n' INSTALLED 1 INSTALLED_VERSION 3.3 RECORDED_VERSION 3.3 \
+        INSTALLED_AT 2026-12-22T10:15:00+07:00
+
+    mp_run info htop
+    assert_status 0
+    __assert_end "Installed:   yes (3.3, 2026-12-22)"
+    assert_eq "" "$RUN_STDERR"
+
+    mp_run info htop --porcelain
+    assert_status 0
+    __assert_end "${rows%$'\n'}"
+}
+
+test_version_that_differs_from_the_record_is_a_warning() {
+    use_catalog basic
+    __record_htop 3.3
+    mock_reply dpkg-query 0 --stdout $'installed\t3.4\n'
+
+    mp_run info htop
+    assert_status 0
+    __assert_end "Installed:   yes (3.4, recorded 3.3, 2026-12-22)"
+    assert_eq "[WARN] [htop] the installed version 3.4 differs from the recorded 3.3" "$RUN_STDERR"
+
+    mp_run info htop --porcelain
+    assert_contains "$RUN_STDOUT" $'htop\tINSTALLED_VERSION\t3.4\nhtop\tRECORDED_VERSION\t3.3'
+
+    __record_htop
+    mp_run info htop
+    __assert_end "Installed:   yes (3.4, 2026-12-22)"
+    assert_eq "" "$RUN_STDERR"
+}
+
+test_recorded_module_whose_package_is_gone_is_not_installed() {
+    use_catalog basic
+    __record_htop 3.3
+    mock_reply dpkg-query 1
+
+    mp_run info htop --porcelain
+
+    assert_status 0
+    __assert_end $'htop\tPACKAGE\thtop\nhtop\tINSTALLED\t0'
+}
+
+test_installed_sh_can_find_a_module_that_is_not_recorded() {
+    __copy_catalog
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n' > "$MP_MODULES/apache-maven/installed.sh"
+
+    mp_run info apache-maven
+
+    assert_status 0
+    __assert_end "Installed:    yes"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
+}
+
+test_failed_detection_leaves_the_state_out_and_exits_1() {
+    use_catalog basic
+    __record_htop 3.3
+    mock_reply dpkg-query 2
+
+    mp_run info htop vscode
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" $'PACKAGE:     htop\n\nID:             vscode'
+    assert_contains "$RUN_STDERR" "dpkg-query failed with status 2"
 }
 
 run_tests
