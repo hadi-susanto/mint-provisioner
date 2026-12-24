@@ -30,9 +30,9 @@ declare -gA __HOOKS_WORK_DIRS=()
 #   1 when modules/<id>/<hook> is not a regular file.
 #
 hook_exists() {
-    local hook_file="${MP_MODULES:-}/$1/$2"
+    local file="${MP_MODULES:-}/$1/$2"
 
-    [[ -f "$hook_file" && ! -L "$hook_file" ]]
+    [[ -f "$file" && ! -L "$file" ]]
 }
 
 ##
@@ -51,22 +51,22 @@ hook_exists() {
 #   1 when the ID is invalid, or a directory is not known or cannot be created.
 #   2 when an option is unknown.
 #
-# shellcheck disable=SC2034 # hook_env_ref fills the caller's array
+# shellcheck disable=SC2034 # env_ref fills the caller's array
 hook_env() {
-    local hook_id="$1"
-    local hook_action="$2"
-    local -n hook_env_ref="$3"
+    local module_id="$1"
+    local _action="$2"
+    local -n env_ref="$3"
     shift 3
 
-    local hook_purge=0
-    local hook_install_dir
-    local hook_bin_dir
+    local _purge=0
+    local _install_dir
+    local _bin_dir
 
-    hook_env_ref=()
+    env_ref=()
 
     while (( $# > 0 )); do
         case "$1" in
-            --purge) hook_purge=1 ;;
+            --purge) _purge=1 ;;
             *)
                 log_error "hook_env: unknown option $1"
 
@@ -77,8 +77,8 @@ hook_env() {
         shift
     done
 
-    if ! id_is_valid "$hook_id"; then
-        log_error "invalid module ID: $hook_id"
+    if ! id_is_valid "$module_id"; then
+        log_error "invalid module ID: $module_id"
 
         return 1
     fi
@@ -89,19 +89,19 @@ hook_env() {
         return 1
     fi
 
-    hook_install_dir="$(mp_install_dir)" || return $?
-    hook_bin_dir="$(mp_bin_dir)" || return $?
-    __hook_make_work_dir "$hook_id" || return $?
+    _install_dir="$(mp_install_dir)" || return $?
+    _bin_dir="$(mp_bin_dir)" || return $?
+    __hook_make_work_dir "$module_id" || return $?
 
-    hook_env_ref=(
-        [MP_ID]="$hook_id"
-        [MP_ACTION]="$hook_action"
-        [MP_PURGE]="$hook_purge"
+    env_ref=(
+        [MP_ID]="$module_id"
+        [MP_ACTION]="$_action"
+        [MP_PURGE]="$_purge"
         [MP_LIB]="$(__hook_absolute "$MP_LIB")"
-        [MP_MODULE_DIR]="$(__hook_absolute "$MP_MODULES/$hook_id")"
-        [MP_WORK_DIR]="${__HOOKS_WORK_DIRS[$hook_id]}"
-        [MP_INSTALL_DIR]="$hook_install_dir"
-        [MP_BIN_DIR]="$hook_bin_dir"
+        [MP_MODULE_DIR]="$(__hook_absolute "$MP_MODULES/$module_id")"
+        [MP_WORK_DIR]="${__HOOKS_WORK_DIRS[$module_id]}"
+        [MP_INSTALL_DIR]="$_install_dir"
+        [MP_BIN_DIR]="$_bin_dir"
         [MP_SYSTEM_ROOT]="${MP_SYSTEM_ROOT:-}"
     )
 }
@@ -125,40 +125,41 @@ hook_env() {
 # Returns:
 #   The exit status of the hook, or 124 when the timeout stopped it.
 #
+# shellcheck disable=SC2178 # env_ref is a nameref
 hook_run() {
-    local hook_id="$1"
-    local hook_name="$2"
-    local -n hook_run_env_ref="$3"
+    local module_id="$1"
+    local _hook="$2"
+    local -n env_ref="$3"
     shift 3
 
-    local -a hook_command=(bash)
-    local hook_timeout=0
-    local hook_status=0
+    local -a _command=(bash)
+    local _timeout=0
+    local _status=0
 
     if [[ "${1:-}" == "--timeout" ]]; then
-        hook_timeout=1
-        hook_command=(timeout --kill-after=2 "$2" bash)
+        _timeout=1
+        _command=(timeout --kill-after=2 "$2" bash)
         shift 2
     fi
 
-    hook_exists "$hook_id" "$hook_name" || return 0
+    hook_exists "$module_id" "$_hook" || return 0
 
     # Exported in a subshell: as `env NAME=value` arguments, a secret would show in ps.
     (
-        for hook_variable in "${!hook_run_env_ref[@]}"; do
-            export "$hook_variable=${hook_run_env_ref[$hook_variable]}"
+        for _variable in "${!env_ref[@]}"; do
+            export "$_variable=${env_ref[$_variable]}"
         done
 
         cd -- "$MP_WORK_DIR" || exit 1
-        exec "${hook_command[@]}" "$MP_MODULE_DIR/$hook_name" "$@" </dev/null
-    ) || hook_status=$?
+        exec "${_command[@]}" "$MP_MODULE_DIR/$_hook" "$@" </dev/null
+    ) || _status=$?
 
     # timeout reports 137 instead of 124 when the hook ignored the first signal.
-    if (( hook_timeout && hook_status == 137 )); then
+    if (( _timeout && _status == 137 )); then
         return 124
     fi
 
-    return "$hook_status"
+    return "$_status"
 }
 
 ##
@@ -168,11 +169,11 @@ hook_run() {
 # be deleted is a warning.
 #
 hook_cleanup() {
-    local hook_id
+    local module_id
 
-    for hook_id in "${!__HOOKS_WORK_DIRS[@]}"; do
-        if ! rm -rf -- "${__HOOKS_WORK_DIRS[$hook_id]:?}"; then
-            log_warn "[$hook_id] cannot delete ${__HOOKS_WORK_DIRS[$hook_id]}"
+    for module_id in "${!__HOOKS_WORK_DIRS[@]}"; do
+        if ! rm -rf -- "${__HOOKS_WORK_DIRS[$module_id]:?}"; then
+            log_warn "[$module_id] cannot delete ${__HOOKS_WORK_DIRS[$module_id]}"
         fi
     done
 
@@ -181,21 +182,21 @@ hook_cleanup() {
 
 # Creates the work directory of a module, unless this run already has one.
 __hook_make_work_dir() {
-    local hook_id="$1"
+    local module_id="$1"
 
-    local hook_dir
+    local dir
 
-    if [[ -n "${__HOOKS_WORK_DIRS[$hook_id]:-}" ]]; then
+    if [[ -n "${__HOOKS_WORK_DIRS[$module_id]:-}" ]]; then
         return 0
     fi
 
-    if ! hook_dir="$(mktemp -d -- "${TMPDIR:-/tmp}/mp-$hook_id.XXXXXX")"; then
-        log_error "[$hook_id] cannot create a work directory"
+    if ! dir="$(mktemp -d -- "${TMPDIR:-/tmp}/mp-$module_id.XXXXXX")"; then
+        log_error "[$module_id] cannot create a work directory"
 
         return 1
     fi
 
-    __HOOKS_WORK_DIRS[$hook_id]="$(__hook_absolute "$hook_dir")"
+    __HOOKS_WORK_DIRS[$module_id]="$(__hook_absolute "$dir")"
 }
 
 # Prints a path, made absolute from the current directory.
