@@ -127,6 +127,7 @@ ANSWER_ROOT_PASSWORD=<the password>
   forbids it (D67). For something optional, ask a `confirm` first and use `when`.
 - A default is not used silently in place of a wrong answer: every answer given is checked, and refused with the reason.
 - The answers are recorded and reused by upgrades, except those of `secret` questions.
+- [`answers.md`](answers.md) describes how answers are given, and which one wins.
 
 ### `when`
 
@@ -163,8 +164,9 @@ awk '{ print $0 "\t" $0 }' "$MP_MODULE_DIR/families.txt"
 
 ## How it works
 
-This part is for contributors. The code is in `lib/core/questions.sh`: the file and its rules. The comment above each
-function lists its parameters and return values.
+This part is for contributors. The code is in `lib/core/questions.sh`: the file and its rules. Finding the answers is
+the job of `lib/core/answers.sh`, described in [`answers.md`](answers.md). The comment above each function lists its
+parameters and return values.
 
 ### Flow
 
@@ -182,6 +184,7 @@ QUESTION_* arrays
   +--> questions_choices              runs choices.sh when the file has no choices
   +--> questions_check_answer         checks one answer
   +--> questions_check_placeholders   checks {NAME} in module.conf
+  +--> answers.sh                     finds the answers, see answers.md
 ```
 
 The file is read only by `questions_load`; every later step uses the arrays. Nothing here prompts: `mp install` (02g)

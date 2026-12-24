@@ -1,0 +1,226 @@
+# Answers
+
+How `mp` finds the answer to each question of a module. The questions are declared in `questions.json`, described in
+[`questions.md`](questions.md).
+
+**Status:** the library exists since phase 02b. `mp questions` (02c), `mp plan` (02d) and `mp install` (02g) use it.
+
+## Where an answer comes from
+
+For each question, the first of these that has an answer wins:
+
+| Order | Source | Example |
+|---|---|---|
+| 1 | `--set`, or `--set-file` for a `secret` | `--set mysql.port=3307`, `--set-file mysql.root_password=pw.txt` |
+| 2 | `--answers <file>` | A JSON file, see [Sample](#sample) |
+| 3 | A prompt, only in `mp install` on a terminal | It starts from the value of 4 or 5 |
+| 4 | The answer recorded by the last install | `~/.local/state/mint-provisioner/registry/mysql.answers.json` |
+| 5 | The `default` of the question | `"default": 3306` |
+
+- The module is an ID or an alias, and the question name may be in any case: `mysql.port` is `mysql.PORT`.
+- When the same `--set` is given twice, the last one wins.
+- `--set-file` reads the first line of the file. A `secret` is accepted only this way, because `ps` shows the text of
+  `--set` to every user. `/dev/fd/N` works, so the secret need not be stored in a file.
+
+## Sample
+
+An answers file for the [`mysql` sample](questions.md#sample):
+
+```json
+{
+  "mysql": { "CUSTOM_PORT": true, "PORT": 3307, "TOOLS": ["shell"] },
+  "vscode": { "CHANNEL": "code-insiders" }
+}
+```
+
+A command for `mysql` only skips `vscode`, so one file can serve many commands. With this file, a first install finds:
+
+| Question | Answer | From |
+|---|---|---|
+| `CHANNEL` | `lts` | Default |
+| `CUSTOM_PORT` | `1` | File |
+| `PORT` | `3307` | File |
+| `DATA_DIR` | `/var/lib/mysql` | Default |
+| `TOOLS` | `shell` | File |
+| `ROOT_PASSWORD` | | Missing: it needs `--set-file` or a prompt |
+
+## Rules
+
+- An answer is one line and not empty; only a `multi` may have nothing chosen (`--set mysql.tools=`), unless `min`
+  forbids it (D67).
+- In an answers file, a value has the JSON type of its question, or is the text that the registry stores. So `true` and
+  `"1"` both work for a `confirm`, and the number `1` does not.
+- A `confirm` accepts `yes`/`no`, `true`/`false` and `1`/`0`. A `multi` in `--set` is a comma-separated list.
+- Every answer from the command line or the file is checked. A wrong one is refused with the reason, and never replaced
+  by the default:
+
+  ```text
+  [ERR ] --set: [mysql] PORT must be at least 1024
+  ```
+
+- `--set` for a module that the command does not target is an error; in an answers file it is skipped. A question that
+  the module does not have is an error in both.
+
+### Skipped questions
+
+A question that `when` skips takes its `default`, or has no answer without one. A given answer that differs is not used,
+with a warning. A recorded one is ignored silently.
+
+```text
+[WARN] [mysql] the answer given for PORT is not used: the other answers skip this question
+```
+
+### Recorded answers
+
+- Every answer is recorded, except those of `secret` questions and questions without an answer.
+- A recorded answer that is no longer valid gives a warning, and the default is used.
+- Choices that come from `choices.sh` are not checked again for a recorded answer or a default, so an upgrade does not
+  depend on the network for them (D66).
+- A broken `<id>.answers.json` is an error. It is never read as "no answers".
+
+## How it works
+
+This part is for contributors. The code is in `lib/core/answers.sh`. The comment above each function lists its
+parameters and return values.
+
+### Flow
+
+```text
+--answers            --set               --set-file
+  |                    |                    |
+  |  answers_read_file |  answers_read_set  |  answers_read_secret
+  |                    |                    |
+  |    each checks its answers, and runs choices.sh when a question needs it
+  v                    v                    v
+given
+  |
+  |  answers_resolve
+  |    per question, in file order: does `when` ask it?
+  |      yes: given, else recorded, else default, else missing
+  |      no:  default, else no answer
+  v
+answers, missing
+  |
+  +--> answers_substitute   {NAME} in module.conf
+  +--> answers_env          ANSWER_<NAME> for the hooks
+  +--> answers_record       what the registry stores, without secrets
+```
+
+Nothing here prompts. `mp install` asks for the missing answers, and the read-only commands show them as missing (D61).
+
+### Arrays
+
+The command owns these arrays and passes their names:
+
+| Array | Type | Key | Example |
+|---|---|---|---|
+| `targets` | indexed | | `mysql` |
+| `given` | associative | `<id>.<NAME>` | `[mysql.PORT]=3307` |
+| `answers` | associative, for one module | `<NAME>` | `[PORT]=3307` |
+| `missing` | indexed, for one module | | `ROOT_PASSWORD` |
+
+Answers are text everywhere: a `multi` is comma-joined and a `confirm` is `1` or `0`. A question without an answer is
+absent from `answers`.
+
+### Functions
+
+| Function | Purpose |
+|---|---|
+| `answers_read_file <file> <targets_name> <given_name>` | Adds the answers of an `--answers` file |
+| `answers_read_set <text> <targets_name> <given_name>` | Adds one `--set`; called after the file, so it wins |
+| `answers_read_secret <text> <targets_name> <given_name>` | Adds one `--set-file` |
+| `answers_resolve <id> <given_name> <answers_name> <missing_name>` | Finds the answer to each question of one module |
+| `answers_substitute <id> <config_name> <answers_name>` | Replaces `{NAME}` in a loaded `module.conf` |
+| `answers_env <id> <answers_name> <env_name>` | Adds `ANSWER_<NAME>` to a hook environment |
+| `answers_record <id> <answers_name> <recorded_name>` | Selects the answers to store in the registry |
+
+The modules must be loaded with `questions_load` first. The `answers_read_*` functions return 2 for a wrong answer,
+which is a usage error, and 1 when an answer cannot be checked, for example because `choices.sh` failed.
+
+Finding the answers:
+
+```bash
+targets=(mysql)
+declare -A given=() answers=()
+missing=()
+
+questions_load mysql
+answers_read_set mysql.custom_port=yes targets given
+answers_read_set mysql.port=3307 targets given
+answers_resolve mysql given answers missing
+
+printf '%s\n' "${answers[PORT]}"    # 3307
+printf '%s\n' "${missing[@]}"       # ROOT_PASSWORD
+```
+
+Using them:
+
+```bash
+declare -A config=(
+    [NAME]="MySQL" [DESCRIPTION]="Database" [CATEGORY]="database" [SOURCE]="native" [STRATEGY]="package"
+    [PACKAGE]="mysql-{CHANNEL}" [PURGE_PATH]=".mysql/{PORT}"
+)
+declare -A env=() recorded=()
+
+answers_substitute mysql config answers
+answers_env mysql answers env
+answers_record mysql answers recorded
+
+printf '%s\n' "${config[PACKAGE]}"               # mysql-lts
+printf '%s\n' "${config[PURGE_PATH]}"            # .mysql/3307
+printf '%s\n' "${env[ANSWER_PORT]}"              # 3307
+printf '%s\n' "${env[ANSWER_ROOT_PASSWORD]}"     # empty: no answer yet
+printf '%s\n' "${recorded[PORT]}"                # 3307
+```
+
+`answers_substitute` leaves out a line whose placeholder has no answer. Otherwise `PURGE_PATH=".config/foo/{NAME}"`
+would become `.config/foo/`, and `--purge` would delete the whole folder. It is an error when a required key has no line
+left.
+
+### Reading an answers file
+
+`answers_read_file` gets the content of the file from the private `__answers_read_json`, which runs `jq` once and prints
+four items per answer: module, question name, JSON type and text. For this file:
+
+```json
+{
+  "mysql": { "CUSTOM_PORT": true, "PORT": 3307, "TOOLS": ["shell", "router"], "DATA_DIR": "/data" },
+  "vscode": { "CHANNEL": "code" }
+}
+```
+
+| Module | Name | JSON type | Text |
+|---|---|---|---|
+| `mysql` | `CUSTOM_PORT` | `boolean` | `true` |
+| `mysql` | `PORT` | `number` | `3307` |
+| `mysql` | `TOOLS` | `array` | `shell,router` |
+| `mysql` | `DATA_DIR` | `string` | `/data` |
+| `vscode` | `CHANNEL` | `string` | `code` |
+
+The output is one stream with a NUL after each item, and the exit status of `jq` as the last item. With only
+`PORT` in the file, and `|` for NUL:
+
+```text
+mysql|PORT|number|3307|0|
+```
+
+A value that no question accepts is marked, not refused here:
+
+```json
+{ "vscode": 5, "mysql": { "TOOLS": [], "PORT": null, "DATA_DIR": { "a": 1 }, "X": ["a,b"] } }
+```
+
+| Module | Name | JSON type | Text | Why |
+|---|---|---|---|---|
+| `vscode` | | `not-an-object` | | A module must hold `NAME: value` pairs |
+| `mysql` | `TOOLS` | `array` | | Valid: nothing chosen |
+| `mysql` | `PORT` | `invalid` | | `null` is not an answer |
+| `mysql` | `DATA_DIR` | `invalid` | | An object is not an answer |
+| `mysql` | `X` | `invalid` | | `a,b` in one item would look like two choices |
+
+A file that is not one JSON object, such as `[]` or unfinished JSON, gives only a status that is not 0. Then
+`answers_read_file` logs `must be one JSON object of module IDs`.
+
+`__answers_read_json` does not know the questions. `answers_read_file` skips the modules that are not targets, and
+`__answers_add` compares the type with the question, turns `true` into `1` and checks the value. So `1` for a `confirm`
+arrives as `number` and is refused, while `"1"` arrives as `string` and is accepted.
