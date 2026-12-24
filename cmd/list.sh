@@ -27,12 +27,12 @@ source "$MP_LIB/dispatch/plan.sh"
 # Returns:
 #   2 on an unknown option or argument, a filter given twice, or a filter value that is missing, empty or starts with -.
 #
-# shellcheck disable=SC2034 # options_ref fills the caller's array
+# shellcheck disable=SC2034,SC2153 # options_ref fills the caller's array
 __parse_args() {
     local -n options_ref="$1"
     shift
 
-    local key
+    local _key
 
     options_ref=(
         [HELP]=0
@@ -55,10 +55,10 @@ __parse_args() {
                 options_ref[INSTALLED]=1
                 ;;
             --category | --tag | --vendor)
-                key="${1#--}"
-                key="${key^^}"
+                _key="${1#--}"
+                _key="${_key^^}"
 
-                if [[ -n "${options_ref[$key]}" ]]; then
+                if [[ -n "${options_ref[$_key]}" ]]; then
                     log_error "Option $1 is given twice. Run 'mp help list' for usage."
 
                     return 2
@@ -70,7 +70,7 @@ __parse_args() {
                     return 2
                 fi
 
-                options_ref["$key"]="$2"
+                options_ref["$_key"]="$2"
                 shift
                 ;;
             -*)
@@ -90,30 +90,32 @@ __parse_args() {
 }
 
 # Returns 2 when the category filter names no category. An unknown tag or vendor just matches nothing.
+# shellcheck disable=SC2178 # options_ref is a nameref
 __validate_options() {
-    local -n valid_options_ref="$1"
+    local -n options_ref="$1"
 
-    local category="${valid_options_ref[CATEGORY]}"
+    local _category="${options_ref[CATEGORY]}"
 
-    if [[ -n "$category" ]] && ! category_exists "$category"; then
-        log_error "unknown category: $category"
+    if [[ -n "$_category" ]] && ! category_exists "$_category"; then
+        log_error "unknown category: $_category"
 
         return 2
     fi
 }
 
 # Returns 0 when a module passes every filter. Reads the MODULE_* arrays.
+# shellcheck disable=SC2178 # options_ref is a nameref
 __matches() {
-    local -n match_options_ref="$1"
-    local id="$2"
+    local -n options_ref="$1"
+    local module_id="$2"
 
-    local category="${match_options_ref[CATEGORY]}"
-    local tag="${match_options_ref[TAG]}"
-    local vendor="${match_options_ref[VENDOR]}"
+    local _category="${options_ref[CATEGORY]}"
+    local _tag="${options_ref[TAG]}"
+    local _vendor="${options_ref[VENDOR]}"
 
-    [[ -z "$category" || "${MODULE_CATEGORY[$id]}" == "$category" ]] || return 1
-    [[ -z "$vendor" || "${MODULE_VENDOR[$id]}" == "$vendor" ]] || return 1
-    [[ -z "$tag" || $'\n'"${MODULE_TAGS[$id]}"$'\n' == *$'\n'"$tag"$'\n'* ]]
+    [[ -z "$_category" || "${MODULE_CATEGORY[$module_id]}" == "$_category" ]] || return 1
+    [[ -z "$_vendor" || "${MODULE_VENDOR[$module_id]}" == "$_vendor" ]] || return 1
+    [[ -z "$_tag" || $'\n'"${MODULE_TAGS[$module_id]}"$'\n' == *$'\n'"$_tag"$'\n'* ]]
 }
 
 ##
@@ -129,63 +131,66 @@ __matches() {
 # Returns:
 #   1 when there is no state directory, or a module could not be checked (logged); that module is removed too.
 #
+# shellcheck disable=SC2178 # ids_ref and all_ref are namerefs
 __keep_installed() {
-    local -n keep_ids_ref="$1"
-    local -n keep_all_ref="$2"
+    local -n ids_ref="$1"
+    local -n all_ref="$2"
 
-    local -a recorded
-    local -a kept=()
-    local -A is_recorded=()
-    local -A is_known=()
-    local id
-    local detected
-    local failed=0
+    local -a keep_recorded
+    local -a _kept=()
+    local -A _is_recorded=()
+    local -A _is_known=()
+    local module_id
+    local _detected
+    local _failed=0
 
-    registry_ids recorded || return $?
+    registry_ids keep_recorded || return $?
 
-    for id in "${keep_all_ref[@]}"; do
-        is_known[$id]=1
+    for module_id in "${all_ref[@]}"; do
+        _is_known[$module_id]=1
     done
 
-    for id in "${recorded[@]}"; do
-        is_recorded[$id]=1
+    for module_id in "${keep_recorded[@]}"; do
+        _is_recorded[$module_id]=1
 
-        if [[ -z "${is_known[$id]:-}" ]]; then
-            log_warn "[$id] is recorded as installed but is not in the catalog; 'mp remove $id' removes it"
+        if [[ -z "${_is_known[$module_id]:-}" ]]; then
+            log_warn "[$module_id] is recorded as installed but is not in the catalog;" \
+                "'mp remove $module_id' removes it"
         fi
     done
 
-    for id in "${keep_ids_ref[@]}"; do
-        if [[ -z "${is_recorded[$id]:-}" ]] && ! hook_exists "$id" installed.sh; then
+    for module_id in "${ids_ref[@]}"; do
+        if [[ -z "${_is_recorded[$module_id]:-}" ]] && ! hook_exists "$module_id" installed.sh; then
             continue
         fi
 
-        detected=0
-        plan_detect "$id" || detected=$?
+        _detected=0
+        plan_detect "$module_id" || _detected=$?
 
-        if (( detected == 0 )); then
-            kept+=("$id")
-        elif (( detected > 1 )); then
-            failed=1
+        if (( _detected == 0 )); then
+            _kept+=("$module_id")
+        elif (( _detected > 1 )); then
+            _failed=1
         fi
     done
 
-    keep_ids_ref=("${kept[@]}")
+    ids_ref=("${_kept[@]}")
 
-    return "$failed"
+    return "$_failed"
 }
 
 # Prints the --porcelain row of one module. Columns are only ever appended (D9); an empty one is - (D51).
 __print_porcelain_row() {
-    local id="$1"
+    local module_id="$1"
 
-    local vendor="${MODULE_VENDOR[$id]}"
-    local tags="${MODULE_TAGS[$id]//$'\n'/,}"
-    local aliases="${MODULE_ALIASES[$id]//$'\n'/,}"
+    local vendor="${MODULE_VENDOR[$module_id]}"
+    local tags="${MODULE_TAGS[$module_id]//$'\n'/,}"
+    local aliases="${MODULE_ALIASES[$module_id]//$'\n'/,}"
 
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-        "$id" "${MODULE_CATEGORY[$id]}" "${MODULE_NAME[$id]}" "${vendor:--}" "${tags:--}" "${aliases:--}" \
-        "${MODULE_SOURCE[$id]}" "${MODULE_STRATEGY[$id]}" "${MODULE_DESCRIPTION[$id]}"
+        "$module_id" "${MODULE_CATEGORY[$module_id]}" "${MODULE_NAME[$module_id]}" "${vendor:--}" "${tags:--}" \
+        "${aliases:--}" "${MODULE_SOURCE[$module_id]}" "${MODULE_STRATEGY[$module_id]}" \
+        "${MODULE_DESCRIPTION[$module_id]}"
 }
 
 # shellcheck disable=SC2034 # the arrays are filled and read through namerefs
@@ -197,7 +202,7 @@ main() {
     local -a all
     local -a matched=()
     local -a rows=($'ID\tNAME\tCATEGORY')
-    local id
+    local module_id
     local status=0
 
     __parse_args options "$@" || return $?
@@ -211,9 +216,9 @@ main() {
     __validate_options options || return $?
     module_load_all valid invalid || return $?
 
-    for id in "${valid[@]}"; do
-        if __matches options "$id"; then
-            matched+=("$id")
+    for module_id in "${valid[@]}"; do
+        if __matches options "$module_id"; then
+            matched+=("$module_id")
         fi
     done
 
@@ -228,12 +233,12 @@ main() {
     fi
 
     if (( options[PORCELAIN] )); then
-        for id in "${matched[@]}"; do
-            __print_porcelain_row "$id"
+        for module_id in "${matched[@]}"; do
+            __print_porcelain_row "$module_id"
         done
     else
-        for id in "${matched[@]}"; do
-            rows+=("$id"$'\t'"${MODULE_NAME[$id]}"$'\t'"${MODULE_CATEGORY[$id]}")
+        for module_id in "${matched[@]}"; do
+            rows+=("$module_id"$'\t'"${MODULE_NAME[$module_id]}"$'\t'"${MODULE_CATEGORY[$module_id]}")
         done
 
         table_render rows

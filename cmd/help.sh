@@ -169,7 +169,7 @@ __parse_args() {
     local -n args_ref="$2"
     shift 2
 
-    local arg
+    local _arg
 
     options_ref=(
         [TOPIC]=""
@@ -177,18 +177,18 @@ __parse_args() {
 
     args_ref=()
 
-    for arg in "$@"; do
-        case "$arg" in
+    for _arg in "$@"; do
+        case "$_arg" in
             -h | --help)
                 args_ref+=("help")
                 ;;
             -*)
-                log_error "Unknown option: $arg. Run 'mp help help' for usage."
+                log_error "Unknown option: $_arg. Run 'mp help help' for usage."
 
                 return 2
                 ;;
             *)
-                args_ref+=("$arg")
+                args_ref+=("$_arg")
                 ;;
         esac
     done

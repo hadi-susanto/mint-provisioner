@@ -31,7 +31,7 @@ source "$MP_LIB/core/answers.sh"
 # Returns:
 #   2 on an unknown option, --set-file, --answers given twice, or a value that is missing, empty or starts with -.
 #
-# shellcheck disable=SC2034 # the namerefs fill the caller's arrays
+# shellcheck disable=SC2034,SC2153 # the namerefs fill the caller's arrays
 __parse_args() {
     local -n options_ref="$1"
     local -n args_ref="$2"
@@ -96,10 +96,11 @@ __parse_args() {
 }
 
 # Returns 2 when there is no target.
+# shellcheck disable=SC2178 # args_ref is a nameref
 __validate_options() {
-    local -n valid_args_ref="$1"
+    local -n args_ref="$1"
 
-    if (( ${#valid_args_ref[@]} == 0 )); then
+    if (( ${#args_ref[@]} == 0 )); then
         log_error "No module given. Run 'mp help questions' for usage."
 
         return 2
@@ -108,79 +109,80 @@ __validate_options() {
 
 # Gets the choices of every choice and multi question of a module. Returns 1 when choices.sh fails (logged).
 __fetch_choices() {
-    local id="$1"
+    local module_id="$1"
 
     local name
 
     while IFS= read -r name; do
-        if [[ "${QUESTION_TYPE[$id.$name]:-}" == @(choice|multi) ]]; then
-            questions_choices "$id" "$name" || return $?
+        if [[ "${QUESTION_TYPE[$module_id.$name]:-}" == @(choice|multi) ]]; then
+            questions_choices "$module_id" "$name" || return $?
         fi
-    done <<< "${QUESTION_NAMES[$id]}"
+    done <<< "${QUESTION_NAMES[$module_id]}"
 }
 
 # Removes each answer that choices.sh does not list any more, so no frontend preselects it (D69).
-# shellcheck disable=SC2034 # problem is filled through a nameref, and its text could be a very long list
+# shellcheck disable=SC2034 # drop_problem is filled through a nameref, and its text could be a very long list
 __drop_unlisted() {
-    local id="$1"
-    local -n drop_answers_ref="$2"
+    local module_id="$1"
+    local -n answers_ref="$2"
 
-    local name
-    local problem
+    local _name
+    local drop_problem
 
-    for name in "${!drop_answers_ref[@]}"; do
+    for _name in "${!answers_ref[@]}"; do
         # Every other rule was checked when the answer was found, so only the choices can refuse it here.
-        if ! questions_check_answer "$id" "$name" "${drop_answers_ref[$name]}" problem; then
-            log_warn "[$id] $name has no default: ${drop_answers_ref[$name]} is not among the choices any more"
-            unset 'drop_answers_ref[$name]'
+        if ! questions_check_answer "$module_id" "$_name" "${answers_ref[$_name]}" drop_problem; then
+            log_warn "[$module_id] $_name has no default: ${answers_ref[$_name]} is not among the choices any more"
+            unset 'answers_ref[$_name]'
         fi
     done
 }
 
 # Adds one table row per question of a module.
 __add_rows() {
-    local id="$1"
-    local -n row_answers_ref="$2"
+    local module_id="$1"
+    local -n answers_ref="$2"
     local -n rows_ref="$3"
 
-    local name
-    local default
-    local row
+    local _name
+    local _default
+    local _row
 
-    if [[ -z "${QUESTION_NAMES[$id]}" ]]; then
+    if [[ -z "${QUESTION_NAMES[$module_id]}" ]]; then
         return 0
     fi
 
-    while IFS= read -r name; do
+    while IFS= read -r _name; do
         # A tab would shift the columns.
-        default="${row_answers_ref[$name]:-}"
-        default="${default//[[:cntrl:]]/ }"
-        printf -v row '%s\t%s\t%s\t%s\t%s' \
-            "$id" "$name" "${QUESTION_TYPE[$id.$name]}" "${default:--}" "${QUESTION_PROMPT[$id.$name]}"
-        rows_ref+=("$row")
-    done <<< "${QUESTION_NAMES[$id]}"
+        _default="${answers_ref[$_name]:-}"
+        _default="${_default//[[:cntrl:]]/ }"
+        printf -v _row '%s\t%s\t%s\t%s\t%s' \
+            "$module_id" "$_name" "${QUESTION_TYPE[$module_id.$_name]}" "${_default:--}" \
+            "${QUESTION_PROMPT[$module_id.$_name]}"
+        rows_ref+=("$_row")
+    done <<< "${QUESTION_NAMES[$module_id]}"
 }
 
 # Prints "choices" and "default" records for __print_entry: kind, question name and value, each NUL-terminated.
 __print_records() {
-    local id="$1"
-    local -n record_answers_ref="$2"
+    local module_id="$1"
+    local -n answers_ref="$2"
 
-    local name
+    local _name
 
-    if [[ -z "${QUESTION_NAMES[$id]}" ]]; then
+    if [[ -z "${QUESTION_NAMES[$module_id]}" ]]; then
         return 0
     fi
 
-    while IFS= read -r name; do
-        if [[ -n "${QUESTION_CHOICES[$id.$name]+set}" ]]; then
-            printf '%s\0' choices "$name" "${QUESTION_CHOICES[$id.$name]}"
+    while IFS= read -r _name; do
+        if [[ -n "${QUESTION_CHOICES[$module_id.$_name]+set}" ]]; then
+            printf '%s\0' choices "$_name" "${QUESTION_CHOICES[$module_id.$_name]}"
         fi
 
-        if [[ -n "${record_answers_ref[$name]+set}" ]]; then
-            printf '%s\0' default "$name" "${record_answers_ref[$name]}"
+        if [[ -n "${answers_ref[$_name]+set}" ]]; then
+            printf '%s\0' default "$_name" "${answers_ref[$_name]}"
         fi
-    done <<< "${QUESTION_NAMES[$id]}"
+    done <<< "${QUESTION_NAMES[$module_id]}"
 }
 
 ##
@@ -197,17 +199,17 @@ __print_records() {
 #   The status of jq when it fails.
 #
 __print_entry() {
-    local id="$1"
-    local entry_answers_name="$2"
+    local module_id="$1"
+    local _answers_name="$2"
 
-    local -a files=()
+    local -a _files=()
 
-    if [[ -n "${QUESTION_NAMES[$id]}" ]]; then
-        files=("$MP_MODULES/$id/questions.json")
+    if [[ -n "${QUESTION_NAMES[$module_id]}" ]]; then
+        _files=("$MP_MODULES/$module_id/questions.json")
     fi
 
-    jq -L "$MP_LIB/jq" -nc --arg id "$id" --rawfile records <(__print_records "$id" "$entry_answers_name") \
-        -f "$MP_LIB/jq/questions-entry.jq" "${files[@]}" </dev/null
+    jq -L "$MP_LIB/jq" -nc --arg id "$module_id" --rawfile records <(__print_records "$module_id" "$_answers_name") \
+        -f "$MP_LIB/jq/questions-entry.jq" "${_files[@]}" </dev/null
 }
 
 # shellcheck disable=SC2034 # the arrays are filled and read through namerefs
@@ -225,7 +227,7 @@ main() {
     local -a entries=()
     local -a rows=($'ID\tQUESTION\tTYPE\tDEFAULT\tPROMPT')
     local entry
-    local id
+    local module_id
     local set_text
     local status=0
 
@@ -257,27 +259,27 @@ main() {
         answers_read_set "$set_text" ids given || return $?
     done
 
-    for id in "${loaded[@]}"; do
+    for module_id in "${loaded[@]}"; do
         # The table does not show the choices, so it does not wait for choices.sh (D68).
-        if (( options[JSON] )) && ! __fetch_choices "$id"; then
+        if (( options[JSON] )) && ! __fetch_choices "$module_id"; then
             status=1
             continue
         fi
 
-        if ! answers_resolve "$id" given answers missing; then
+        if ! answers_resolve "$module_id" given answers missing; then
             status=1
             continue
         fi
 
         if (( ! options[JSON] )); then
-            __add_rows "$id" answers rows
+            __add_rows "$module_id" answers rows
             continue
         fi
 
-        __drop_unlisted "$id" answers
+        __drop_unlisted "$module_id" answers
 
-        if ! entry="$(__print_entry "$id" answers)"; then
-            log_error "[$id] questions.json: cannot read"
+        if ! entry="$(__print_entry "$module_id" answers)"; then
+            log_error "[$module_id] questions.json: cannot read"
             status=1
             continue
         fi
