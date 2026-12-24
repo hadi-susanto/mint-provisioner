@@ -8,6 +8,14 @@
 #
 # Usage: jq -nc --arg id <id> --rawfile records <file> -f questions-entry.jq [questions.json] </dev/null
 # Without the file, the module has no questions.
+#
+# Example, with the ID fonts and these records, with | for NUL and \n for a newline:
+#   choices|FAMILY|Hack<TAB>Hack\nMeslo<TAB>Meslo LG|default|FAMILY|Meslo|
+# and this file:
+#   {"questions": [{"name": "FAMILY", "type": "choice", "prompt": "Which family?", "default": "Hack"}]}
+# prints, on one line:
+#   {"id":"fonts","questions":[{"name":"FAMILY","type":"choice","prompt":"Which family?","default":"Meslo",
+#   "choices":[{"value":"Hack","label":"Hack"},{"value":"Meslo","label":"Meslo LG"}]}]}
 
 # Answer text in the JSON type of the question.
 def native($type):

@@ -4,6 +4,11 @@
 # file is not one JSON object.
 #
 # Usage: jq -sj -f answers-read.jq answers.json
+#
+# Example, with | for NUL:
+#   {"mysql": {"PORT": 3307, "TOOLS": ["shell", "router"]}, "vscode": 5}
+# prints:
+#   mysql|PORT|number|3307|mysql|TOOLS|array|shell,router|vscode||not-an-object||
 
 # An item of a list that can be comma-joined.
 def item: type == "string" and (contains(",") or contains("\u0000") | not);

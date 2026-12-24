@@ -2,6 +2,11 @@
 # records when the file is anything but one object of NAME: "text" pairs.
 #
 # Usage: jq -sj -f registry-read.jq <id>.answers.json
+#
+# Example, with | for NUL:
+#   {"CHANNEL": "code", "TOOLS": ""}
+# prints:
+#   CHANNEL|code|TOOLS||
 
 if length == 1 and (.[0] | type == "object" and (to_entries | all(
     (.key | test("^[A-Z][A-Z0-9_]*$"))

@@ -2,6 +2,12 @@
 # "name", "type" and "prompt", then "choices", "default", "when" and "limits" when the question has them.
 #
 # Usage: jq -j -f questions-read.jq questions.json
+#
+# Example, with | for NUL:
+#   {"questions": [{"name": "PORT", "type": "number", "prompt": "Port", "min": 1024, "default": 3306,
+#                   "when": {"CUSTOM_PORT": true}}]}
+# prints:
+#   name|PORT|type|number|prompt|Port|default|3306|when|CUSTOM_PORT<TAB>1|limits|min<TAB>1024|
 
 def record($tag; $value): $tag, "\u0000", $value, "\u0000";
 

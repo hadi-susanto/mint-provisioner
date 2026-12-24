@@ -2,6 +2,13 @@
 # What needs Bash, a pattern and whether a default is a valid answer, is checked in questions.sh.
 #
 # Usage: jq -rs -f questions-check.jq questions.json
+#
+# Example:
+#   {"questions": [{"name": "PORT", "type": "number", "prompt": "Port", "min": 9, "max": 1},
+#                  {"name": "size", "type": "text", "prompt": "Size"}]}
+# prints:
+#   PORT: min is greater than max
+#   size: name must be capital letters, digits and _, starting with a letter
 
 # One line of text: not empty, no control characters.
 def line: type == "string" and . != "" and (explode | all(. >= 32 and . != 127));
