@@ -12,6 +12,8 @@ readonly __MP_CORE_REGISTRY_LOADED=1
 
 # shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
+# shellcheck source=lib/core/jq.sh
+source "$MP_LIB/core/jq.sh"
 # shellcheck source=lib/core/id.sh
 source "$MP_LIB/core/id.sh"
 # shellcheck source=lib/core/conf.sh
@@ -163,18 +165,16 @@ registry_answers() {
         return 0
     fi
 
-    __registry_need_jq "$registry_id" || return $?
+    jq_require "the recorded answers" --id "$registry_id" || return $?
 
-    # Names and values alternate, NUL-separated; the last record is jq's exit status.
-    mapfile -d '' -t registry_records < <(__registry_read_answers "$registry_file")
-
-    if [[ "${registry_records[-1]:-1}" != "0" ]]; then
+    # Names and values alternate.
+    if ! jq_records registry_records -s -f "$MP_LIB/jq/registry-read.jq" "$registry_file" 2>/dev/null; then
         log_error "$registry_file: not a JSON object of NAME: \"text\" pairs"
 
         return 1
     fi
 
-    for (( registry_index = 0; registry_index + 1 < ${#registry_records[@]}; registry_index += 2 )); do
+    for (( registry_index = 0; registry_index < ${#registry_records[@]}; registry_index += 2 )); do
         registry_answers_ref["${registry_records[registry_index]}"]="${registry_records[registry_index + 1]}"
     done
 }
@@ -280,14 +280,6 @@ __registry_check_id() {
     fi
 }
 
-__registry_need_jq() {
-    if ! command -v jq >/dev/null 2>&1; then
-        log_error "[$1] jq is not installed; it is needed for the recorded answers"
-
-        return 1
-    fi
-}
-
 ##
 # __registry_check_values <id> <values_name>
 #
@@ -384,7 +376,7 @@ __registry_check_answers() {
         fi
     done
 
-    __registry_need_jq "$registry_check_id"
+    jq_require "the recorded answers" --id "$registry_check_id"
 }
 
 # Prints checked values in the .conf format, in the order of __REGISTRY_KEYS.
@@ -431,26 +423,6 @@ __registry_print_answers() {
 
     # shellcheck disable=SC2016 # a jq program, not a shell expansion
     jq -nS "${registry_print_args[@]}" '$ARGS.named'
-}
-
-# Prints the name and value of every answer in a file, then jq's exit status, each ending with NUL. The status is not 0
-# when the file is anything but one object of NAME: "text" pairs.
-__registry_read_answers() {
-    local registry_read_file="$1"
-
-    local registry_read_status=0
-
-    jq -sj '
-        if length == 1 and (.[0] | type == "object" and (to_entries | all(
-            (.key | test("^[A-Z][A-Z0-9_]*$"))
-            and (.value | type == "string" and (explode | all(. != 0)))
-        )))
-        then .[0] | to_entries[] | .key, "\u0000", .value, "\u0000"
-        else error("not an object of answers")
-        end
-    ' "$registry_read_file" 2>/dev/null || registry_read_status=$?
-
-    printf '%s\0' "$registry_read_status"
 }
 
 # Moves the new answers into place, or deletes both files when the new one is empty.

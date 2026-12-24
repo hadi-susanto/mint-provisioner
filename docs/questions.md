@@ -164,9 +164,9 @@ awk '{ print $0 "\t" $0 }' "$MP_MODULE_DIR/families.txt"
 
 ## How it works
 
-This part is for contributors. The code is in `lib/core/questions.sh`: the file and its rules. Finding the answers is
-the job of `lib/core/answers.sh`, described in [`answers.md`](answers.md). The comment above each function lists its
-parameters and return values.
+This part is for contributors. The code is in `lib/core/questions.sh`: the file and its rules. Its `jq` programs are in
+`lib/jq/`. Finding the answers is the job of `lib/core/answers.sh`, described in [`answers.md`](answers.md). The comment
+above each function lists its parameters and return values.
 
 ### Flow
 

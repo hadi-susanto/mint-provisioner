@@ -11,6 +11,8 @@ readonly __MP_CORE_QUESTIONS_LOADED=1
 
 # shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
+# shellcheck source=lib/core/jq.sh
+source "$MP_LIB/core/jq.sh"
 # shellcheck source=lib/core/id.sh
 source "$MP_LIB/core/id.sh"
 # shellcheck source=lib/core/hooks.sh
@@ -89,14 +91,13 @@ questions_load() {
         return 1
     fi
 
-    if ! command -v jq >/dev/null 2>&1; then
-        log_error "[$questions_id] jq is not installed; it is needed for questions.json"
+    if ! jq_require questions.json --id "$questions_id"; then
         __questions_forget "$questions_id"
 
         return 1
     fi
 
-    if ! questions_problems="$(jq -rs -f "$MP_LIB/core/questions-check.jq" "$questions_file")"; then
+    if ! questions_problems="$(jq -rs -f "$MP_LIB/jq/questions-check.jq" "$questions_file")"; then
         log_error "[$questions_id] questions.json: not valid JSON"
         __questions_forget "$questions_id"
 
@@ -113,10 +114,8 @@ questions_load() {
         return 1
     fi
 
-    # Tags and values alternate, NUL-separated.
-    mapfile -d '' -t questions_records < <(jq -j -f "$MP_LIB/core/questions-read.jq" "$questions_file")
-
-    if ! wait "$!"; then
+    # Tags and values alternate.
+    if ! jq_records questions_records -f "$MP_LIB/jq/questions-read.jq" "$questions_file"; then
         log_error "[$questions_id] questions.json: cannot read"
         __questions_forget "$questions_id"
 

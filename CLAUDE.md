@@ -63,7 +63,8 @@ user docs whenever behavior changes. Implemented specs stay as history.
 mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES, MP_CATEGORIES; execs cmd/main.sh
 install.sh              curl | bash installer, standalone (sources no lib)
 cmd/                    one script per command; cmd/main.sh routes explicitly
-lib/core/               log, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks
+lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks
+lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts

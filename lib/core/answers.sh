@@ -14,6 +14,8 @@ readonly __MP_CORE_ANSWERS_LOADED=1
 
 # shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
+# shellcheck source=lib/core/jq.sh
+source "$MP_LIB/core/jq.sh"
 # shellcheck source=lib/core/schema.sh
 source "$MP_LIB/core/schema.sh"
 # shellcheck source=lib/core/module.sh
@@ -55,22 +57,16 @@ answers_read_file() {
         return 2
     fi
 
-    if ! command -v jq >/dev/null 2>&1; then
-        log_error "jq is not installed; it is needed for --answers"
+    jq_require --answers || return $?
 
-        return 1
-    fi
-
-    # Records of ID, name, JSON type and text, NUL-separated; the last record is jq's exit status.
-    mapfile -d '' -t answers_records < <(__answers_read_json "$answers_file")
-
-    if [[ "${answers_records[-1]:-1}" != "0" ]]; then
+    # Records of ID, name, JSON type and text.
+    if ! jq_records answers_records -s -f "$MP_LIB/jq/answers-read.jq" "$answers_file"; then
         log_error "--answers $answers_file: must be one JSON object of module IDs"
 
         return 2
     fi
 
-    for (( answers_index = 0; answers_index + 3 < ${#answers_records[@]}; answers_index += 4 )); do
+    for (( answers_index = 0; answers_index < ${#answers_records[@]}; answers_index += 4 )); do
         __answers_find_target "${answers_records[answers_index]}" "$answers_targets_name" answers_id || continue
 
         if [[ "${answers_records[answers_index + 2]}" == "not-an-object" ]]; then
@@ -552,37 +548,4 @@ __answers_replace() {
     done
 
     answers_replaced_ref="$answers_done$answers_rest"
-}
-
-##
-# __answers_read_json <file>
-#
-# Prints four NUL-terminated records per answer: module, name, JSON type and text; a list is comma-joined. A module that
-# is not an object has the type "not-an-object", and a value that no question accepts keeps its type or is "invalid".
-# The last record is jq's exit status, which is not 0 when the file is not one JSON object.
-#
-__answers_read_json() {
-    local answers_file="$1"
-
-    local answers_status=0
-
-    # shellcheck disable=SC2016 # a jq program, not a shell expansion
-    jq -sj '
-        def item: type == "string" and (contains(",") or contains("\u0000") | not);
-        def record($module; $name; $type; $text):
-            ($module, $name, $type, $text) | gsub("\u0000"; "?"), "\u0000";
-
-        if length != 1 or (.[0] | type) != "object" then "" | halt_error(5) else .[0] end
-        | to_entries[] | .key as $module
-        | if .value | type != "object" then record($module; ""; "not-an-object"; "")
-        else .value | to_entries[] | .key as $name | .value
-            | if type == "string" and (contains("\u0000") | not) then record($module; $name; "string"; .)
-            elif type == "array" and all(.[]; item) and (length == 0 or . != [""]) then
-                record($module; $name; "array"; join(","))
-            elif type == "number" or type == "boolean" then record($module; $name; type; tostring)
-            else record($module; $name; "invalid"; "") end
-        end
-    ' "$answers_file" || answers_status=$?
-
-    printf '%s\0' "$answers_status"
 }
