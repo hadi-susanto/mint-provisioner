@@ -25,68 +25,68 @@ source "$MP_LIB/core/color.sh"
 #   Prints one line per row; nothing when there are no rows.
 #
 table_render() {
-    local -n table_rows_ref="$1"
+    local -n rows_ref="$1"
 
     local -a table_cells
-    local -a table_widths=()
-    local table_row
-    local table_column
-    local table_line
-    local table_padding
-    local table_start
-    local table_reset
-    local table_is_header=1
+    local -a _widths=()
+    local _row
+    local _column
+    local _line
+    local _padding
+    local _start
+    local _reset
+    local _is_header=1
 
-    for table_row in "${table_rows_ref[@]}"; do
-        __table_split table_cells "$table_row"
+    for _row in "${rows_ref[@]}"; do
+        __table_split table_cells "$_row"
 
-        for table_column in "${!table_cells[@]}"; do
-            if (( ${#table_cells[table_column]} > ${table_widths[table_column]:-0} )); then
-                table_widths[table_column]=${#table_cells[table_column]}
+        for _column in "${!table_cells[@]}"; do
+            if (( ${#table_cells[_column]} > ${_widths[_column]:-0} )); then
+                _widths[_column]=${#table_cells[_column]}
             fi
         done
     done
 
-    table_start="$(color_code 1 bold)" || table_start=""
-    table_reset="$(color_code 1 reset)" || table_reset=""
+    _start="$(color_code 1 bold)" || _start=""
+    _reset="$(color_code 1 reset)" || _reset=""
 
-    for table_row in "${table_rows_ref[@]}"; do
-        __table_split table_cells "$table_row"
-        table_line=""
+    for _row in "${rows_ref[@]}"; do
+        __table_split table_cells "$_row"
+        _line=""
 
-        for table_column in "${!table_cells[@]}"; do
-            table_line+="${table_cells[table_column]}"
+        for _column in "${!table_cells[@]}"; do
+            _line+="${table_cells[_column]}"
 
             # printf's own field width counts bytes, so the padding is added separately.
-            if (( table_column < ${#table_cells[@]} - 1 )); then
-                printf -v table_padding '%*s' \
-                    $(( ${table_widths[table_column]:-0} - ${#table_cells[table_column]} + 2 )) ''
-                table_line+="$table_padding"
+            if (( _column < ${#table_cells[@]} - 1 )); then
+                printf -v _padding '%*s' \
+                    $(( ${_widths[_column]:-0} - ${#table_cells[_column]} + 2 )) ''
+                _line+="$_padding"
             fi
         done
 
-        if (( table_is_header )); then
-            printf '%s%s%s\n' "$table_start" "$table_line" "$table_reset"
-            table_is_header=0
+        if (( _is_header )); then
+            printf '%s%s%s\n' "$_start" "$_line" "$_reset"
+            _is_header=0
             continue
         fi
 
-        printf '%s\n' "$table_line"
+        printf '%s\n' "$_line"
     done
 }
 
 # Splits a row at every tab into the array named by $1. `IFS=$'\t' read` would merge consecutive tabs.
-# shellcheck disable=SC2034 # table_split_ref fills the caller's array
+# shellcheck disable=SC2034 # cells_ref fills the caller's array
 __table_split() {
-    local -n table_split_ref="$1"
-    local table_rest="$2"
+    local -n cells_ref="$1"
+    local _rest="$2"
 
-    table_split_ref=()
+    cells_ref=()
 
-    while [[ "$table_rest" == *$'\t'* ]]; do
-        table_split_ref+=("${table_rest%%$'\t'*}")
-        table_rest="${table_rest#*$'\t'}"
+    while [[ "$_rest" == *$'\t'* ]]; do
+        cells_ref+=("${_rest%%$'\t'*}")
+        _rest="${_rest#*$'\t'}"
     done
 
-    table_split_ref+=("$table_rest")
+    cells_ref+=("$_rest")
 }
