@@ -48,24 +48,24 @@ declare -gA PLAN_MISSING=()
 #   2 when that cannot be found out (logged).
 #
 plan_detect() {
-    local plan_id="$1"
+    local module_id="$1"
 
     # shellcheck disable=SC2034 # filled and read through namerefs
-    local -A plan_registry
+    local -A registry
 
-    if hook_exists "$plan_id" installed.sh; then
-        __plan_run_installed "$plan_id"
+    if hook_exists "$module_id" installed.sh; then
+        __plan_run_installed "$module_id"
 
         return $?
     fi
 
-    registry_exists "$plan_id" || return 1
-    registry_load "$plan_id" plan_registry || return 2
+    registry_exists "$module_id" || return 1
+    registry_load "$module_id" registry || return 2
 
-    case "${plan_registry[STRATEGY]}" in
-        package) package_detect "$plan_id" plan_registry ;;
+    case "${registry[STRATEGY]}" in
+        package) package_detect "$module_id" registry ;;
         *)
-            log_error "[$plan_id] strategy ${plan_registry[STRATEGY]} is not supported yet"
+            log_error "[$module_id] strategy ${registry[STRATEGY]} is not supported yet"
 
             return 2
             ;;
@@ -86,16 +86,16 @@ plan_detect() {
 #   1 when the version is not known.
 #   2 when it cannot be found out (logged).
 #
-# shellcheck disable=SC2034 # plan_result_ref fills the caller's variable
+# shellcheck disable=SC2034,SC2128,SC2178 # result_ref fills the caller's variable
 plan_version() {
-    local -n plan_registry_ref="$1"
-    local -n plan_result_ref="$2"
+    local -n registry_ref="$1"
+    local -n result_ref="$2"
 
-    case "${plan_registry_ref[STRATEGY]}" in
+    case "${registry_ref[STRATEGY]}" in
         package) package_version "$1" "$2" ;;
         *)
-            plan_result_ref="${plan_registry_ref[VERSION]:-}"
-            [[ -n "$plan_result_ref" ]]
+            result_ref="${registry_ref[VERSION]:-}"
+            [[ -n "$result_ref" ]]
             ;;
     esac
 }
@@ -121,19 +121,19 @@ plan_version() {
 #   1 when a module failed (logged).
 #   2 when an option is unknown.
 #
-# shellcheck disable=SC2034 # callers read the PLAN_* arrays
+# shellcheck disable=SC2034,SC2178 # callers read the PLAN_* arrays
 plan_build() {
-    local -n plan_ids_ref="$1"
-    local plan_given_name="$2"
+    local -n ids_ref="$1"
+    local _given_name="$2"
     shift 2
 
     local -A plan_answers
     local -a plan_missing
-    local plan_force=0
-    local plan_id
-    local plan_name
-    local plan_status
-    local plan_failed=0
+    local _force=0
+    local module_id
+    local _name
+    local _status
+    local _failed=0
 
     PLAN_IDS=()
     PLAN_ACTION=()
@@ -142,7 +142,7 @@ plan_build() {
 
     while (( $# > 0 )); do
         case "$1" in
-            --force) plan_force=1 ;;
+            --force) _force=1 ;;
             *)
                 log_error "plan_build: unknown option $1"
 
@@ -153,52 +153,52 @@ plan_build() {
         shift
     done
 
-    for plan_id in "${plan_ids_ref[@]}"; do
+    for module_id in "${ids_ref[@]}"; do
         # The strategy of the catalog, which would install the module; plan_detect checks the recorded one, which can
         # differ. Not needed any more once every strategy exists (04), because module_load refuses unknown ones.
-        if [[ "${MODULE_STRATEGY[$plan_id]}" != "package" ]]; then
-            log_error "[$plan_id] strategy ${MODULE_STRATEGY[$plan_id]} is not supported yet"
-            plan_failed=1
+        if [[ "${MODULE_STRATEGY[$module_id]}" != "package" ]]; then
+            log_error "[$module_id] strategy ${MODULE_STRATEGY[$module_id]} is not supported yet"
+            _failed=1
             continue
         fi
 
-        plan_status=0
-        plan_detect "$plan_id" || plan_status=$?
+        _status=0
+        plan_detect "$module_id" || _status=$?
 
-        if (( plan_status > 1 )); then
-            plan_failed=1
+        if (( _status > 1 )); then
+            _failed=1
             continue
         fi
 
-        if (( plan_status == 0 && ! plan_force )); then
-            __plan_warn_given "$plan_id" "$plan_given_name"
-            PLAN_IDS+=("$plan_id")
-            PLAN_ACTION[$plan_id]=skip
-            PLAN_MISSING[$plan_id]=""
+        if (( _status == 0 && ! _force )); then
+            __plan_warn_given "$module_id" "$_given_name"
+            PLAN_IDS+=("$module_id")
+            PLAN_ACTION[$module_id]=skip
+            PLAN_MISSING[$module_id]=""
             continue
         fi
 
-        if ! answers_resolve "$plan_id" "$plan_given_name" plan_answers plan_missing; then
-            plan_failed=1
+        if ! answers_resolve "$module_id" "$_given_name" plan_answers plan_missing; then
+            _failed=1
             continue
         fi
 
-        PLAN_IDS+=("$plan_id")
-        PLAN_ACTION[$plan_id]=install
+        PLAN_IDS+=("$module_id")
+        PLAN_ACTION[$module_id]=install
 
-        if (( plan_status == 0 )); then
-            PLAN_ACTION[$plan_id]=reinstall
+        if (( _status == 0 )); then
+            PLAN_ACTION[$module_id]=reinstall
         fi
 
-        for plan_name in "${!plan_answers[@]}"; do
-            PLAN_ANSWERS["$plan_id.$plan_name"]="${plan_answers[$plan_name]}"
+        for _name in "${!plan_answers[@]}"; do
+            PLAN_ANSWERS["$module_id.$_name"]="${plan_answers[$_name]}"
         done
 
-        printf -v plan_name '%s\n' "${plan_missing[@]}"
-        PLAN_MISSING[$plan_id]="${plan_name%$'\n'}"
+        printf -v _name '%s\n' "${plan_missing[@]}"
+        PLAN_MISSING[$module_id]="${_name%$'\n'}"
     done
 
-    return "$plan_failed"
+    return "$_failed"
 }
 
 ##
@@ -216,13 +216,13 @@ plan_build() {
 #   1 when jq is missing or fails (logged).
 #   2 when an option is unknown.
 #
-# shellcheck disable=SC2034 # plan_rows is read through a nameref
+# shellcheck disable=SC2034 # rows is read through a nameref
 plan_print() {
-    local -a plan_rows=($'ID\tACTION\tSOURCE\tSTRATEGY\tANSWERS')
-    local plan_porcelain=0
-    local plan_id
-    local plan_cell
-    local plan_row
+    local -a rows=($'ID\tACTION\tSOURCE\tSTRATEGY\tANSWERS')
+    local porcelain=0
+    local module_id
+    local cell
+    local row
 
     if (( $# > 0 )); then
         if [[ "$1" != "--porcelain" || $# -ne 1 ]]; then
@@ -231,60 +231,61 @@ plan_print() {
             return 2
         fi
 
-        plan_porcelain=1
-        plan_rows=()
+        porcelain=1
+        rows=()
     fi
 
-    for plan_id in "${PLAN_IDS[@]}"; do
-        if (( plan_porcelain )); then
-            __plan_answers_json "$plan_id" plan_cell || return $?
+    for module_id in "${PLAN_IDS[@]}"; do
+        if (( porcelain )); then
+            __plan_answers_json "$module_id" cell || return $?
         else
-            __plan_answers_text "$plan_id" plan_cell
+            __plan_answers_text "$module_id" cell
         fi
 
-        printf -v plan_row '%s\t%s\t%s\t%s\t%s' "$plan_id" "${PLAN_ACTION[$plan_id]}" "${MODULE_SOURCE[$plan_id]}" \
-            "${MODULE_STRATEGY[$plan_id]}" "$plan_cell"
-        plan_rows+=("$plan_row")
+        printf -v row '%s\t%s\t%s\t%s\t%s' "$module_id" "${PLAN_ACTION[$module_id]}" "${MODULE_SOURCE[$module_id]}" \
+            "${MODULE_STRATEGY[$module_id]}" "$cell"
+        rows+=("$row")
     done
 
-    if (( ! plan_porcelain )); then
-        table_render plan_rows
-    elif (( ${#plan_rows[@]} > 0 )); then
-        printf '%s\n' "${plan_rows[@]}"
+    if (( ! porcelain )); then
+        table_render rows
+    elif (( ${#rows[@]} > 0 )); then
+        printf '%s\n' "${rows[@]}"
     fi
 }
 
 # Runs installed.sh and returns 0, 1 or 2 as plan_detect does. It gets no answers, because reading them needs jq (D74),
 # and its output goes to stderr, because stdout may be --porcelain.
 __plan_run_installed() {
-    local plan_id="$1"
+    local module_id="$1"
 
     # shellcheck disable=SC2034 # filled and read through namerefs
-    local -A plan_env
-    local plan_status=0
+    local -A env
+    local status=0
 
-    hook_env "$plan_id" detect plan_env || return 2
-    hook_run "$plan_id" installed.sh plan_env >&2 || plan_status=$?
+    hook_env "$module_id" detect env || return 2
+    hook_run "$module_id" installed.sh env >&2 || status=$?
 
-    if (( plan_status > 1 )); then
-        log_error "[$plan_id] installed.sh failed with status $plan_status"
+    if (( status > 1 )); then
+        log_error "[$module_id] installed.sh failed with status $status"
 
         return 2
     fi
 
-    return "$plan_status"
+    return "$status"
 }
 
 # Warns when an answer was given for a module that is skipped (D73).
+# shellcheck disable=SC2178 # given_ref is a nameref
 __plan_warn_given() {
-    local plan_id="$1"
-    local -n plan_given_ref="$2"
+    local module_id="$1"
+    local -n given_ref="$2"
 
-    local plan_key
+    local _key
 
-    for plan_key in "${!plan_given_ref[@]}"; do
-        if [[ "$plan_key" == "$plan_id".* ]]; then
-            log_warn "[$plan_id] is already installed, so the answers given for it are not used;" \
+    for _key in "${!given_ref[@]}"; do
+        if [[ "$_key" == "$module_id".* ]]; then
+            log_warn "[$module_id] is already installed, so the answers given for it are not used;" \
                 "--force installs it again"
 
             return 0
@@ -298,69 +299,69 @@ __plan_warn_given() {
 # Fills an array with the name, type and text of each answer to show, in the order of the questions. The type of a
 # question without an answer is "missing". A secret is masked here, so its text goes no further.
 #
-# shellcheck disable=SC2034 # plan_records_ref fills the caller's array
+# shellcheck disable=SC2034,SC2178 # records_ref fills the caller's array
 __plan_records() {
-    local plan_id="$1"
-    local -n plan_records_ref="$2"
+    local module_id="$1"
+    local -n records_ref="$2"
 
-    local plan_name
-    local plan_key
+    local _name
+    local _key
 
-    plan_records_ref=()
+    records_ref=()
 
-    while IFS= read -r plan_name; do
-        plan_key="$plan_id.$plan_name"
+    while IFS= read -r _name; do
+        _key="$module_id.$_name"
 
-        if [[ -n "$plan_name" && $'\n'"${PLAN_MISSING[$plan_id]}"$'\n' == *$'\n'"$plan_name"$'\n'* ]]; then
-            plan_records_ref+=("$plan_name" missing "")
-        elif [[ -n "${PLAN_ANSWERS[$plan_key]+set}" && "${QUESTION_TYPE[$plan_key]}" == "secret" ]]; then
-            plan_records_ref+=("$plan_name" secret "***")
-        elif [[ -n "${PLAN_ANSWERS[$plan_key]+set}" ]]; then
-            plan_records_ref+=("$plan_name" "${QUESTION_TYPE[$plan_key]}" "${PLAN_ANSWERS[$plan_key]}")
+        if [[ -n "$_name" && $'\n'"${PLAN_MISSING[$module_id]}"$'\n' == *$'\n'"$_name"$'\n'* ]]; then
+            records_ref+=("$_name" missing "")
+        elif [[ -n "${PLAN_ANSWERS[$_key]+set}" && "${QUESTION_TYPE[$_key]}" == "secret" ]]; then
+            records_ref+=("$_name" secret "***")
+        elif [[ -n "${PLAN_ANSWERS[$_key]+set}" ]]; then
+            records_ref+=("$_name" "${QUESTION_TYPE[$_key]}" "${PLAN_ANSWERS[$_key]}")
         fi
-    done <<< "${QUESTION_NAMES[$plan_id]}"
+    done <<< "${QUESTION_NAMES[$module_id]}"
 }
 
 # Fills a variable with the table cell of a module's answers, or "-".
-# shellcheck disable=SC2034 # plan_cell_ref fills the caller's variable
+# shellcheck disable=SC2034 # cell_ref fills the caller's variable
 __plan_answers_text() {
-    local -n plan_cell_ref="$2"
+    local -n cell_ref="$2"
 
     local -a plan_records
-    local plan_index
-    local plan_text=""
+    local _index
+    local _text=""
 
     __plan_records "$1" plan_records
 
-    for (( plan_index = 0; plan_index < ${#plan_records[@]}; plan_index += 3 )); do
-        plan_text+="${plan_text:+, }${plan_records[plan_index]}="
+    for (( _index = 0; _index < ${#plan_records[@]}; _index += 3 )); do
+        _text+="${_text:+, }${plan_records[_index]}="
 
-        if [[ "${plan_records[plan_index + 1]}" == "missing" ]]; then
-            plan_text+="?"
+        if [[ "${plan_records[_index + 1]}" == "missing" ]]; then
+            _text+="?"
         else
-            plan_text+="${plan_records[plan_index + 2]}"
+            _text+="${plan_records[_index + 2]}"
         fi
     done
 
     # A tab would shift the columns.
-    plan_cell_ref="${plan_text//[[:cntrl:]]/ }"
-    plan_cell_ref="${plan_cell_ref:--}"
+    cell_ref="${_text//[[:cntrl:]]/ }"
+    cell_ref="${cell_ref:--}"
 }
 
 # Fills a variable with the --porcelain cell of a module's answers, or "-". Returns 1 when jq is missing or fails
 # (logged).
-# shellcheck disable=SC2034 # plan_cell_ref fills the caller's variable
+# shellcheck disable=SC2034 # cell_ref fills the caller's variable
 __plan_answers_json() {
-    local -n plan_cell_ref="$2"
+    local -n cell_ref="$2"
 
     local -a plan_records
 
-    plan_cell_ref="-"
+    cell_ref="-"
     __plan_records "$1" plan_records
     (( ${#plan_records[@]} > 0 )) || return 0
     jq_require "the answers of --porcelain" --id "$1" || return $?
 
-    if ! plan_cell_ref="$(jq -L "$MP_LIB/jq" -nc --rawfile records <(printf '%s\0' "${plan_records[@]}") \
+    if ! cell_ref="$(jq -L "$MP_LIB/jq" -nc --rawfile records <(printf '%s\0' "${plan_records[@]}") \
         -f "$MP_LIB/jq/plan-answers.jq")"; then
         log_error "[$1] cannot print the answers"
 
