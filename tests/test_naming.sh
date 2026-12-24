@@ -37,6 +37,11 @@ test_valid_functions_have_no_problem() {
         'local -A plan_answers' 'for _key in "${!config_ref[@]}"; do' 'fill "$_key" plan_answers "$2" "$_given_name"' \
         'done' '(( _key > 1 )) || return 1'
     assert_eq "" "$RUN_STDOUT"
+
+    # The name of a function that ends in "read" is not the builtin.
+    __check_body 'local -n out_ref="$1"' 'local _line' 'local read_line' '__my_read read_line "$2"' \
+        'read -r "$@" -p "$2" _line'
+    assert_eq "" "$RUN_STDOUT"
 }
 
 # shellcheck disable=SC2016 # Bash code for the sample

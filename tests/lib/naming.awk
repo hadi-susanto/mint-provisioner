@@ -98,6 +98,6 @@ name == "" {
 
     # Builtins and arithmetic use bare names of the current function, which cannot be shadowed.
     gsub(/\(\([^"]*\)\)/, "", line)
-    sub(/(read( -[a-z]+)*|mapfile( -[a-z]+| '')*|printf -v|unset|for) [a-z_][a-z0-9_ ]*/, "", line)
+    sub(/(^|[^a-z_])(read( -[a-z]+| "[^"]*")*|mapfile( -[a-z]+| '')*|printf -v|unset|for) [a-z_][a-z0-9_ ]*/, "", line)
     body = body "\n" line
 }
