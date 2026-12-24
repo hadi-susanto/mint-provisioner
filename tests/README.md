@@ -58,7 +58,7 @@ the real `mp` state. `jq` and `flock` are real, so they must be installed.
 `git`, ...). Every call is logged to `$MOCK_LOG`.
 
 ```bash
-mock_reply dpkg-query 0 --stdout "install ok installed" --args "* htop"
+mock_reply dpkg-query 0 --stdout $'installed\t3.3.0\n' --args "* htop"
 mock_reply apt-get 0
 
 run_cmd sudo apt-get install -y htop
