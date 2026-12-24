@@ -350,6 +350,9 @@ main "$@"
 - Every directory comes from a function that honors its override variable (`MP_STATE_DIR`, `MP_CONFIG_DIR`,
   `MP_CACHE_DIR`, `MP_INSTALL_DIR`, `MP_BIN_DIR`), never from a `readonly` derived from the environment at source time.
 - Libraries source dependencies through `$MP_LIB` (exported by `mp`).
+- Every script and library sources each library it uses directly. When another `source` line of the same file already
+  leads to that library, put `# shellcheck source=/dev/null` above the repeated one instead of its path. `shellcheck -x`
+  reads a library again for every path to it, so each repeated path multiplies its time and memory.
 - Logs go to stderr. A function that returns structured data fills a nameref the caller passes; stdout is used only
   for documented output.
 - Build command arguments as arrays. Never build a command string and split it.
@@ -359,7 +362,8 @@ main "$@"
 After modifying Bash files:
 
 - Run `bash -n` on every changed Bash script.
-- Run `tools/shellcheck-all` (`shellcheck -x` on every Bash file, from the repository root so `source` paths resolve).
+- Run `tools/shellcheck-all` (`shellcheck -x` on every Bash file in parallel, from the repository root so `source` paths
+  resolve).
   ShellCheck cannot follow namerefs: put `# shellcheck disable=SC2034,SC2178` with a reason directly above a function
   that writes through a nameref (or whose array is only used through one), adding `SC2153` when it misreads an option
   key as a misspelled variable, never as a file-wide or `.shellcheckrc` disable.

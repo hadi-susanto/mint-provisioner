@@ -3,15 +3,15 @@ set -euo pipefail
 
 # mp plan: what mp install would do with the same arguments, as a table or as --porcelain rows.
 
-# shellcheck source=lib/core/log.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/category.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/category.sh"
 # shellcheck source=lib/core/resolver.sh
 source "$MP_LIB/core/resolver.sh"
-# shellcheck source=lib/core/hooks.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/hooks.sh"
-# shellcheck source=lib/core/answers.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/answers.sh"
 # shellcheck source=lib/dispatch/plan.sh
 source "$MP_LIB/dispatch/plan.sh"

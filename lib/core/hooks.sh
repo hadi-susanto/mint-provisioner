@@ -9,7 +9,7 @@ fi
 
 readonly __MP_CORE_HOOKS_LOADED=1
 
-# shellcheck source=lib/core/log.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
 # shellcheck source=lib/core/id.sh
 source "$MP_LIB/core/id.sh"
