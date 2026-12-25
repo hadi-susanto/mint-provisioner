@@ -38,6 +38,43 @@ mp_system_path() {
 }
 
 ##
+# ubuntu_codename <result_name>
+#
+# Finds the codename of the Ubuntu release, such as noble. On Linux Mint it is that of the Ubuntu release that Mint is
+# based on: Mint's own codename is unknown to PPAs and most repositories.
+#
+# Parameters:
+#   result_name    Variable to fill; empty when the codename is not known.
+#
+# Returns:
+#   1 when /etc/os-release has no valid UBUNTU_CODENAME (logged).
+#
+# shellcheck disable=SC2034 # result_ref fills the caller's variable
+ubuntu_codename() {
+    local -n result_ref="$1"
+
+    local _file
+    local _line
+
+    result_ref=""
+    _file="$(mp_system_path /etc/os-release)" || return $?
+
+    if [[ -r "$_file" ]]; then
+        while IFS= read -r _line || [[ -n "$_line" ]]; do
+            if [[ "$_line" =~ ^UBUNTU_CODENAME=[\"\']?([a-z]+)[\"\']?$ ]]; then
+                result_ref="${BASH_REMATCH[1]}"
+
+                return 0
+            fi
+        done < "$_file"
+    fi
+
+    log_error "cannot find the Ubuntu release: /etc/os-release has no UBUNTU_CODENAME"
+
+    return 1
+}
+
+##
 # system_write <source> <path>
 #
 # Copies a file to a system path with sudo, readable by everyone (mode 644). Creates missing folders and replaces an

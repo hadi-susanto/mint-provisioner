@@ -16,6 +16,43 @@ test_system_path_adds_the_prefix() {
     assert_eq "/etc/apt/file" "$RUN_STDOUT"
 }
 
+# Writes the os-release of the sandbox.
+__os_release() {
+    mkdir -p -- "$SANDBOX/root/etc"
+    printf '%s' "$1" > "$SANDBOX/root/etc/os-release"
+}
+
+test_ubuntu_codename_on_mint_and_ubuntu() {
+    use_lib core/system.sh
+    local codename
+
+    __os_release $'NAME="Linux Mint"\nVERSION_CODENAME=zena\nUBUNTU_CODENAME=noble\n'
+    ubuntu_codename codename
+    assert_eq noble "$codename"
+
+    # Quoted, and the last line without a newline.
+    __os_release $'VERSION_CODENAME=jammy\nUBUNTU_CODENAME="jammy"'
+    ubuntu_codename codename
+    assert_eq jammy "$codename"
+}
+
+test_unknown_ubuntu_codename_is_an_error() {
+    use_lib core/system.sh
+    local codename=old
+
+    run_cmd ubuntu_codename codename
+    assert_status 1
+    assert_eq "" "$codename"
+    assert_contains "$RUN_STDERR" "/etc/os-release has no UBUNTU_CODENAME"
+
+    # The file is data, so nothing in it runs.
+    # shellcheck disable=SC2016 # the text is never expanded
+    __os_release 'UBUNTU_CODENAME=$(touch ran)'
+    run_cmd ubuntu_codename codename
+    assert_status 1
+    assert_no_file ran
+}
+
 test_write_creates_folders_and_replaces_with_mode_644() {
     use_lib core/system.sh
     umask 077
