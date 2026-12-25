@@ -34,7 +34,7 @@ readonly __APT_REPO_KEYS=/etc/apt/keyrings
 # Parameters:
 #   id             Module ID.
 #   config_name    Associative array with REPO_KEY_URL, REPO_URL, REPO_SUITE and REPO_COMPONENT, without placeholders.
-#                  REPO_KEY_FINGERPRINT, when set, must be the fingerprint of the key.
+#                  REPO_KEY_FINGERPRINT, when set, must be the fingerprint of the only key in the download.
 #   work_dir       Work directory of the module, for temporary files and the copies apt_repo_undo needs.
 #   record_name    Associative array that gets APT_SOURCE and APT_KEY.
 #
@@ -456,6 +456,7 @@ __apt_repo_fetch_key() {
 
     local listing
     local found
+    local count
 
     if ! curl -fsSL -- "$url" > "$dir/key"; then
         log_error "[$module_id] cannot download the APT key $url"
@@ -475,7 +476,20 @@ __apt_repo_fetch_key() {
 
     found="${BASH_REMATCH[2]}"
 
-    if [[ -n "$fingerprint" && "$found" != "$fingerprint" ]]; then
+    if [[ -z "$fingerprint" ]]; then
+        return 0
+    fi
+
+    # APT trusts every key in the file, so a second one next to the expected key must not pass.
+    count="$(grep -cE '^(pub|sec):' <<< "$listing")" || count=0
+
+    if (( count != 1 )); then
+        log_error "[$module_id] the APT key $url holds $count keys instead of only $fingerprint"
+
+        return 1
+    fi
+
+    if [[ "$found" != "$fingerprint" ]]; then
         log_error "[$module_id] the APT key $url has the fingerprint $found instead of $fingerprint"
 
         return 1

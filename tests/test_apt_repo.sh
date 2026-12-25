@@ -171,6 +171,24 @@ test_fingerprint_must_match_the_primary_key() {
     assert_file "$ROOT$__KEYS/mp-vscode.gpg"
 }
 
+test_second_key_next_to_the_expected_one_is_refused() {
+    local -A config record
+    local type
+
+    for type in pub sec; do
+        __setup
+        config[REPO_KEY_FINGERPRINT]="$__FINGERPRINT"
+        mock_reply gpg 0 --args "*--show-keys*" \
+            --stdout $'pub:-:\nfpr:::::::::'"$__FINGERPRINT"$':\n'"$type"$':-:\nfpr:::::::::AAAA:\n'
+        __assert_refused "holds 2 keys instead of only $__FINGERPRINT"
+    done
+
+    # Without an expected fingerprint a repository may have several keys.
+    unset 'config[REPO_KEY_FINGERPRINT]'
+    apt_repo_add vscode config "$WORK" record
+    assert_file "$ROOT$__KEYS/mp-vscode.gpg"
+}
+
 test_missing_tools_are_named() {
     local -A config record
 

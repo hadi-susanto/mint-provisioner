@@ -159,9 +159,9 @@ is not used (D83).
 | `REPO_KEY_URL` | `https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x<fingerprint>` |
 | `REPO_KEY_FINGERPRINT` | The fingerprint |
 
-`REPO_KEY_FINGERPRINT` is not a `module.conf` key. When it is set, `apt_repo_add` compares it with the first
-fingerprint that `gpg --show-keys --with-colons` prints, and fails when they differ. `gpg` gets a `--homedir` inside
-`<work_dir>`, because it would otherwise create files in `~/.gnupg`.
+`REPO_KEY_FINGERPRINT` is not a `module.conf` key. When it is set, `gpg --show-keys --with-colons` must show exactly one
+primary key, with this fingerprint. APT trusts every key in the file, so one more next to the right key is refused.
+`gpg` gets a `--homedir` inside `<work_dir>`, because it would otherwise create files in `~/.gnupg`.
 
 A PPA is checked, undone and removed with the functions of `apt-repo.sh`; there is no `ppa_remove`.
 
