@@ -21,13 +21,13 @@ source "$MP_LIB/core/conf.sh"
 # shellcheck source=lib/core/paths.sh
 source "$MP_LIB/core/paths.sh"
 
-# Every key of <id>.conf, in the order they are written. PACKAGE, PPA, APT_SOURCE and APT_KEY are what mp created (D15);
-# PURGE_PATH is a copy from module.conf (D65). A module has one repository, whose two files are named after its ID
-# (D20), so APT_SOURCE and APT_KEY do not repeat.
+# Every key of <id>.conf, in the order they are written. PACKAGE, APT_SOURCE and APT_KEY are what mp created (D15);
+# PURGE_PATH is a copy from module.conf (D65). A module has one repository or PPA (D83) with one source file (D20) and
+# one key, so APT_SOURCE and APT_KEY do not repeat.
 declare -gra __REGISTRY_KEYS=(
-    VERSION INSTALLED_AT SOURCE STRATEGY PACKAGE PPA APT_SOURCE APT_KEY PURGE_PATH
+    VERSION INSTALLED_AT SOURCE STRATEGY PACKAGE APT_SOURCE APT_KEY PURGE_PATH
 )
-declare -gra __REGISTRY_REPEATABLE=(PACKAGE PPA PURGE_PATH)
+declare -gra __REGISTRY_REPEATABLE=(PACKAGE PURGE_PATH)
 declare -gra __REGISTRY_REQUIRED=(INSTALLED_AT SOURCE STRATEGY)
 
 ##
