@@ -82,6 +82,7 @@ assert_mock_log $'sudo apt-get install -y htop\napt-get install -y htop'
 | `run_cmd <command>...` | Run with stdin `/dev/null`; sets `RUN_STDOUT`, `RUN_STDERR`, `RUN_STATUS`; never fails |
 | `mp_run <arg>...` | `run_cmd` on the checkout's `mp` |
 | `run_tty <input> <command>...` | Run on a pseudo-terminal (`script`), typing `input`; merged output in `RUN_STDOUT` |
+| `run_dialog <steps_name> <command>...` | Like `run_tty`, but types each reply only after its prompt is shown: `steps` holds pairs of a text to wait for and the keys to type. Use it for secrets, which `run_tty` would type before the echo is off |
 | `assert_eq <expected> <actual> [message]` | Exact equality |
 | `assert_status <n>` | Checks `RUN_STATUS` and shows the captured output on failure |
 | `assert_contains`, `assert_not_contains <text> <needle> [message]` | Substring checks |

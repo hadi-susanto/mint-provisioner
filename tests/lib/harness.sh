@@ -278,6 +278,51 @@ run_tty() {
 }
 
 ##
+# run_dialog <steps_name> <command> [arg...]
+#
+# Runs a command on a pseudo-terminal like run_tty, with the same results, but types each reply only after its prompt
+# was shown. run_tty types ahead, before a prompt can turn the echo off, so it would show a secret.
+#
+# Parameters:
+#   steps_name    Indexed array of pairs: a text to wait for in the output since the last pair, and the keys to type.
+#   command       Command to run, followed by its arguments.
+#
+# Returns:
+#   1 when a text is not shown within 2 seconds. The command is then stopped.
+#
+run_dialog() {
+    local dialog_steps_name="$1"
+    shift
+
+    local dialog_out="$SANDBOX/.dialog.out"
+    local dialog_pid="$SANDBOX/.dialog.pid"
+    local dialog_missing="$SANDBOX/.dialog.missing"
+    local dialog_command
+    local -a dialog_status=(0 0)
+
+    printf -v dialog_command '%q ' "$@"
+    : > "$dialog_out"
+    rm -f -- "$dialog_missing" "$dialog_pid"
+
+    # script must not be a background job: it would pass an ignored SIGINT on, and Ctrl-C would do nothing.
+    __harness_type "$dialog_steps_name" | {
+        printf '%s' "$BASHPID" > "$dialog_pid"
+        SHELL=/bin/bash exec script -qefc "$dialog_command" /dev/null
+    } > "$dialog_out" 2>&1 || dialog_status=("${PIPESTATUS[@]}")
+
+    RUN_STATUS="${dialog_status[1]}"
+    RUN_STDERR=""
+    RUN_STDOUT="$(cat -- "$dialog_out")"
+    RUN_STDOUT="${RUN_STDOUT//$'\r'/}"
+
+    if [[ -e "$dialog_missing" ]]; then
+        __harness_fail "text not shown" "missing: $(cat -- "$dialog_missing")" "shown:   $(printf '%q' "$RUN_STDOUT")"
+
+        return 1
+    fi
+}
+
+##
 # assert_eq <expected> <actual> [message]
 #
 # Returns:
@@ -556,6 +601,44 @@ __harness_enter_sandbox() {
 __harness_link_mock() {
     ln -sfn -- "$HARNESS_TESTS_DIR/mocks/mock" "$SANDBOX/bin/$1"
     hash -r
+}
+
+# Prints the keys of each run_dialog step once its text is shown. When one is not, stops the command.
+__harness_type() {
+    local -n type_steps_ref="$1"
+
+    local type_index
+    local type_polls
+    local type_shown
+    local type_new
+    local type_seen=0
+
+    for (( type_index = 0; type_index < ${#type_steps_ref[@]}; type_index += 2 )); do
+        type_polls=0
+
+        while true; do
+            type_shown="$(< "$SANDBOX/.dialog.out")"
+            type_new="${type_shown:type_seen}"
+
+            if [[ "$type_new" == *"${type_steps_ref[type_index]}"* ]]; then
+                break
+            fi
+
+            if (( type_polls >= 100 )); then
+                printf '%q' "${type_steps_ref[type_index]}" > "$SANDBOX/.dialog.missing"
+                kill -TERM "$(< "$SANDBOX/.dialog.pid")" 2>/dev/null || true
+
+                return 0
+            fi
+
+            type_polls=$(( type_polls + 1 ))
+            sleep 0.02
+        done
+
+        type_new="${type_new#*"${type_steps_ref[type_index]}"}"
+        type_seen=$(( ${#type_shown} - ${#type_new} ))
+        printf '%s' "${type_steps_ref[type_index + 1]}"
+    done
 }
 
 # Uses the runner's temporary root when present, otherwise creates one that is removed when the test file exits
