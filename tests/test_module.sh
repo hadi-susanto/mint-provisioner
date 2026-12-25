@@ -187,7 +187,35 @@ test_load_reports_missing_required_keys() {
     assert_status 1
     assert_contains "$RUN_STDERR" "missing required key DESCRIPTION"
     assert_contains "$RUN_STDERR" "missing required key REPO_KEY_URL"
-    assert_contains "$RUN_STDERR" "missing required key REPO_COMPONENT"
+    assert_contains "$RUN_STDERR" "missing required key REPO_SUITE"
+}
+
+# Writes the module "repo" with the given suite and component lines.
+__repo_module() {
+    __write_module repo $'NAME=repo\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=apt\nSTRATEGY=package\nPACKAGE=x\n'"REPO_KEY_URL=https://x/key
+REPO_URL=https://x/apt
+$1
+"
+}
+
+test_load_checks_the_component_of_a_repository() {
+    __setup
+    local -A config
+    local lines
+
+    __repo_module $'REPO_SUITE=stable'
+    __assert_invalid repo "[repo] module.conf: missing required key REPO_COMPONENT"
+
+    __repo_module $'REPO_SUITE=/\nREPO_COMPONENT=main'
+    __assert_invalid repo "[repo] module.conf: REPO_COMPONENT is not valid with a REPO_SUITE that ends in /"
+
+    # The answer decides about the last one, so apt_repo_add checks it.
+    for lines in $'REPO_SUITE=stable\nREPO_COMPONENT=main' 'REPO_SUITE=/' 'REPO_SUITE="{SUITE}"'; do
+        __repo_module "$lines"
+        run_cmd module_load repo config
+        assert_status 0
+        assert_eq "" "$RUN_STDERR"
+    done
 }
 
 test_load_checks_id_format_values() {

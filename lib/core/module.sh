@@ -315,7 +315,8 @@ __module_check_keys() {
 # __module_check_values <id> <conf_name>
 #
 # Checks value formats: ALIAS, TAG, VENDOR and CATEGORY are IDs (D5), UPDATE is none, HOMEPAGE starts with https://,
-# no value holds a tab, and CATEGORY has a category file.
+# no value holds a tab, CATEGORY has a category file, and REPO_COMPONENT fits REPO_SUITE. A suite with a placeholder is
+# checked by apt_repo_add, once the answers are known.
 #
 # Returns:
 #   1 when any value is wrong (logged).
@@ -327,6 +328,7 @@ __module_check_values() {
     local -a _lines
     local _key
     local _line
+    local _problem
     local _failed=0
 
     for _key in "${!config_ref[@]}"; do
@@ -366,6 +368,15 @@ __module_check_values() {
         && ! category_exists "${config_ref[CATEGORY]}"; then
         log_error "[$module_id] unknown category: ${config_ref[CATEGORY]}"
         _failed=1
+    fi
+
+    if [[ -n "${config_ref[REPO_SUITE]+set}" && "${config_ref[REPO_SUITE]}" != *"{"* ]]; then
+        _problem="$(schema_component_problem "${config_ref[REPO_SUITE]}" "${config_ref[REPO_COMPONENT]:-}")"
+
+        if [[ -n "$_problem" ]]; then
+            log_error "[$module_id] module.conf: $_problem"
+            _failed=1
+        fi
     fi
 
     if (( _failed )); then
