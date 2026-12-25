@@ -114,7 +114,7 @@ category file no module uses.
 |---|---|---|---|
 | `native` | `PACKAGE` (repeatable) | `apt-cache policy` | APT |
 | `ppa` | `PPA`, `PACKAGE` | `apt-cache policy` | APT, after adding the PPA |
-| `apt` | `REPO_KEY_URL`, `REPO_URL`, `REPO_SUITE`, `REPO_COMPONENT`, `PACKAGE` | `apt-cache policy` | APT, after adding the repository and key |
+| `apt` | `REPO_KEY_URL`, `REPO_URL`, `REPO_SUITE`, `REPO_COMPONENT` (not for a flat repository, whose suite ends in `/`), `PACKAGE` | `apt-cache policy` | APT, after adding the repository and key |
 | `github` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET`, `ASSET_EXTRA` (repeatable) | Latest release tag | The one release asset matching the glob `ASSET`, which may contain `{VERSION}` |
 | `gitlab` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET` | Latest gitlab.com release | Release asset |
 | `external` | `RESOLVER` or a `resolve.sh` hook | Printed by the resolver | URL printed by the resolver |
@@ -139,7 +139,7 @@ and detection, upgrade and removal use that record (a package installed outside 
 
 | `STRATEGY` | Valid sources | Extra keys | Install | Upgrade | Remove |
 |---|---|---|---|---|---|
-| `package` | `native`, `ppa`, `apt` | none | `apt-get install` | `apt-get install --only-upgrade` | `apt-get remove` (`purge` with `--purge`) and drop the PPA or repository |
+| `package` | `native`, `ppa`, `apt` | none | `apt-get install` | `apt-get install --only-upgrade` | `apt-get remove` (`purge` with `--purge`) and drop the PPA or repository that `mp` added |
 | `deb` | `github`, `gitlab`, `external` | `DEB_PACKAGE` (dpkg name, for removal) | Install the downloaded `.deb` | Same | `apt-get remove DEB_PACKAGE` |
 | `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` (repeatable, `<path>` or `<path>:<link name>`), `DESKTOP_EXEC`, `DESKTOP_ICON`, `DESKTOP_CATEGORIES`, `DESKTOP_WM_CLASS`, `KEEP_PATH` (repeatable, relative to the install dir) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP_PATH` paths over; refused while a process runs from the dir | Delete what the registry recorded |
 | `binary` | same as `deb` | `BIN_NAME` | Place the binary, link it | Replace the binary | Delete what the registry recorded |
@@ -308,7 +308,8 @@ core and are skipped with `-y`; without a terminal and without `-y` they exit 2.
 | `mp self-update` | Update `mp` itself | |
 | `mp help [command]` | Help | |
 
-Common options: `-y`, `--non-interactive`, `--set`, `--set-file`, `--answers`, `--force`.
+Common options: `-y`, `--non-interactive`, `--set`, `--set-file`, `--answers`, `--force`. `--non-interactive` covers
+only the questions of `mp`; APT, `debconf` and `dpkg` may still ask, and `mp` warns about it (D82).
 
 `mp install --global` installs a module for every user: root-owned files in `/usr/local/opt/<id>`, links in
 `/usr/local/bin` and desktop entries in `/usr/local/share/applications`. `MP_INSTALL_DIR` may name another folder
@@ -416,10 +417,10 @@ tests and local catalogs can point elsewhere. A value that is not a folder is an
 empty for users) prefixes every system path `mp` writes, so no test can touch `/etc`.
 
 A registry file uses the `module.conf` format: `VERSION`, `INSTALLED_AT`, `SOURCE`, `STRATEGY`, `INSTALL_PATH`,
-`SCOPE` (`global`, or absent), `PIPX`, `APT_SOURCE`, `APT_KEY`, and repeatable `PACKAGE`, `PPA`, `LINK`, `DESKTOP`,
-`FILE`, `PURGE_PATH`. `PURGE_PATH` is a copy from `module.conf`, used only by `mp remove --purge` of a module that is
-no longer in the catalog. The non-secret answers are in `<id>.answers.json` beside it, one JSON object of
-`NAME: "text"` pairs, because they may be empty or hold any character.
+`SCOPE` (`global`, or absent), `PIPX`, `APT_SOURCE`, `APT_KEY` (also for a PPA, D83), and repeatable `PACKAGE`,
+`LINK`, `DESKTOP`, `FILE`, `PURGE_PATH`. `PURGE_PATH` is a copy from `module.conf`, used only by
+`mp remove --purge` of a module that is no longer in the catalog. The non-secret answers are in `<id>.answers.json`
+beside it, one JSON object of `NAME: "text"` pairs, because they may be empty or hold any character.
 
 ## Tests
 
