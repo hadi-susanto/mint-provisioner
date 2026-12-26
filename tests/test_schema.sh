@@ -37,7 +37,7 @@ test_package_strategy_with_apt_sources() {
     __assert_schema native package "PACKAGE" "PACKAGE" "PACKAGE"
     __assert_schema ppa package "PPA PACKAGE" "PACKAGE" "PPA PACKAGE"
     __assert_schema apt package "REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT PACKAGE" "PACKAGE" \
-        "REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT PACKAGE"
+        "REPO_KEY_URL REPO_URL REPO_SUITE PACKAGE"
 }
 
 test_download_strategies() {
@@ -101,6 +101,17 @@ __sorted() {
 }
 
 # A value in only the list or only a table would be half supported: accepted but its keys unknown, or unbound.
+test_component_must_fit_the_suite() {
+    use_lib core/schema.sh
+
+    assert_eq "" "$(schema_component_problem stable main)"
+    assert_eq "" "$(schema_component_problem noble "non-free contrib")"
+    assert_eq "" "$(schema_component_problem / "")"
+    assert_eq "" "$(schema_component_problem sub/ "")"
+    assert_contains "$(schema_component_problem / main)" "REPO_COMPONENT is not valid"
+    assert_contains "$(schema_component_problem stable "")" "missing required key REPO_COMPONENT"
+}
+
 test_every_table_lists_exactly_the_sources_and_strategies() {
     use_lib core/schema.sh
     local table

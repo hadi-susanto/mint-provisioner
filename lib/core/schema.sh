@@ -34,7 +34,7 @@ declare -grA __SCHEMA_SOURCE_KEYS=(
 declare -grA __SCHEMA_SOURCE_REQUIRED=(
     [native]="PACKAGE"
     [ppa]="PPA PACKAGE"
-    [apt]="REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT PACKAGE"
+    [apt]="REPO_KEY_URL REPO_URL REPO_SUITE PACKAGE"
     [github]="REPOSITORY ASSET"
     [gitlab]="REPOSITORY ASSET"
     [external]=""
@@ -174,6 +174,30 @@ schema_keys() {
     read -r -a words <<< \
         "${__SCHEMA_SOURCE_REQUIRED[$source]} ${__SCHEMA_STRATEGY_REQUIRED[$strategy]}"
     SCHEMA_REQUIRED+=("${words[@]}")
+}
+
+##
+# schema_component_problem <suite> <component>
+#
+# Checks REPO_COMPONENT against REPO_SUITE. APT refuses a flat repository, whose suite ends in "/", with a component,
+# and any other suite without one; either makes it refuse every other source too.
+#
+# Parameters:
+#   suite        REPO_SUITE value.
+#   component    REPO_COMPONENT value, or empty.
+#
+# Output:
+#   Prints the problem, or nothing when the two fit.
+#
+schema_component_problem() {
+    local suite="$1"
+    local component="$2"
+
+    if [[ "$suite" == */ && -n "$component" ]]; then
+        printf 'REPO_COMPONENT is not valid with a REPO_SUITE that ends in /'
+    elif [[ "$suite" != */ && -z "$component" ]]; then
+        printf 'missing required key REPO_COMPONENT (only a REPO_SUITE that ends in / has none)'
+    fi
 }
 
 ##

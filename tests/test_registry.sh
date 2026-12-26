@@ -64,7 +64,6 @@ test_values_survive_a_round_trip() {
     # shellcheck disable=SC2016 # the text is data, never expanded
     record[VERSION]='1.0 "beta" # $HOME \n'
     record[PACKAGE]=$'one\ntwo\'s'
-    record[PPA]="owner/name"
 
     registry_write htop record answers
     registry_load htop loaded
@@ -238,6 +237,8 @@ test_values_that_cannot_be_read_back_are_refused() {
     __refuse PACKAGE $'one\n\ntwo' "empty value"
     __refuse PACKAGE $'one\n' "empty value"
     __refuse NAME "Htop" "unknown key"
+    # A PPA is recorded as APT_SOURCE and APT_KEY (D83).
+    __refuse PPA "owner/name" "unknown key"
 }
 
 test_quotes_split_over_two_lines_are_accepted() {

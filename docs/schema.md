@@ -62,7 +62,8 @@ Status: phase 02. Latest version: `apt-cache policy`. Packages from the distribu
 
 ### `ppa`
 
-Status: phase 02. Latest version: `apt-cache policy`, after adding the PPA.
+Status: phase 02. Latest version: `apt-cache policy`, after adding the PPA. `mp` finds its signing key on Launchpad and
+writes the same two files as for `apt`; `add-apt-repository` is not used.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
@@ -78,8 +79,8 @@ written as a deb822 `.sources` file with its key in `/etc/apt/keyrings/`.
 |---|---|---|---|
 | `REPO_KEY_URL` | yes | | URL of the repository's signing key |
 | `REPO_URL` | yes | | Repository URL |
-| `REPO_SUITE` | yes | | Suite, such as `stable` |
-| `REPO_COMPONENT` | yes | | Component, such as `main` |
+| `REPO_SUITE` | yes | | Suite, such as `stable`; it ends in `/` for a flat repository |
+| `REPO_COMPONENT` | | | Component, such as `main`, or several separated by spaces; required, except for a flat repository, which has none |
 | `PACKAGE` | yes | yes | APT package name; every line is installed |
 
 ### `github`
