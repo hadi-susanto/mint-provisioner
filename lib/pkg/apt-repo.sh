@@ -287,8 +287,8 @@ __apt_repo_find() {
     fi
 
     for _row in "${repo_rows[@]}"; do
-        IFS='|' read -r _uri _suite _component _ <<< "$_row"
-        _file="$(__apt_repo_row_file "$_row")"
+        IFS='|' read -r _uri _suite _component _file <<< "$_row"
+        _file="${_file%:*}"
 
         if [[ "$_file" == "$_source" || "$(__apt_repo_identity "$_uri" "$_suite")" != "$_wanted" ]]; then
             continue
@@ -362,13 +362,6 @@ __apt_repo_readable() {
     local -a repo_rows
 
     __apt_repo_list repo_rows --no-release-info
-}
-
-# Prints the file of a row, without its line number.
-__apt_repo_row_file() {
-    local file="${1##*|}"
-
-    printf '%s' "${file%:*}"
 }
 
 # Prints a text that is equal for every way to write the same repository. APT ignores the scheme and a trailing slash

@@ -210,6 +210,7 @@ test_unknown_architecture_is_an_error() {
 test_repository_of_the_user_is_used() {
     local -A config record
     local row
+    local file
 
     __setup
 
@@ -218,7 +219,8 @@ test_repository_of_the_user_is_used() {
         "https://example.com/repos/code//|stable|main|/etc/apt/sources.list:12"; do
         __configured "https://other.example.com/|stable|main|/etc/apt/sources.list:1" "$row"
         __assert_used
-        assert_contains "$RUN_STDERR" "already configured in $(__apt_repo_row_file "$row")"
+        file="${row##*|}"
+        assert_contains "$RUN_STDERR" "already configured in ${file%:*}"
     done
 
     assert_not_contains "$(< "$MOCK_LOG")" "curl"
