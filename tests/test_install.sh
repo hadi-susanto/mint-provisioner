@@ -1,0 +1,449 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=tests/lib/harness.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
+
+readonly __OPTIONS='-y -o DPkg::Lock::Timeout=120 --'
+readonly __SOURCE=/etc/apt/sources.list.d/mp-vscode.sources
+readonly __KEY=/etc/apt/keyrings/mp-vscode.gpg
+
+# Copies the questions catalog, whose modules are all native packages, and makes every command succeed. The packages
+# count as installed with version 1.0, but only a recorded module is asked for.
+__setup() {
+    cp -r -- "$HARNESS_TESTS_DIR/fixtures/catalogs/questions" "$SANDBOX/catalog"
+    export MP_MODULES="$SANDBOX/catalog/modules"
+    export MP_CATEGORIES="$SANDBOX/catalog/categories"
+    ROOT="$SANDBOX/root"
+    REGISTRY="$MP_STATE_DIR/registry"
+
+    mock_missing apt-fast
+    mkdir -p -- "$ROOT/var/lib/apt/lists/partial"
+    mock_reply sudo 0
+    mock_reply apt-get 0
+    mock_reply dpkg-query 0 --stdout $'installed\t1.0\n'
+}
+
+# Turns vscode into a module with its own repository, which APT downloads: __use_repository.
+__use_repository() {
+    sed -i 's/^SOURCE=.*/SOURCE=apt/' "$MP_MODULES/vscode/module.conf"
+    printf '%s\n' REPO_KEY_URL=https://example.com/key REPO_URL=https://example.com/code REPO_SUITE=stable \
+        REPO_COMPONENT=main >> "$MP_MODULES/vscode/module.conf"
+    mock_reply curl 0 --stdout "armored key"
+    mock_reply dpkg 0 --stdout $'amd64\n'
+    mock_reply gpg 0 --args "*--dearmor*" --stdout "binary key"
+    mock_reply gpg 0 --args "*--show-keys*" --stdout $'pub:-:\nfpr:::::::::ABCD:\n'
+    mock_reply apt-get 0 --args "indextargets --format *" \
+        --stdout "https://example.com/code/|stable|main|$__SOURCE:1"$'\n'
+}
+
+# Writes a hook with strict mode: __hook <id> <hook> <body>.
+# shellcheck disable=SC2016 # expanded by the hook
+__hook() {
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nsource "$MP_LIB/core/hook-api.sh"\n%s\n' "$3" > "$MP_MODULES/$1/$2"
+}
+
+# Records a module as installed, with the package named after it: __record <id>.
+__record() {
+    mkdir -p -- "$REGISTRY"
+    printf '%s\n' VERSION=0.9 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=native STRATEGY=package "PACKAGE=$1" \
+        > "$REGISTRY/$1.conf"
+}
+
+# Checks that nothing ran with sudo and nothing was recorded, and that no work directory is left.
+__assert_untouched() {
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo "$1"
+    assert_no_file "$REGISTRY"
+    assert_no_file "$MP_STATE_DIR/mp.lock"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories: $1"
+}
+
+# Runs mp install on a pseudo-terminal: __dialog <steps_name> [arg...].
+__dialog() {
+    local dialog_name="$1"
+    shift
+
+    run_dialog "$dialog_name" "$HARNESS_REPO_DIR/mp" install "$@"
+}
+
+# shellcheck disable=SC2016 # expanded by the hooks
+test_the_steps_run_in_order_and_the_module_is_recorded() {
+    __setup
+    __use_repository
+    printf 'PURGE_PATH=".config/{CHANNEL}*"\nPURGE_PATH=.vscode\n' >> "$MP_MODULES/vscode/module.conf"
+    __hook vscode pre-install.sh 'echo "pre $MP_ACTION $ANSWER_CHANNEL" >> "$MOCK_LOG"; mp_set PORT 80; echo file > f'
+    __hook vscode post-install.sh 'echo "post $HOOK_PORT $(cat f)" >> "$MOCK_LOG"'
+
+    mp_run install code -y --set vscode.channel=code-insiders
+
+    assert_status 0
+    assert_eq "ID      ACTION   SOURCE  STRATEGY  ANSWERS
+vscode  install  apt     package   CHANNEL=code-insiders
+ID      RESULT  DETAIL
+vscode  OK      1.0" "$RUN_STDOUT"
+    assert_eq "sudo -n true
+pre install code-insiders
+sudo apt-get update
+sudo apt-get install $__OPTIONS code-insiders
+post 80 file" "$(grep -E '^(sudo (-|apt)|pre|post)' "$MOCK_LOG")"
+    assert_eq "VERSION=\"1.0\"
+SOURCE=\"apt\"
+STRATEGY=\"package\"
+PACKAGE=\"code-insiders\"
+APT_SOURCE=\"$__SOURCE\"
+APT_KEY=\"$__KEY\"
+PURGE_PATH=\".config/code-insiders*\"
+PURGE_PATH=\".vscode\"" "$(grep -v INSTALLED_AT "$REGISTRY/vscode.conf")"
+    assert_eq 1 "$(grep -cE '^INSTALLED_AT="[0-9-]{10}T[0-9:]{8}[+-][0-9:]{5}"$' "$REGISTRY/vscode.conf")"
+    assert_eq '{"CHANNEL":"code-insiders"}' "$(jq -c . "$REGISTRY/vscode.answers.json")"
+    assert_file "$ROOT$__SOURCE"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
+}
+
+test_installed_modules_are_skipped_without_force() {
+    __setup
+    __record htop
+
+    # Without -y, because there is nothing to confirm.
+    mp_run install htop
+    assert_status 0
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "every module is already installed"
+    assert_mock_log $'dpkg-query -W -f=\\$\\{db:Status-Status\\}\\\\t\\$\\{Version\\}\\\\n -- htop'
+    assert_no_file "$MP_STATE_DIR/mp.lock"
+
+    mp_run install htop vscode -y
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "htop    SKIPPED  already installed"
+    assert_contains "$RUN_STDOUT" "vscode  OK       1.0"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "$__OPTIONS htop"
+
+    mp_run install htop -y --force
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "htop  reinstall"
+    assert_contains "$(cat -- "$MOCK_LOG")" "$__OPTIONS htop"
+    assert_contains "$(cat -- "$REGISTRY/htop.conf")" 'VERSION="1.0"'
+}
+
+test_a_failed_module_does_not_stop_the_others() {
+    __setup
+    mock_reply apt-get 100 --args "* htop"
+    __hook nerd-font pre-install.sh 'exit 3'
+
+    mp_run install htop nerd-font vscode -y --set nerd-font.family=Hack
+
+    assert_status 1
+    assert_eq "ID         RESULT  DETAIL
+htop       FAILED  package installation
+nerd-font  FAILED  pre-install.sh
+vscode     OK      1.0" "$(sed -n '/RESULT/,$p' <<< "$RUN_STDOUT")"
+    assert_contains "$RUN_STDERR" "[nerd-font] pre-install.sh failed with status 3"
+    assert_eq vscode.answers.json,vscode.conf "$(find "$REGISTRY" -type f -printf '%f\n' | sort | paste -sd,)"
+}
+
+test_a_failure_after_the_strategy_puts_the_repository_back() {
+    __setup
+    __use_repository
+    __hook vscode post-install.sh 'exit 1'
+
+    mp_run install vscode -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "vscode  FAILED  post-install.sh"
+    assert_no_file "$ROOT$__SOURCE"
+    assert_no_file "$ROOT$__KEY"
+    assert_no_file "$REGISTRY/vscode.conf"
+
+    # The registry cannot be written either.
+    rm -- "$MP_MODULES/vscode/post-install.sh"
+    printf 'file\n' > "$REGISTRY"
+    mp_run install vscode -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "vscode  FAILED  registry"
+    assert_no_file "$ROOT$__SOURCE"
+}
+
+test_a_failed_reinstall_keeps_the_old_entry_and_repository() {
+    local before
+
+    __setup
+    __use_repository
+    mp_run install vscode -y
+    assert_status 0
+    before="$(cat -- "$REGISTRY/vscode.conf" "$ROOT$__SOURCE" "$ROOT$__KEY")"
+
+    __hook vscode post-install.sh 'exit 1'
+    mock_reply gpg 0 --args "*--dearmor*" --stdout "renewed key"
+    mp_run install vscode -y --force --set vscode.channel=code-insiders
+
+    assert_status 1
+    assert_eq "$before" "$(cat -- "$REGISTRY/vscode.conf" "$ROOT$__SOURCE" "$ROOT$__KEY")"
+}
+
+test_problems_before_the_confirmation_install_nothing() {
+    __setup
+    printf 'BOGUS=1\n' >> "$MP_MODULES/vscode/module.conf"
+    mp_run install htop vscode -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "nothing was installed"
+    assert_eq "" "$RUN_STDOUT"
+    __assert_untouched "broken module.conf"
+
+    __hook nerd-font installed.sh 'exit 7'
+    mp_run install htop vscode nerd-font -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "BOGUS"
+    assert_contains "$RUN_STDERR" "[nerd-font] installed.sh failed with status 7"
+    __assert_untouched "failed detection"
+
+    printf '{\n' > "$MP_MODULES/mysql-server/questions.json"
+    mp_run install htop mysql-server -y
+    assert_status 1
+    __assert_untouched "broken questions.json"
+
+    rm -- "$MP_MODULES/nerd-font/installed.sh"
+    __hook nerd-font choices.sh 'exit 3'
+    mp_run install htop nerd-font -y --set nerd-font.family=Hack
+    assert_status 1
+    __assert_untouched "choices.sh"
+
+    printf '%s\n' '{"questions": [{"name": "MORE", "type": "confirm", "prompt": "More?", "default": false},
+        {"name": "NAME", "type": "text", "prompt": "Name", "when": {"MORE": true}}]}' \
+        > "$MP_MODULES/htop/questions.json"
+    sed -i 's/^PACKAGE=.*/PACKAGE="{NAME}"/' "$MP_MODULES/htop/module.conf"
+    mp_run install htop -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[htop] module.conf: no PACKAGE is left"
+    __assert_untouched "required key without a value"
+}
+
+test_missing_answers_are_named() {
+    __setup
+
+    mp_run install htop mysql-server -y
+
+    assert_status 2
+    assert_contains "$RUN_STDERR" "[mysql-server] DATA_DIR has no answer; use --set mysql-server.DATA_DIR=<value>"
+    assert_contains "$RUN_STDERR" \
+        "[mysql-server] ROOT_PASSWORD has no answer; use --set-file mysql-server.ROOT_PASSWORD=<path>"
+    __assert_untouched "missing answers"
+}
+
+test_usage_errors_exit_2() {
+    local line
+    local -a form
+
+    __setup
+
+    for line in "" "-y" "nope htop -y" "htop --bogus" "htop --set" "htop --set-file --force" \
+        "htop --answers a --answers b" "htop -y --answers missing.json" "vscode -y --set vscode.channel=beta" \
+        "vscode -y --set-file vscode.channel=x"; do
+        read -ra form <<< "$line"
+        mp_run install "${form[@]}"
+
+        assert_status 2
+        assert_eq "" "$RUN_STDOUT" "mp install $line"
+        assert_contains "$RUN_STDERR" "[ERR ]" "mp install $line"
+        __assert_untouched "mp install $line"
+    done
+}
+
+test_the_confirmation_needs_a_terminal_or_yes() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=()
+
+    __setup
+
+    mp_run install htop
+    assert_status 2
+    assert_contains "$RUN_STDOUT" "htop  install"
+    assert_contains "$RUN_STDERR" "cannot ask for the confirmation; use -y"
+    __assert_untouched "no terminal"
+
+    __dialog steps htop --non-interactive
+    assert_status 2
+    __assert_untouched "--non-interactive"
+}
+
+test_no_and_cancel_install_nothing() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("Install? [y/N] " $'\n')
+
+    __setup
+
+    __dialog steps htop
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "nothing was installed"
+    __assert_untouched "no"
+
+    # shellcheck disable=SC2034 # read through a nameref
+    steps=("Install? [y/N] " $'\x04')
+    __dialog steps htop
+    assert_status 1
+    __assert_untouched "Ctrl-D"
+
+    # shellcheck disable=SC2034 # read through a nameref
+    steps=("Install? [y/N] " $'\x03')
+    __dialog steps htop
+    assert_status 130
+    __assert_untouched "Ctrl-C"
+}
+
+test_questions_come_before_the_plan() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("[vscode] " "" "Number [1]: " $'2\n' "CHANNEL=code-insiders" "" "Install? [y/N] " $'y\n')
+
+    __setup
+    __dialog steps vscode htop
+
+    assert_status 0
+    assert_contains "$(cat -- "$MOCK_LOG")" "$__OPTIONS code-insiders"
+
+    # A reinstall starts from the last answer (D63).
+    # shellcheck disable=SC2034 # read through a nameref
+    steps=("Number [2]: " $'\n' "Install? [y/N] " $'y\n')
+    __dialog steps vscode --force
+    assert_status 0
+}
+
+# shellcheck disable=SC2016 # expanded by the inner bash
+test_the_plan_is_shown_when_stdout_is_a_file() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("htop  install  native" "" "Install? [y/N] " $'y\n')
+
+    __setup
+    run_dialog steps bash -c '"$1" install htop > out 2> err' _ "$HARNESS_REPO_DIR/mp"
+
+    assert_status 0
+    assert_contains "$(cat out)" "htop  install  native"
+    assert_contains "$(cat out)" "htop  OK"
+}
+
+test_non_interactive_warns_once_about_apt() {
+    __setup
+
+    mp_run install htop vscode -y --non-interactive
+    assert_status 0
+    assert_eq 1 "$(grep -c 'covers only the questions of mp' <<< "$RUN_STDERR")"
+
+    mp_run install htop vscode -y --force
+    assert_not_contains "$RUN_STDERR" "covers only"
+}
+
+test_root_is_refused() {
+    __setup
+    mock_reply id 0 --stdout $'0\n'
+
+    mp_run install htop -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "do not run mp as root"
+    __assert_untouched root
+}
+
+test_a_second_run_is_refused() {
+    __setup
+    mkdir -p -- "$MP_STATE_DIR"
+    exec {lock}<> "$MP_STATE_DIR/mp.lock"
+    flock -n "$lock"
+
+    mp_run install htop -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "another mp run is in progress"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+}
+
+test_refused_sudo_installs_nothing() {
+    __setup
+    mock_reply sudo 1
+
+    mp_run install htop vscode -y
+
+    assert_status 1
+    assert_mock_log $'sudo -n true\nsudo -v'
+    assert_no_file "$REGISTRY"
+}
+
+# Checks Ctrl-C while packages are installed. apt-fast exits with status 1 then, instead of being ended by the signal.
+# shellcheck disable=SC2016 # expanded by the script
+__assert_ctrl_c_ends_the_install() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("downloading" $'\x03')
+
+    printf '#!/usr/bin/env bash\n%s\n' 'case "$*" in
+        *--no-release-info*) ;;
+        indextargets*) echo "https://example.com/code|stable|main|x:1" ;;
+        install*)
+            echo "$*" >> "$MOCK_LOG"
+            trap "exit 1" INT
+            echo downloading
+            sleep 5 &
+            wait
+            ;;
+    esac' > "$SANDBOX/apt"
+    chmod +x -- "$SANDBOX/apt"
+    # A link, because the sudo mock runs only links.
+    ln -sfn -- "$SANDBOX/apt" "$SANDBOX/bin/apt-get"
+
+    __dialog steps vscode htop -y --set vscode.channel=code
+
+    assert_status 130
+    assert_contains "$RUN_STDOUT" "[vscode] interrupted"
+    assert_not_contains "$RUN_STDOUT" "RESULT"
+    assert_eq "install $__OPTIONS code" "$(grep '^install' "$MOCK_LOG")"
+    assert_no_file "$ROOT$__SOURCE"
+    assert_no_file "$ROOT$__KEY"
+    assert_no_file "$REGISTRY"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
+}
+
+test_ctrl_c_ends_the_run_and_puts_the_repository_back() {
+    __setup
+    __use_repository
+    __assert_ctrl_c_ends_the_install
+}
+
+# Since 1.9.14, sudo runs a command on a terminal of its own, as script does: Ctrl-C reaches the command, but not mp.
+# shellcheck disable=SC2016 # expanded by the script
+test_ctrl_c_behind_sudo_with_its_own_terminal() {
+    __setup
+    __use_repository
+    mv -- "$SANDBOX/bin/sudo" "$SANDBOX/bin/plain-sudo"
+    printf '#!/usr/bin/env bash\n%s\n' 'if [[ "$1" == -* || ! -t 0 ]]; then
+        exit 0
+    fi
+    printf -v line "%q " "$@"
+    SHELL=/bin/bash exec script -qefc "$line" /dev/null' > "$SANDBOX/bin/sudo"
+    chmod +x -- "$SANDBOX/bin/sudo"
+    __assert_ctrl_c_ends_the_install
+}
+
+# What is left of Ctrl-C when only the command behind sudo in a hook got it.
+test_a_hook_that_ends_with_130_ends_the_run() {
+    __setup
+    __hook htop pre-install.sh 'exit 130'
+
+    mp_run install htop vscode -y
+
+    assert_status 130
+    assert_not_contains "$RUN_STDOUT" "RESULT"
+    assert_no_file "$REGISTRY"
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_ctrl_c_ends_a_hook() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("hook runs" $'\x03')
+
+    __setup
+    __hook htop post-install.sh 'echo "hook runs"; sleep 5; echo late >> "$MOCK_LOG"'
+
+    __dialog steps htop vscode -y --set vscode.channel=code
+
+    assert_status 130
+    assert_not_contains "$RUN_STDOUT" "RESULT"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "late"
+    assert_no_file "$REGISTRY"
+}
+
+run_tests

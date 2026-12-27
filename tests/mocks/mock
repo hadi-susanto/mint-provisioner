@@ -7,6 +7,8 @@ set -euo pipefail
 # stored in $MOCK_REPLIES/<name>/. A call without a reply is refused and also written to $MOCK_STRAY; the harness fails
 # any test whose stray log is not empty.
 #
+# sudo bash -c <program> mp <command> (__apt_run in lib/pkg/apt.sh) is checked and logged as sudo <command>.
+#
 # sudo runs the command it is given instead, but only another mock, or the real install, rm or env inside $SANDBOX.
 # With an option first (sudo -v) it needs a reply like any other mock.
 
@@ -165,6 +167,12 @@ __paths_problem() {
 main() {
     local name="${0##*/}"
     local problem
+    local -a prefix=()
+
+    if [[ "$name" == "sudo" && "${1:-}" == "bash" && "${2:-}" == "-c" && "${4:-}" == "mp" ]]; then
+        prefix=("${@:1:4}")
+        shift 4
+    fi
 
     __log_call "$MOCK_LOG" "$name" "$@"
 
@@ -183,7 +191,7 @@ main() {
         return 1
     fi
 
-    exec "$@"
+    exec "${prefix[@]}" "$@"
 }
 
 main "$@"

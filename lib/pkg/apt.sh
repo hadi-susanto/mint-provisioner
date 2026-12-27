@@ -20,6 +20,10 @@ readonly __APT_LISTS_STAMP=/var/lib/apt/lists/partial
 # Age in seconds after which the package lists are old: 7 days.
 readonly __APT_LISTS_MAX_AGE=604800
 
+# Program for the Bash that __apt_run starts with sudo: runs its arguments, and exits with 130 after Ctrl-C.
+# shellcheck disable=SC2016 # expanded by that Bash
+readonly __APT_RUN='interrupted=0; trap "interrupted=1" INT; "$@"; status=$?; exit "$(( interrupted ? 130 : status ))"'
+
 # 1 when the configured sources changed since the last update.
 declare -g __APT_STALE=0
 
@@ -188,7 +192,7 @@ apt_update_if_needed() {
     __APT_UPDATED=1
     log_info "updating the APT package lists"
 
-    if ! sudo apt-get update; then
+    if ! __apt_run apt-get update; then
         log_warn "apt-get update failed; continuing with the package lists that APT has"
     fi
 }
@@ -204,6 +208,28 @@ __apt_lists_old() {
     printf -v now '%(%s)T' -1
 
     (( now - modified > __APT_LISTS_MAX_AGE ))
+}
+
+##
+# __apt_run <command> [arg...]
+#
+# Runs a command with sudo. sudo gives it a terminal of its own (use_pty, the default since 1.9.14), so Ctrl-C reaches
+# only the command, and apt-fast even turns it into a normal failure. The Bash in between notices it, and mp then gets
+# the signal that it missed.
+#
+# Returns:
+#   The status of the command, or 130 after Ctrl-C when the caller has no trap that ends it.
+#
+__apt_run() {
+    local status=0
+
+    sudo bash -c "$__APT_RUN" mp "$@" || status=$?
+
+    if (( status == 130 )); then
+        kill -INT "$$"
+    fi
+
+    return "$status"
 }
 
 # Runs apt-get <install|remove|purge> for the packages.
@@ -228,7 +254,7 @@ __apt_change() {
 
     # -y answers only APT's own question, which the confirmed plan of mp covers. Without the timeout, apt-get fails at
     # once while the Update Manager holds the lock.
-    if sudo "${command[@]}" "$action" -y -o DPkg::Lock::Timeout=120 -- "$@"; then
+    if __apt_run "${command[@]}" "$action" -y -o DPkg::Lock::Timeout=120 -- "$@"; then
         return 0
     fi
 

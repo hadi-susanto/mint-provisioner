@@ -27,6 +27,7 @@ user docs whenever behavior changes. Implemented specs stay as history.
 | `README.md` | User docs landing page and repository layout |
 | `<dir>/README.md` | What belongs in each top-level folder |
 | `docs/specs/` | One spec per phase (`NN-<topic>.md`), decisions numbered `D1`… across all specs; conventions and template in its `README.md` |
+| `docs/hooks.md` | Module hooks: when they run, environment, `mp_set` |
 | `docs/catalog/` | Generated module catalog (`tools/gen-catalog`); never edit by hand |
 
 ## Key Rules
@@ -47,7 +48,7 @@ user docs whenever behavior changes. Implemented specs stay as history.
   by the pure-Bash parser. Repeatable keys (`TAG`, `ALIAS`) repeat the line; never put comma lists in one value.
 - **Generated docs.** `docs/catalog/` comes from `tools/gen-catalog`; no document holds a hand-written module count.
 - **Two download tools, no fallback.** `aria2c` downloads artifacts; `curl -fsSL` reads text (APIs, checksums, keys).
-  `mp` verifies SHA256 itself. Both are required. There is no SourceForge source.
+  `mp` verifies SHA256 itself. A missing tool is an error only for modules that need it. There is no SourceForge source.
 - **`install.sh` is standalone.** It sources no `lib/`, clones to `--dir`/`MP_DIR`/`~/.local/share/mint-provisioner`,
   links `mp` and `mp-ui` into `~/.local/bin` without sudo, never edits rc files, and uses sudo only to install its
   missing dependencies. `mp self-update` fast-forwards the clone.
@@ -63,8 +64,8 @@ user docs whenever behavior changes. Implemented specs stay as history.
 mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES, MP_CATEGORIES; execs cmd/main.sh
 install.sh              curl | bash installer, standalone (sources no lib)
 cmd/                    one script per command; cmd/main.sh routes explicitly
-lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks, lock,
-                        sudo
+lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks,
+                        hook API, lock, sudo, report
 lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git

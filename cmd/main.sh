@@ -62,6 +62,9 @@ main() {
         info)
             exec bash "$MP_CMD/info.sh" "${args[@]}"
             ;;
+        install)
+            exec bash "$MP_CMD/install.sh" "${args[@]}"
+            ;;
         list)
             exec bash "$MP_CMD/list.sh" "${args[@]}"
             ;;

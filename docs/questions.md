@@ -4,7 +4,7 @@ A module that needs input declares its questions in `modules/<id>/questions.json
 starts any work; a module and its hooks never prompt. A module without questions has no such file.
 
 **Status:** the format is checked by the contract tests. `mp questions` and `mp info` show the questions, and `mp plan`
-the answers; `mp install` (02g) will ask them.
+the answers; `mp install` asks them.
 
 ## Format
 
@@ -143,6 +143,7 @@ A question that is skipped takes its `default`. Without one it has no answer and
   in `PACKAGE="{CHANNEL}"`. A `secret` or `multi` cannot be used. A line whose placeholder has no answer is left out; it
   is an error when a required key has no line left.
 - **In hooks:** `ANSWER_<NAME>` holds the answer as text. It is always set, and empty without an answer.
+  [`hooks.md`](hooks.md) describes the hooks.
 
 ## `choices.sh`
 
@@ -187,8 +188,8 @@ QUESTION_* arrays
   +--> answers.sh                     finds the answers, see answers.md
 ```
 
-The file is read only by `questions_load`; every later step uses the arrays. Nothing here prompts: `mp install` (02g)
-asks for the answers that are still open.
+The file is read only by `questions_load`; every later step uses the arrays. Nothing here prompts: that is the
+job of `answers.sh`.
 
 ### Arrays
 
