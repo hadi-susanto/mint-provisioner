@@ -58,14 +58,15 @@ apt_require() {
 ##
 # apt_install <id> <package>...
 #
-# Installs packages with sudo. Does nothing without packages.
+# Installs packages with sudo, with apt-fast when the user has it (D88). APT removes packages that conflict with them.
+# Does nothing without packages.
 #
 # Parameters:
 #   id         Module ID, for messages.
 #   package    Package name.
 #
 # Returns:
-#   1 when apt-get fails (logged).
+#   1 when apt-get or apt-fast fails (logged).
 #
 apt_install() {
     local module_id="$1"
@@ -211,17 +212,27 @@ __apt_change() {
     local action="$2"
     shift 2
 
+    local program=apt-get
+    local -a command=(apt-get)
+
     if (( $# == 0 )); then
         return 0
     fi
 
+    # apt-fast only downloads faster, so it is of no use for a removal. Its configuration may name another package
+    # manager than apt-get.
+    if [[ "$action" == "install" ]] && command -v apt-fast >/dev/null 2>&1; then
+        program=apt-fast
+        command=(env _APTMGR=apt-get apt-fast)
+    fi
+
     # -y answers only APT's own question, which the confirmed plan of mp covers. Without the timeout, apt-get fails at
     # once while the Update Manager holds the lock.
-    if sudo apt-get "$action" -y -o DPkg::Lock::Timeout=120 -- "$@"; then
+    if sudo "${command[@]}" "$action" -y -o DPkg::Lock::Timeout=120 -- "$@"; then
         return 0
     fi
 
-    log_error "[$module_id] apt-get $action failed: $*"
+    log_error "[$module_id] $program $action failed: $*"
 
     if [[ ! -t 0 ]]; then
         log_error "[$module_id] if a package asked a question that nobody could answer, run in a terminal:" \

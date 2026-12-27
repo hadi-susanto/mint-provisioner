@@ -79,6 +79,7 @@ test_failed_update_is_a_warning() {
 
 test_install_remove_and_purge() {
     use_lib pkg/apt.sh
+    mock_missing apt-fast
     mock_reply apt-get 0
 
     apt_install vscode code code-extra
@@ -92,6 +93,35 @@ apt-get remove $__OPTIONS code"
     apt_remove vscode --purge code
     assert_mock_log "sudo apt-get purge $__OPTIONS code
 apt-get purge $__OPTIONS code"
+}
+
+test_apt_fast_installs_when_the_user_has_it() {
+    use_lib pkg/apt.sh
+    mock_reply apt-fast 0
+    mock_reply apt-get 0
+
+    apt_install vscode code
+    assert_mock_log "sudo env _APTMGR=apt-get apt-fast install $__OPTIONS code
+apt-fast install $__OPTIONS code"
+
+    apt_remove vscode code
+    apt_mark_stale
+    apt_update_if_needed
+    assert_mock_log "sudo apt-get remove $__OPTIONS code
+apt-get remove $__OPTIONS code
+$__UPDATE"
+}
+
+test_failed_apt_fast_is_not_tried_again() {
+    use_lib pkg/apt.sh
+    mock_reply apt-fast 1
+
+    run_cmd apt_install vscode code
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] [vscode] apt-fast install failed: code"
+    assert_mock_log "sudo env _APTMGR=apt-get apt-fast install $__OPTIONS code
+apt-fast install $__OPTIONS code"
 }
 
 test_nothing_runs_without_packages() {
@@ -115,6 +145,7 @@ test_unknown_option_is_refused() {
 
 test_failure_without_a_terminal_explains_how_to_repair() {
     use_lib pkg/apt.sh
+    mock_missing apt-fast
     mock_reply apt-get 100
 
     run_cmd apt_install vscode code
@@ -140,6 +171,7 @@ test_failure_on_a_terminal_needs_no_hint() {
 # shellcheck disable=SC2016 # expanded by the inner bash
 test_apt_can_ask_on_the_terminal() {
     use_lib pkg/apt.sh
+    mock_missing apt-fast
     # shellcheck disable=SC2034 # read through a nameref
     local -a steps=("keep the file?" $'n\n')
 
