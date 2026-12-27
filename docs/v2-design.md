@@ -60,8 +60,9 @@ Each module has `modules/<id>/module.conf`. The format follows rclonex pair file
   reported as `file:line`, listing the allowed keys. Only keys documented as repeatable may repeat.
 - Placeholders: a value may contain `{NAME}`, where `NAME` is a question the module declares (see Questions). It is
   replaced with the answer, literally, after all answers are known. A `secret` or `multi` cannot be a placeholder, and
-  `NAME`, `DESCRIPTION` and the other keys shown without answers hold none. A line whose placeholder has no answer is
-  left out. The only other placeholder is `{VERSION}`, in the asset keys. Nothing else is substituted.
+  `NAME`, `DESCRIPTION` and the other keys shown without answers hold none. In `PURGE_PATH`, only a `choice` can be one:
+  a typed answer such as `*` would delete too much (D92). A line whose placeholder has no answer is left out. The only
+  other placeholder is `{VERSION}`, in the asset keys. Nothing else is substituted.
 
 The same parser reads category files and registry files. It runs in pure Bash with no external
 process, so `mp list` can read every module without forking once per file. Only questions and answers (see Questions and
@@ -82,7 +83,7 @@ answers) are JSON and use `jq`, and only for the modules a command actually targ
 | `SOURCE` | yes | Where the version and artifact come from (below) |
 | `STRATEGY` | yes | How the artifact is installed (below) |
 | `UPDATE` | no | `none` opts out of `mp outdated` and `mp upgrade` |
-| `PURGE_PATH` | no, repeatable | Path relative to `$HOME`, may end in a glob (`.config/JetBrains/IntelliJIdea*`); deleted by `mp remove --purge`. Paths that escape `$HOME` are refused. |
+| `PURGE_PATH` | no, repeatable | Path relative to `$HOME`, may end in a glob (`.config/JetBrains/IntelliJIdea*`); deleted by `mp remove --purge`. Paths that escape `$HOME` are refused; `post-remove.sh` deletes system data (D92). |
 
 ### Categories
 
@@ -149,7 +150,8 @@ and detection, upgrade and removal use that record (a package installed outside 
 
 Every strategy records in the registry what it created: install path, links, desktop entries, packages, PPAs and
 repositories. Removal is generic: it deletes exactly what the registry lists. Only `--purge` also deletes the
-module's `PURGE_PATH` matches.
+module's `PURGE_PATH` matches. A package that another recorded module has too stays until the last of them is removed.
+`mp` never runs `apt-get autoremove`, so `PACKAGE` names the packages that hold the software, not a metapackage (D96).
 
 ## Downloads
 
@@ -179,7 +181,7 @@ A module ships a script only to add behavior. All hooks are optional except the 
 | `installed.sh` | Detection | Exit 0 when installed, 1 when not; replaces the default check. Gets no `ANSWER_<NAME>` (D74) |
 | `pre-install.sh` | After download, before the strategy, on install and upgrade | Prepare (for example a vendor-specific key) |
 | `post-install.sh` | After the strategy, on install and upgrade | Extra steps (for example Lapce's tree-sitter grammars); `MP_ACTION` is `install` or `upgrade` |
-| `pre-remove.sh`, `post-remove.sh` | Around removal | Extra cleanup; `MP_PURGE` is `1` with `--purge` |
+| `pre-remove.sh`, `post-remove.sh` | Around removal | Extra cleanup, repeatable because a failed removal runs them again (D95). `MP_PURGE` is `1` with `--purge`; only then `post-remove.sh` deletes system data, such as a database (D92) |
 | `install.sh`, `upgrade.sh`, `remove.sh` | `STRATEGY=script` only | Full control |
 
 Hooks run with strict mode and receive `MP_ID`, `MP_ACTION`, `MP_PURGE`, `MP_VERSION`, `MP_DOWNLOAD_DIR`,
@@ -384,7 +386,7 @@ mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES,
 install.sh              curl | bash installer
 cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks,
-                        hook API, lock, sudo, report
+                        hook API, lock, sudo, report, purge
 lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
@@ -472,6 +474,19 @@ hand-written module count.
 7. Print the summary; exit non-zero when any module failed.
 
 `mp upgrade` runs steps 5 and 6 with the strategy's upgrade action and the recorded answers.
+
+## Remove flow
+
+1. Resolve arguments to IDs; a recorded ID wins over an alias (D64). An unknown argument stops the run with exit 2. Skip
+   modules that are not recorded.
+2. Load every target and build the plan: what the strategy recorded, the other packages that APT would remove, the
+   remove hooks and, with `--purge`, the matching purge paths. When a target failed up to here, stop: nothing is removed
+   (D90).
+3. Print the plan and confirm; `--purge` asks for the word `PURGE` (`-y` skips either).
+4. Take the lock (D14), then cache sudo.
+5. For each module: `pre-remove.sh`, strategy, the purge paths that were confirmed (D93), `post-remove.sh`, delete the
+   registry files. A failed module keeps them, so a second run can finish it.
+6. Print the summary; exit non-zero when any module failed. No `apt-get update` follows (D97).
 
 ## Milestones
 
