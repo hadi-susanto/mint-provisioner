@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# What installing modules would do: whether each one is installed, the action that follows, and its answers. Read-only.
+# What installing modules would do: whether each one is installed, the action that follows, and its answers. Changes
+# nothing, and asks only with --ask.
 
 if [[ -n "${__MP_DISPATCH_PLAN_LOADED:-}" ]]; then
     return 0
@@ -65,15 +66,19 @@ plan_detect() {
 }
 
 ##
-# plan_build <ids_name> <given_name> [--force]
+# plan_build <ids_name> <given_name> [--force] [--ask]
 #
-# Decides what installing each module would do, and finds its answers without asking. Call it in the shell whose EXIT
-# trap runs hook_cleanup.
+# Decides what installing each module would do, and finds its answers. Every module is detected before the answers of
+# the first one are resolved. Call it in the shell whose EXIT trap runs hook_cleanup.
 #
 # Parameters:
 #   ids_name      Indexed array of module IDs, loaded with resolve_load.
 #   given_name    Associative array filled by the answers_read_* functions.
 #   --force       Reinstall modules that are installed, instead of skipping them.
+#   --ask         Somebody is at the terminal: ask for the answers that are not given. A module that fails then ends the
+#                 function at once, before the first question when it is not about an answer (D89), and the results are
+#                 incomplete. mp plan never uses it; mp install does, unless --non-interactive is given or stdin is not
+#                 a terminal.
 #
 # Results (library-owned; callers must not modify them):
 #   PLAN_IDS        The planned modules, in the order of ids_name. A module that failed is left out.
@@ -82,7 +87,7 @@ plan_detect() {
 #   PLAN_MISSING    Keyed by ID: the questions that need an answer and have none, newline-joined; empty without any.
 #
 # Returns:
-#   1 when a module failed (logged).
+#   1 when a module failed (logged), or the user cancelled a prompt.
 #   2 when an option is unknown.
 #
 # shellcheck disable=SC2034,SC2178 # callers read the PLAN_* arrays
@@ -91,12 +96,10 @@ plan_build() {
     local _given_name="$2"
     shift 2
 
-    local -A plan_answers
-    local -a plan_missing
+    local -a _targets=()
+    local -a _resolve_args=()
     local _force=0
     local module_id
-    local _name
-    local _status
     local _failed=0
 
     PLAN_IDS=()
@@ -107,6 +110,7 @@ plan_build() {
     while (( $# > 0 )); do
         case "$1" in
             --force) _force=1 ;;
+            --ask) _resolve_args=(--ask) ;;
             *)
                 log_error "plan_build: unknown option $1"
 
@@ -118,50 +122,59 @@ plan_build() {
     done
 
     for module_id in "${ids_ref[@]}"; do
-        # The strategy of the catalog, which would install the module; plan_detect checks the recorded one, which can
-        # differ.
-        if ! strategy_check "$module_id" "${MODULE_STRATEGY[$module_id]}"; then
+        if __plan_find_action "$module_id" "$_force"; then
+            _targets+=("$module_id")
+        else
             _failed=1
-            continue
         fi
+    done
 
-        _status=0
-        plan_detect "$module_id" || _status=$?
+    if (( _failed && ${#_resolve_args[@]} > 0 )); then
+        return 1
+    fi
 
-        if (( _status > 1 )); then
-            _failed=1
-            continue
-        fi
-
-        if (( _status == 0 && ! _force )); then
+    for module_id in "${_targets[@]}"; do
+        if [[ "${PLAN_ACTION[$module_id]}" == "skip" ]]; then
             __plan_warn_given "$module_id" "$_given_name"
-            PLAN_IDS+=("$module_id")
-            PLAN_ACTION[$module_id]=skip
             PLAN_MISSING[$module_id]=""
-            continue
-        fi
+        elif ! __plan_find_answers "$module_id" "$_given_name" "${_resolve_args[@]}"; then
+            if (( ${#_resolve_args[@]} > 0 )); then
+                return 1
+            fi
 
-        if ! answers_resolve "$module_id" "$_given_name" plan_answers plan_missing; then
             _failed=1
             continue
         fi
 
         PLAN_IDS+=("$module_id")
-        PLAN_ACTION[$module_id]=install
-
-        if (( _status == 0 )); then
-            PLAN_ACTION[$module_id]=reinstall
-        fi
-
-        for _name in "${!plan_answers[@]}"; do
-            PLAN_ANSWERS["$module_id.$_name"]="${plan_answers[$_name]}"
-        done
-
-        printf -v _name '%s\n' "${plan_missing[@]}"
-        PLAN_MISSING[$module_id]="${_name%$'\n'}"
     done
 
     return "$_failed"
+}
+
+##
+# plan_answers <id> <answers_name>
+#
+# Copies the answers of one module out of the plan.
+#
+# Parameters:
+#   id              Module ID from PLAN_IDS.
+#   answers_name    Associative array to fill, reset first, keyed by question name.
+#
+# shellcheck disable=SC2034,SC2178 # answers_ref fills the caller's array
+plan_answers() {
+    local module_id="$1"
+    local -n answers_ref="$2"
+
+    local _name
+
+    answers_ref=()
+
+    while IFS= read -r _name; do
+        if [[ -n "$_name" && -n "${PLAN_ANSWERS[$module_id.$_name]+set}" ]]; then
+            answers_ref["$_name"]="${PLAN_ANSWERS[$module_id.$_name]}"
+        fi
+    done <<< "${QUESTION_NAMES[$module_id]:-}"
 }
 
 ##
@@ -215,6 +228,67 @@ plan_print() {
     elif (( ${#rows[@]} > 0 )); then
         printf '%s\n' "${rows[@]}"
     fi
+}
+
+# Detects a module and sets its PLAN_ACTION: __plan_find_action <id> <force>. Returns 1 when that fails (logged).
+__plan_find_action() {
+    local module_id="$1"
+    local force="$2"
+
+    local status=0
+
+    # The strategy of the catalog, which would install the module; plan_detect checks the recorded one, which can
+    # differ.
+    strategy_check "$module_id" "${MODULE_STRATEGY[$module_id]}" || return 1
+
+    plan_detect "$module_id" || status=$?
+
+    if (( status > 1 )); then
+        return 1
+    fi
+
+    if (( status == 1 )); then
+        PLAN_ACTION[$module_id]=install
+    elif (( force )); then
+        PLAN_ACTION[$module_id]=reinstall
+    else
+        PLAN_ACTION[$module_id]=skip
+    fi
+}
+
+##
+# __plan_find_answers <id> <given_name> [--ask]
+#
+# Fills PLAN_ANSWERS and PLAN_MISSING for a module. When no answer is missing, it also checks that every required key of
+# module.conf has a value left, which would otherwise fail only during the install.
+#
+# Returns:
+#   1 when the module failed (logged), or the user cancelled a prompt.
+#
+# shellcheck disable=SC2034 # found_config is filled and read through namerefs
+__plan_find_answers() {
+    local module_id="$1"
+    local _given_name="$2"
+    shift 2
+
+    local -A found_answers
+    local -a found_missing
+    local -A found_config
+    local _name
+
+    answers_resolve "$module_id" "$_given_name" found_answers found_missing "$@" || return 1
+
+    if [[ -n "${QUESTION_NAMES[$module_id]:-}" ]] && (( ${#found_missing[@]} == 0 )); then
+        module_load "$module_id" found_config || return 1
+        answers_substitute "$module_id" found_config found_answers || return 1
+    fi
+
+    for _name in "${!found_answers[@]}"; do
+        PLAN_ANSWERS["$module_id.$_name"]="${found_answers[$_name]}"
+    done
+
+    printf -v _name '%s\n' "${found_missing[@]}"
+    PLAN_MISSING[$module_id]="${_name%$'\n'}"
 }
 
 # Runs installed.sh and returns 0, 1 or 2 as plan_detect does. It gets no answers, because reading them needs jq (D74),
