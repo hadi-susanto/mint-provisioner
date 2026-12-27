@@ -3,7 +3,7 @@
 How `mp` finds the answer to each question of a module. The questions are declared in `questions.json`, described in
 [`questions.md`](questions.md).
 
-**Status:** used by `mp questions` and `mp plan`; `mp install` (02g) follows.
+**Status:** used by `mp questions`, `mp plan` and `mp install`.
 
 ## Where an answer comes from
 
@@ -70,6 +70,15 @@ with a warning. A recorded one is ignored silently.
 [WARN] [mysql] the answer given for PORT is not used: the other answers skip this question
 ```
 
+### Prompts
+
+`mp install` on a terminal asks every question that no option or answers file answers, also in a reinstall (D63).
+`--non-interactive` turns that off; a question that still has no answer is then an error.
+
+- The prompt starts from the recorded answer, else from the default. Enter takes it.
+- A refused reply shows the reason, and the prompt starts again from that reply.
+- Ctrl-D cancels. Nothing has been installed yet.
+
 ### Recorded answers
 
 - Every answer is recorded, except those of `secret` questions and questions without an answer.
@@ -94,9 +103,9 @@ parameters and return values.
   v                    v                    v
 given
   |
-  |  answers_resolve
+  |  answers_resolve [--ask]
   |    per question, in file order: does `when` ask it?
-  |      yes: given, else recorded, else default, else missing
+  |      yes: given, else the prompt with --ask, else recorded, else default, else missing
   |      no:  default, else no answer
   v
 answers, missing
@@ -106,7 +115,8 @@ answers, missing
   +--> answers_record       what the registry stores, without secrets
 ```
 
-Nothing here prompts. `mp install` asks for the missing answers, and the read-only commands show them as missing (D61).
+Only `answers_resolve --ask` prompts, through `prompt.sh`. The read-only commands show a missing answer as
+missing (D61).
 
 ### Arrays
 
@@ -129,7 +139,8 @@ absent from `answers`.
 | `answers_read_file <file> <targets_name> <given_name>` | Adds the answers of an `--answers` file |
 | `answers_read_set <text> <targets_name> <given_name>` | Adds one `--set`; called after the file, so it wins |
 | `answers_read_secret <text> <targets_name> <given_name>` | Adds one `--set-file` |
-| `answers_resolve <id> <given_name> <answers_name> <missing_name>` | Finds the answer to each question of one module |
+| `answers_resolve <id> <given_name> <answers_name> <missing_name> [--ask]` | Finds the answer to each question of one module |
+| `answers_is_listed <id> <NAME> <value>` | Checks a recorded answer or a default against the choices listed now |
 | `answers_substitute <id> <config_name> <answers_name>` | Replaces `{NAME}` in a loaded `module.conf` |
 | `answers_env <id> <answers_name> <env_name>` | Adds `ANSWER_<NAME>` to a hook environment |
 | `answers_record <id> <answers_name> <recorded_name>` | Selects the answers to store in the registry |

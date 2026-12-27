@@ -14,6 +14,7 @@ Usage: mp <command> [options]
 Commands:
   help       Show this overview or the help of a command
   info       Show the details of modules
+  install    Install modules
   list       List the modules
   plan       Show what installing modules would do
   questions  Show what installing modules would ask
@@ -70,6 +71,35 @@ the recorded version differ when the module was updated without mp.
 
 Exit status: 1 when a module asked for is invalid or its installed state cannot be found out, 2 on a usage error or a
 module that is not found.
+EOF
+}
+
+__print_install_help() {
+    cat <<'EOF'
+Usage: mp install <id|alias>... [-y] [--non-interactive] [--force] [--set <id>.<name>=<value>]...
+                  [--set-file <id>.<name>=<path>]... [--answers <file>]
+
+Installs modules. Asks their questions, shows the plan, and starts after a confirmation. 'mp plan' shows the plan only.
+
+Options:
+  -y, --yes                    Do not ask for the confirmation
+  --non-interactive            Do not ask anything; needs -y, and an answer for every question
+  --force                      Install modules that are already installed again
+  --set <id>.<name>=<value>    Use this answer; may repeat, and wins over --answers
+  --set-file <id>.<name>=<path>
+                               Use the first line of a file as the answer to a secret; may repeat
+  --answers <file>             Use the answers of a JSON file: { "<id>": { "<NAME>": <value> } }
+  -h, --help                   Show this help
+
+--non-interactive covers only the questions of mp: APT, debconf and dpkg may still ask. APT removes installed packages
+that conflict with the new ones, and the plan cannot show them. Packages are downloaded with apt-fast when it is
+installed.
+
+Nothing is installed when a module has a problem before the confirmation. After it, a module that fails does not stop
+the others.
+
+Exit status: 1 when a module fails, the confirmation is refused or a prompt is cancelled, 2 on a usage error, a wrong or
+missing answer, a module that is not found, or no terminal to ask for the confirmation, 130 after Ctrl-C.
 EOF
 }
 
@@ -137,6 +167,9 @@ __print_command_help() {
             ;;
         info)
             __print_info_help
+            ;;
+        install)
+            __print_install_help
             ;;
         list)
             __print_list_help

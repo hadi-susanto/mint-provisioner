@@ -1,0 +1,85 @@
+# Hooks
+
+A hook is a script that a module ships next to its `module.conf`, for what a strategy cannot do. Most modules need none.
+
+**Status:** `installed.sh`, `choices.sh`, `pre-install.sh` and `post-install.sh` run. The remove hooks follow in 02h,
+and `resolve.sh` and the hooks of `STRATEGY=script` in 04.
+
+| Hook | Runs | Purpose |
+|---|---|---|
+| `installed.sh` | Whenever `mp` checks whether the module is installed | Exit 0 when it is installed, 1 when it is not; replaces the default check. Gets no answers (D74) |
+| `choices.sh` | To list the choices of a question | See [`questions.md`](questions.md#choicessh) |
+| `pre-install.sh` | In `mp install`, before the PPA or repository is added | Prepare the system, such as answering a `debconf` question in advance |
+| `post-install.sh` | In `mp install`, after the packages are installed | Extra steps |
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+sudo usermod -aG docker "$USER"
+```
+
+## Rules
+
+- A hook is its own Bash process and starts with `set -euo pipefail`. It cannot change `mp` or another hook.
+- It never prompts: its stdin is empty. Ask with [`questions.json`](questions.md) instead.
+- It runs as the user. `mp` holds `sudo` during an install, so `sudo` in `pre-install.sh` and `post-install.sh` does not
+  ask for the password. `installed.sh` and `choices.sh` never use it.
+- An exit status other than 0 fails the module: its repository is put back and it is not recorded. The other modules
+  continue.
+- It cannot run `mp install` or `mp remove`, because its own run holds the lock (D14).
+- A program that it leaves running must close its output and descriptor 3, or `mp` waits for it:
+  `my-daemon </dev/null >/dev/null 2>&1 3>&- &`.
+
+## Environment
+
+Every path is absolute.
+
+| Variable | Value |
+|---|---|
+| `MP_ID` | Module ID |
+| `MP_ACTION` | `install` (also for a reinstall), `detect` in `installed.sh`, `choices` in `choices.sh` |
+| `MP_PURGE` | `0`; `1` only in the remove hooks, with `--purge` |
+| `MP_LIB` | The libraries of `mp` |
+| `MP_MODULE_DIR` | The module's folder, for files it ships |
+| `MP_WORK_DIR` | A private temporary folder and the current directory of the hook; `mp` deletes it at the end |
+| `MP_INSTALL_DIR`, `MP_BIN_DIR` | Where programs and links go, `~/.local/opt` and `~/.local/bin` by default |
+| `MP_SYSTEM_ROOT` | Empty; in tests, the prefix of every system path |
+| `ANSWER_<NAME>` | In the install hooks, the answer to each question as text; empty without an answer |
+| `HOOK_<NAME>` | A variable that an earlier hook sent with `mp_set` |
+
+## Sharing data between hooks
+
+The hooks of one module can share data during one run. Another module never sees it, and nothing is recorded.
+
+**Variables:** `mp_set <NAME> <value>` gives a variable to the later hooks. A name has uppercase letters, digits and
+`_`; the value may be any text.
+
+```bash
+# pre-install.sh
+source "$MP_LIB/core/hook-api.sh"
+
+mp_set OLD_PORT "$(cat /etc/my-tool/port)"
+```
+
+```bash
+# post-install.sh
+printf 'The port was %s\n' "$HOOK_OLD_PORT"
+```
+
+- The last value of a name wins.
+- Call it in the hook itself, not inside `sudo bash -c`, because `sudo` closes the descriptor it uses.
+- It is an error in `installed.sh` and `choices.sh`, which have no later hook.
+
+**Files:** every hook of the module starts in the same `MP_WORK_DIR`.
+
+## How it works
+
+This part is for contributors. The code is in `lib/core/hooks.sh` and `lib/core/hook-api.sh`.
+
+```text
+pre-install.sh --mp_set, descriptor 3--> mp (array in memory) --HOOK_<NAME>--> post-install.sh
+```
+
+`hook_run --vars` opens descriptor 3 on a pipe and adds what arrives to the module's environment (D57). The values are
+data: never evaluated and never logged. Without `--vars` the descriptor is closed.

@@ -12,6 +12,55 @@ means the clone's folder, and a value that is not a folder is an error.
 | `MP_MODULES` | `modules/` of the clone |
 | `MP_CATEGORIES` | `categories/` of the clone |
 
+## `mp install`
+
+```
+mp install <id|alias>... [-y] [--non-interactive] [--force] [--set <id>.<name>=<value>]...
+           [--set-file <id>.<name>=<path>]... [--answers <file>]
+```
+
+Installs modules: it asks their questions, shows the plan as [`mp plan`](#mp-plan) does, and starts after a
+confirmation.
+
+```
+ID      ACTION   SOURCE  STRATEGY  ANSWERS
+htop    skip     native  package   -
+vscode  install  apt     package   CHANNEL=code
+Install? [y/N] y
+...
+ID      RESULT   DETAIL
+htop    SKIPPED  already installed
+vscode  OK       1.107.0-1765000000
+```
+
+| Option | Meaning |
+|---|---|
+| `-y`, `--yes` | Do not ask for the confirmation. Questions are still asked on a terminal |
+| `--non-interactive` | Do not ask anything. Needs `-y`, and an answer for every question |
+| `--force` | Install modules that are already installed again |
+| `--set`, `--set-file`, `--answers` | Give answers; see [`answers.md`](answers.md) |
+
+- **Before the confirmation, one problem stops everything** (D89): a broken module, a failed check or a missing answer.
+  Fix it or leave the module out.
+- **After it, a module that fails does not stop the others.** Its repository is put back and it is not recorded;
+  packages that were installed stay. The last column names the step that failed.
+- **Ctrl-C** ends the whole run with status 130 and puts the repository of the current module back.
+- **A reinstall can choose another package.** `mp` does not remove the old one, and keeps it in its record while it is
+  installed.
+- `sudo` is asked for once, after the confirmation. Do not run `mp` itself with `sudo`. A second `mp install` at the
+  same time is refused.
+
+> **APT may remove packages.** When a new package conflicts with installed ones, APT removes those without asking:
+> `mariadb-server` removes `mysql-community-server`. The plan cannot show it. APT lists them in its output.
+
+> **APT may ask.** `--non-interactive` covers only the questions of `mp`. The packages themselves may still ask through
+> `debconf` or `dpkg` (D82).
+
+Packages are downloaded with `apt-fast` when it is installed, else with `apt-get` (D88). When `apt-fast` reports that it
+is already running although it is not, delete the lock file that it names.
+
+Only modules with `STRATEGY=package` can be installed so far.
+
 ## `mp list`
 
 ```
@@ -82,7 +131,7 @@ mp plan <id|alias>... [--force] [--set <id>.<name>=<value>]... [--set-file <id>.
         [--porcelain]
 ```
 
-Shows what `mp install` would do with the same arguments. It never asks and changes nothing.
+Shows what `mp install` would do with the same answers and `--force`. It never asks and changes nothing.
 
 ```
 ID            ACTION   SOURCE  STRATEGY  ANSWERS
@@ -170,6 +219,15 @@ choices that `choices.sh` prints and the current default in its JSON type:
 | 0 | Success | Every module asked for was shown | Every module asked for was read |
 | 1 | A module of the catalog is invalid or `--installed` cannot check one (the others are still listed), or a catalog folder is wrong | A module asked for is invalid (the others are still shown), its category file is broken, its installed state cannot be found out, or a catalog folder is wrong | A module asked for has an error (the others are still shown), an answer cannot be checked (nothing is shown), `jq` is missing, or a catalog folder is wrong |
 | 2 | Usage error or unknown category | Usage error, or a module that is not found (nothing is shown) | Usage error, a wrong answer, or a module that is not found (nothing is shown) |
+
+`mp install` has its own:
+
+| Status | `mp install` |
+|---|---|
+| 0 | Every module was installed, or already was |
+| 1 | A module failed, before or after the confirmation; the confirmation was refused or a prompt cancelled; `mp` runs as root, another run is in progress, or `sudo` was refused |
+| 2 | Usage error, a wrong or missing answer, a module that is not found, or a confirmation without a terminal and without `-y` |
+| 130 | Ctrl-C |
 
 Errors go to stderr. `mp info`, `mp questions` and `mp plan` also log other invalid modules of the catalog, without
 changing their exit status.

@@ -20,6 +20,10 @@ readonly __APT_LISTS_STAMP=/var/lib/apt/lists/partial
 # Age in seconds after which the package lists are old: 7 days.
 readonly __APT_LISTS_MAX_AGE=604800
 
+# Program for the Bash that __apt_run starts with sudo: runs its arguments, and exits with 130 after Ctrl-C.
+# shellcheck disable=SC2016 # expanded by that Bash
+readonly __APT_RUN='interrupted=0; trap "interrupted=1" INT; "$@"; status=$?; exit "$(( interrupted ? 130 : status ))"'
+
 # 1 when the configured sources changed since the last update.
 declare -g __APT_STALE=0
 
@@ -58,14 +62,15 @@ apt_require() {
 ##
 # apt_install <id> <package>...
 #
-# Installs packages with sudo. Does nothing without packages.
+# Installs packages with sudo, with apt-fast when the user has it (D88). APT removes packages that conflict with them.
+# Does nothing without packages.
 #
 # Parameters:
 #   id         Module ID, for messages.
 #   package    Package name.
 #
 # Returns:
-#   1 when apt-get fails (logged).
+#   1 when apt-get or apt-fast fails (logged).
 #
 apt_install() {
     local module_id="$1"
@@ -187,7 +192,7 @@ apt_update_if_needed() {
     __APT_UPDATED=1
     log_info "updating the APT package lists"
 
-    if ! sudo apt-get update; then
+    if ! __apt_run apt-get update; then
         log_warn "apt-get update failed; continuing with the package lists that APT has"
     fi
 }
@@ -205,23 +210,55 @@ __apt_lists_old() {
     (( now - modified > __APT_LISTS_MAX_AGE ))
 }
 
+##
+# __apt_run <command> [arg...]
+#
+# Runs a command with sudo. sudo gives it a terminal of its own (use_pty, the default since 1.9.14), so Ctrl-C reaches
+# only the command, and apt-fast even turns it into a normal failure. The Bash in between notices it, and mp then gets
+# the signal that it missed.
+#
+# Returns:
+#   The status of the command, or 130 after Ctrl-C when the caller has no trap that ends it.
+#
+__apt_run() {
+    local status=0
+
+    sudo bash -c "$__APT_RUN" mp "$@" || status=$?
+
+    if (( status == 130 )); then
+        kill -INT "$$"
+    fi
+
+    return "$status"
+}
+
 # Runs apt-get <install|remove|purge> for the packages.
 __apt_change() {
     local module_id="$1"
     local action="$2"
     shift 2
 
+    local program=apt-get
+    local -a command=(apt-get)
+
     if (( $# == 0 )); then
         return 0
     fi
 
+    # apt-fast only downloads faster, so it is of no use for a removal. Its configuration may name another package
+    # manager than apt-get.
+    if [[ "$action" == "install" ]] && command -v apt-fast >/dev/null 2>&1; then
+        program=apt-fast
+        command=(env _APTMGR=apt-get apt-fast)
+    fi
+
     # -y answers only APT's own question, which the confirmed plan of mp covers. Without the timeout, apt-get fails at
     # once while the Update Manager holds the lock.
-    if sudo apt-get "$action" -y -o DPkg::Lock::Timeout=120 -- "$@"; then
+    if __apt_run "${command[@]}" "$action" -y -o DPkg::Lock::Timeout=120 -- "$@"; then
         return 0
     fi
 
-    log_error "[$module_id] apt-get $action failed: $*"
+    log_error "[$module_id] $program $action failed: $*"
 
     if [[ ! -t 0 ]]; then
         log_error "[$module_id] if a package asked a question that nobody could answer, run in a terminal:" \

@@ -153,7 +153,7 @@ module's `PURGE_PATH` matches.
 
 ## Downloads
 
-`aria2c` and `curl` are both required; there is no fallback between them.
+`aria2c` and `curl` have separate jobs; there is no fallback between them.
 
 - **`aria2c` downloads every artifact** (`.deb`, archives, binaries, `ASSET_EXTRA`, `EXTRA_URL`): several connections,
   resume (`-c`), redirects. Files land in `MP_CACHE_DIR`.
@@ -161,7 +161,10 @@ module's `PURGE_PATH` matches.
   `aria2c` cannot write to stdout, so it never replaces these.
 - **Checksums are verified by `mp`** with `sha256sum`, not by `aria2c --checksum`, so every source gets the same check
   and the same error message.
-- `mp install`, `mp upgrade` and `mp doctor` fail when either tool is missing and point to `install.sh`.
+- A missing tool is an error only for a module that needs it: `aria2c` when it downloads a file, `curl` when it reads
+  text. `mp doctor` checks both.
+- APT downloads its own packages. `mp` runs `apt-fast` instead of `apt-get` for installs and upgrades when the user has
+  it (D88).
 
 SourceForge is not a source. A module whose file is hosted there uses `SOURCE=external` and a `resolve.sh`.
 
@@ -380,15 +383,16 @@ CLAUDE.md               agent context: doc map, layout, validation
 mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES, MP_CATEGORIES; execs cmd/main.sh
 install.sh              curl | bash installer
 cmd/                    one script per command; cmd/main.sh routes explicitly
-lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks, lock,
-                        sudo
+lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks,
+                        hook API, lock, sudo, report
 lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts
 lib/strategy/           package, deb, archive, binary, pipx, git, script
 lib/vendor/             shared resolvers: jetbrains, hashicorp
-lib/dispatch/           picks the strategy or source of a module: plan (detection, install plan)
+lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), plan (detection,
+                        install plan)
 categories/             <category-id>.conf: NAME, DESCRIPTION, ICON
 modules/<id>/           module.conf, optional questions.json and hooks
 ui/mp-ui                whiptail frontend
@@ -460,9 +464,9 @@ hand-written module count.
 1. Resolve arguments to IDs (ID or alias); an unknown argument stops the run with exit 2. Load and validate each
    `module.conf`.
 2. Detect installed modules; skip them unless `--force`.
-3. Resolve every answer and substitute placeholders.
+3. Resolve every answer and substitute placeholders. When a target failed up to here, stop: nothing is installed (D89).
 4. Print the plan and confirm (`-y` skips).
-5. Cache sudo.
+5. Take the lock (D14), then cache sudo.
 6. For each module: resolve the source, download and verify, `pre-install.sh`, strategy, `post-install.sh`, write
    the registry. Framework cleanup always runs, also after a failure.
 7. Print the summary; exit non-zero when any module failed.

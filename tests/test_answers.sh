@@ -396,4 +396,163 @@ ANSWER_TOOLS=
 MP_ID=mysql' "$(__print env)"
 }
 
+# Resolves the answers of the mysql or vscode module with --ask on a pseudo-terminal, and prints them as NAME=<value>
+# lines after "status=<n>": __ask <steps_name> <id> [NAME value]... The pairs are given answers.
+__ask() {
+    local ask_steps_name="$1"
+    shift
+
+    cat > "$SANDBOX/ask.sh" <<'EOF'
+set -euo pipefail
+source "$MP_LIB/core/answers.sh"
+trap hook_cleanup EXIT
+declare -A given=() answers=()
+declare -a missing=()
+id="$1"
+shift
+while (( $# > 0 )); do
+    given["$id.$1"]="$2"
+    shift 2
+done
+questions_load "$id"
+status=0
+answers_resolve "$id" given answers missing --ask || status=$?
+printf 'status=%s\n' "$status"
+for name in "${!answers[@]}"; do
+    printf '%s=<%s>\n' "$name" "${answers[$name]}"
+done | sort
+printf 'missing=<%s>\n' "${missing[*]}"
+EOF
+
+    run_dialog "$ask_steps_name" bash "$SANDBOX/ask.sh" "$@"
+}
+
+# Checks what __ask printed after the prompts.
+__assert_asked() {
+    assert_status 0
+    assert_eq "$1" "status=${RUN_STDOUT##*status=}"
+}
+
+test_ask_covers_every_type_and_when() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=(
+        "[mysql] Other port? [y/N] " $'y\n'
+        "[mysql] Port: 3306" $'\x154000\n'
+        "[mysql] Socket: " $'/run/a b\n'
+        "Numbers, separated by spaces (empty for none): " $'2 1\n'
+        "[mysql] Theme: " $'dark\n'
+        "[mysql] Password: " $'hunter2\n'
+        "[mysql] Password (again): " $'hunter2\n'
+    )
+
+    __setup
+    __ask steps mysql
+
+    __assert_asked "status=0
+CUSTOM_PORT=<1>
+PASSWORD=<hunter2>
+PORT=<4000>
+SHELL_THEME=<dark>
+SOCKET=</run/a b>
+TOOLS=<shell,router>
+missing=<>"
+}
+
+test_ask_skips_given_answers_and_unasked_questions() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("Other port? [y/N] " $'n\n' "for none): " $'\n')
+
+    __setup
+    __ask steps mysql PASSWORD hunter2
+
+    # "No" is an answer, not a cancel.
+    __assert_asked "status=0
+CUSTOM_PORT=<0>
+PASSWORD=<hunter2>
+PORT=<3306>
+TOOLS=<>
+missing=<>"
+}
+
+test_ask_starts_from_the_recorded_answer() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("Number [2]: " $'\n')
+
+    __setup
+    __record vscode CHANNEL code-insiders
+    __ask steps vscode
+    __assert_asked $'status=0\nCHANNEL=<code-insiders>\nmissing=<>'
+
+    # Without --ask it is used as it is.
+    answers_resolve vscode given answers missing
+    assert_eq CHANNEL=code-insiders "$(__print answers)"
+}
+
+test_ask_repeats_from_the_refused_reply() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=(
+        "Port: 3306" $'\x1580\n' "PORT must be at least 1024." "" "[mysql] Port: 80" $'80\n'
+        "for none): " $'\n'
+        "Password: " $'short\n' "(again): " $'short\n' "PASSWORD must have at least 6 characters." ""
+        "Password: " $'\n' "(again): " $'\n' "PASSWORD must not be empty." ""
+        "Password: " $'longer\n' "(again): " $'longer\n'
+    )
+
+    __setup
+    __ask steps mysql CUSTOM_PORT 1
+
+    __assert_asked "status=0
+CUSTOM_PORT=<1>
+PASSWORD=<longer>
+PORT=<8080>
+TOOLS=<>
+missing=<>"
+    assert_not_contains "$RUN_STDOUT" short
+}
+
+test_ask_ends_when_the_user_cancels() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("Other port? [y/N] " $'\x04')
+
+    __setup
+    __ask steps mysql
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "cancelled"
+    assert_contains "$RUN_STDOUT" "status=1"
+}
+
+test_ask_drops_a_default_that_choices_sh_does_not_list() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("CHANNEL has no default: beta is not among the choices any more" "" "Number: " $'\n'
+        "Enter a number from 1 to 2." "" "Number: " $'2\n')
+
+    __setup
+    printf '%s\n' '{ "questions": [ { "name": "CHANNEL", "type": "choice", "prompt": "Channel?" } ] }' \
+        > "$MP_MODULES/vscode/questions.json"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nprintf "one\\tOne\\ntwo\\tTwo\\n"\n' \
+        > "$MP_MODULES/vscode/choices.sh"
+    __record vscode CHANNEL beta
+    __ask steps vscode
+    __assert_asked $'status=0\nCHANNEL=<two>\nmissing=<>'
+
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 3\n' > "$MP_MODULES/vscode/choices.sh"
+    # shellcheck disable=SC2034 # read through a nameref
+    steps=()
+    __ask steps vscode
+    assert_contains "$RUN_STDOUT" "[vscode] choices.sh CHANNEL failed with status 3"
+    assert_contains "$RUN_STDOUT" "status=1"
+}
+
+test_ask_without_a_terminal_and_unknown_options_fail() {
+    __setup
+
+    run_cmd answers_resolve vscode given answers missing --ask
+    assert_status 1
+    assert_eq "[ERR ] [vscode] cannot ask for CHANNEL without a terminal" "$RUN_STDERR"
+
+    run_cmd answers_resolve vscode given answers missing --prompt
+    assert_status 2
+}
+
 run_tests

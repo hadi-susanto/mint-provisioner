@@ -354,4 +354,19 @@ test_wrong_options_are_logged() {
     __assert_misuse "the default x is not among the choices" ask_multi "${__CHOICES[@]}" --default "code,x"
 }
 
+# shellcheck disable=SC2016 # expanded by the inner bash
+test_print_shows_text_wherever_the_output_goes() {
+    use_lib core/prompt.sh
+
+    run_tty "" bash -c 'source "$MP_LIB/core/prompt.sh"; prompt_print $'"'one\ntwo'"' > out 2> err'
+    assert_status 0
+    assert_eq $'one\ntwo' "$RUN_STDOUT"
+    assert_file out --content ""
+    assert_file err --content ""
+
+    run_cmd prompt_print text
+    assert_status 2
+    assert_eq "" "$RUN_STDOUT$RUN_STDERR"
+}
+
 run_tests

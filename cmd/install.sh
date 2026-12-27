@@ -1,0 +1,451 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# mp install: installs modules. Everything that can be known before the system changes is checked and asked first (D89);
+# after the confirmation, a module that fails does not stop the others (D24).
+
+# shellcheck source=/dev/null
+source "$MP_LIB/core/log.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/category.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/module.sh"
+# shellcheck source=lib/core/resolver.sh
+source "$MP_LIB/core/resolver.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/registry.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/hooks.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/answers.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/prompt.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/lock.sh"
+# shellcheck source=lib/core/sudo.sh
+source "$MP_LIB/core/sudo.sh"
+# shellcheck source=lib/core/report.sh
+source "$MP_LIB/core/report.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/dispatch/strategy.sh"
+# shellcheck source=lib/dispatch/plan.sh
+source "$MP_LIB/dispatch/plan.sh"
+
+# Module that is being installed and its work directory, for the EXIT trap; empty between two modules.
+declare -g __INSTALL_ID=""
+declare -g __INSTALL_WORK_DIR=""
+
+##
+# __parse_args <options_name> <args_name> <sets_name> <secrets_name> [arg...]
+#
+# Stores the switches in options[HELP], options[YES], options[SILENT] (--non-interactive) and options[FORCE] (1 or 0),
+# the file in options[FILE] (empty when not given), the targets in args, and the --set and --set-file values, which may
+# repeat, in sets and secrets.
+#
+# Returns:
+#   2 on an unknown option, --answers given twice, or a value that is missing, empty or starts with -.
+#
+# shellcheck disable=SC2034,SC2153 # the namerefs fill the caller's arrays
+__parse_args() {
+    local -n options_ref="$1"
+    local -n args_ref="$2"
+    local -n sets_ref="$3"
+    local -n secrets_ref="$4"
+    shift 4
+
+    options_ref=(
+        [HELP]=0
+        [YES]=0
+        [SILENT]=0
+        [FORCE]=0
+        [FILE]=""
+    )
+
+    args_ref=()
+    sets_ref=()
+    secrets_ref=()
+
+    while (( $# > 0 )); do
+        case "$1" in
+            -h | --help)
+                options_ref[HELP]=1
+                ;;
+            -y | --yes)
+                options_ref[YES]=1
+                ;;
+            --non-interactive)
+                options_ref[SILENT]=1
+                ;;
+            --force)
+                options_ref[FORCE]=1
+                ;;
+            --answers | --set | --set-file)
+                if [[ "$1" == "--answers" && -n "${options_ref[FILE]}" ]]; then
+                    log_error "Option $1 is given twice. Run 'mp help install' for usage."
+
+                    return 2
+                fi
+
+                if (( $# < 2 )) || [[ -z "$2" || "$2" == -* ]]; then
+                    log_error "Option $1 needs a value. Run 'mp help install' for usage."
+
+                    return 2
+                fi
+
+                case "$1" in
+                    --answers) options_ref[FILE]="$2" ;;
+                    --set) sets_ref+=("$2") ;;
+                    --set-file) secrets_ref+=("$2") ;;
+                esac
+
+                shift
+                ;;
+            -*)
+                log_error "Unknown option: $1. Run 'mp help install' for usage."
+
+                return 2
+                ;;
+            *)
+                args_ref+=("$1")
+                ;;
+        esac
+
+        shift
+    done
+}
+
+# Returns 2 when there is no target.
+# shellcheck disable=SC2178 # args_ref is a nameref
+__validate_options() {
+    local -n args_ref="$1"
+
+    if (( ${#args_ref[@]} == 0 )); then
+        log_error "No module given. Run 'mp help install' for usage."
+
+        return 2
+    fi
+}
+
+# Runs from the EXIT trap, also after Ctrl-C in the middle of a module. The undo comes first: it needs the copies in the
+# work directory.
+__cleanup() {
+    # A second Ctrl-C must not stop the undo.
+    trap '' INT
+
+    if [[ -n "$__INSTALL_ID" ]]; then
+        log_warn "[$__INSTALL_ID] interrupted"
+        strategy_undo "$__INSTALL_ID" "$__INSTALL_WORK_DIR" || true
+    fi
+
+    sudo_stop
+    hook_cleanup
+}
+
+# Returns 2 when a planned module has a question without an answer (logged).
+__check_missing() {
+    local module_id
+    local name
+    local failed=0
+
+    for module_id in "${PLAN_IDS[@]}"; do
+        while IFS= read -r name; do
+            if [[ -z "$name" ]]; then
+                continue
+            fi
+
+            failed=2
+
+            if [[ "${QUESTION_TYPE[$module_id.$name]}" == "secret" ]]; then
+                log_error "[$module_id] $name has no answer; use --set-file $module_id.$name=<path>"
+            else
+                log_error "[$module_id] $name has no answer; use --set $module_id.$name=<value>"
+            fi
+        done <<< "${PLAN_MISSING[$module_id]}"
+    done
+
+    return "$failed"
+}
+
+# Returns 1 when every planned module is skipped.
+__has_work() {
+    local module_id
+
+    for module_id in "${PLAN_IDS[@]}"; do
+        if [[ "${PLAN_ACTION[$module_id]}" != "skip" ]]; then
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+##
+# __confirm <ask>
+#
+# Asks whether to install the plan that was printed. With ask 0, there is nobody to ask.
+#
+# Returns:
+#   1 when the user says no or cancels, 2 when nobody can be asked (logged).
+#
+# shellcheck disable=SC2119 # plan_print takes no arguments here
+__confirm() {
+    local ask="$1"
+
+    local confirmed=0
+    local status=0
+
+    if (( ask )); then
+        # The plan went to a file or a pipe, so the user has not seen it (D81).
+        if [[ ! -t 1 ]]; then
+            prompt_print "$(plan_print)" || status=$?
+        fi
+
+        if (( status == 0 )); then
+            ask_confirm "Install?" confirmed --default 0 || status=$?
+        fi
+    else
+        status=2
+    fi
+
+    if (( status == 2 )); then
+        log_error "cannot ask for the confirmation; use -y to install without it"
+
+        return 2
+    fi
+
+    if (( ! confirmed )); then
+        log_info "nothing was installed"
+
+        return 1
+    fi
+}
+
+##
+# __install_module <id> <detail_name>
+#
+# Installs one module of the plan and records it. After a failure, the strategy undoes its changes and the registry
+# stays as it was.
+#
+# Parameters:
+#   id             Module ID.
+#   detail_name    Variable to fill with the installed version, or with the step that failed.
+#
+# Returns:
+#   1 when a step fails (logged).
+#
+# shellcheck disable=SC2034 # detail_ref fills the caller's variable
+__install_module() {
+    local module_id="$1"
+    local -n detail_ref="$2"
+
+    local -A install_env
+    local -A install_record=()
+
+    log_info "[$module_id] installing"
+    detail_ref="preparation"
+    hook_env "$module_id" install install_env || return 1
+    __INSTALL_WORK_DIR="${install_env[MP_WORK_DIR]}"
+    __INSTALL_ID="$module_id"
+
+    if ! __install_steps "$module_id" install_env install_record "$2"; then
+        __INSTALL_ID=""
+        strategy_undo "$module_id" "$__INSTALL_WORK_DIR" || true
+
+        return 1
+    fi
+
+    __INSTALL_ID=""
+    detail_ref="${install_record[VERSION]:-}"
+    log_success "[$module_id] installed"
+}
+
+##
+# __install_steps <id> <env_name> <record_name> <detail_name>
+#
+# Runs the hooks and the strategy, and writes the registry. Sets the detail to the name of each step before it starts.
+#
+# Returns:
+#   1 when a step fails (logged).
+#
+# shellcheck disable=SC2034,SC2178 # the namerefs fill the caller's variables
+__install_steps() {
+    local module_id="$1"
+    local _env_name="$2"
+    local -n record_ref="$3"
+    local -n detail_ref="$4"
+
+    local -A steps_config
+    local -A steps_answers
+    local -A steps_recorded
+
+    plan_answers "$module_id" steps_answers
+    module_load "$module_id" steps_config || return 1
+    answers_substitute "$module_id" steps_config steps_answers || return 1
+    answers_env "$module_id" steps_answers "$_env_name"
+
+    detail_ref="pre-install.sh"
+    __run_hook "$module_id" pre-install.sh "$_env_name" || return 1
+
+    detail_ref="${steps_config[STRATEGY]} installation"
+    strategy_install "$module_id" steps_config "$__INSTALL_WORK_DIR" "$3" || return 1
+
+    detail_ref="post-install.sh"
+    __run_hook "$module_id" post-install.sh "$_env_name" || return 1
+
+    detail_ref="registry"
+    record_ref[INSTALLED_AT]="$(date -Iseconds)" || return 1
+    record_ref[SOURCE]="${steps_config[SOURCE]}"
+    record_ref[STRATEGY]="${steps_config[STRATEGY]}"
+
+    if [[ -n "${steps_config[PURGE_PATH]:-}" ]]; then
+        record_ref[PURGE_PATH]="${steps_config[PURGE_PATH]}"
+    fi
+
+    answers_record "$module_id" steps_answers steps_recorded
+    registry_write "$module_id" "$3" steps_recorded
+}
+
+# Runs an install hook, whose variables reach the later ones: __run_hook <id> <hook> <env_name>. Returns 1 when it fails
+# (logged).
+__run_hook() {
+    local module_id="$1"
+    local _hook="$2"
+    local _env_name="$3"
+
+    local _status=0
+
+    hook_run "$module_id" "$_hook" "$_env_name" --vars || _status=$?
+
+    # Ctrl-C while the hook runs sudo reaches only the command behind sudo (see __apt_run).
+    if (( _status == 130 )); then
+        kill -INT "$$"
+    fi
+
+    if (( _status != 0 )); then
+        log_error "[$module_id] $_hook failed with status $_status"
+
+        return 1
+    fi
+}
+
+# Installs every module of the plan in order and prints the summary. Returns 1 when a module failed.
+__install_plan() {
+    local module_id
+    local module_detail
+
+    for module_id in "${PLAN_IDS[@]}"; do
+        if [[ "${PLAN_ACTION[$module_id]}" == "skip" ]]; then
+            report_add "$module_id" SKIPPED --message "already installed"
+        elif __install_module "$module_id" module_detail; then
+            report_add "$module_id" OK --message "$module_detail"
+        else
+            report_add "$module_id" FAILED --message "$module_detail"
+        fi
+    done
+
+    report_print
+}
+
+# shellcheck disable=SC2034,SC2119 # the arrays are filled and read through namerefs, and the calls need no arguments
+main() {
+    local -A options
+    local -a args
+    local -a sets
+    local -a secrets
+    local -a categories
+    local -a ids
+    local -a invalid
+    local -a loaded
+    local -A given=()
+    local -a build_args=()
+    local text
+    local ask=0
+    local status=0
+
+    __parse_args options args sets secrets "$@" || return $?
+
+    if (( options[HELP] )); then
+        exec bash "$MP_CMD/help.sh" install
+    fi
+
+    __validate_options args || return $?
+    sudo_refuse_root || return $?
+
+    # Listing the categories first makes a bad MP_CATEGORIES one error, not one per module.
+    category_ids categories || return $?
+    resolve_targets ids invalid "${args[@]}" || return $?
+    trap __cleanup EXIT
+
+    # Without this trap, Bash goes on with the next module when a program turns Ctrl-C into a normal exit status.
+    trap 'exit 130' INT
+
+    # A target that does not load is not ignored: status keeps the failure, and the check after plan_build ends the run.
+    # The steps in between change nothing. They run so that the problems of the options and of the other targets are
+    # reported too, and the user can fix everything at once.
+    resolve_load ids invalid loaded || status=1
+
+    # One answers file can serve many commands, so it may hold a target that did not load. The options may not (D70).
+    if [[ -n "${options[FILE]}" ]]; then
+        answers_read_file "${options[FILE]}" loaded given || return $?
+    fi
+
+    for text in "${sets[@]}"; do
+        answers_read_set "$text" ids given || return $?
+    done
+
+    for text in "${secrets[@]}"; do
+        answers_read_secret "$text" ids given || return $?
+    done
+
+    # Somebody can answer questions. -y does not matter here: it skips only the confirmation.
+    if (( ! options[SILENT] )) && [[ -t 0 ]]; then
+        ask=1
+    fi
+
+    if (( options[FORCE] )); then
+        build_args+=(--force)
+    fi
+
+    # --ask is an option of plan_build, not of mp install. With it, every answer that is not given is asked for, and
+    # the first problem ends the plan. Without it, the recorded answers and the defaults are used, all problems are
+    # reported, and __check_missing refuses what is left open. When a target did not load, nothing will be installed,
+    # so nothing is asked.
+    if (( ask && status == 0 )); then
+        build_args+=(--ask)
+    fi
+
+    plan_build loaded given "${build_args[@]}" || status=1
+
+    # The run ends here when a target did not load (resolve_load) or could not be planned (plan_build). Both have logged
+    # the reason.
+    if (( status != 0 )); then
+        log_error "nothing was installed"
+
+        return 1
+    fi
+
+    __check_missing || return $?
+
+    if ! __has_work; then
+        log_info "every module is already installed; --force installs them again"
+
+        return 0
+    fi
+
+    plan_print || return $?
+
+    if (( ! options[YES] )); then
+        __confirm "$ask" || return $?
+    fi
+
+    lock_acquire || return $?
+    sudo_start || return $?
+
+    if (( options[SILENT] )); then
+        log_warn "--non-interactive covers only the questions of mp: APT, debconf and dpkg may still ask"
+    fi
+
+    __install_plan
+}
+
+main "$@"

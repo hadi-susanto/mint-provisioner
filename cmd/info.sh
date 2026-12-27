@@ -20,6 +20,8 @@ source "$MP_LIB/core/questions.sh"
 source "$MP_LIB/core/registry.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/hooks.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/dispatch/strategy.sh"
 # shellcheck source=lib/dispatch/plan.sh
 source "$MP_LIB/dispatch/plan.sh"
 
@@ -138,7 +140,7 @@ __read_state() {
     # Only installed.sh can find a module that is not recorded.
     if registry_exists "$module_id"; then
         registry_load "$module_id" state_recorded || return 1
-        plan_version state_recorded state_version || (( $? == 1 )) || return 1
+        strategy_version state_recorded state_version || (( $? == 1 )) || return 1
         state_ref[INSTALLED_AT]="${state_recorded[INSTALLED_AT]}"
 
         if [[ -n "${state_recorded[VERSION]:-}" ]]; then

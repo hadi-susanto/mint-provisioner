@@ -9,7 +9,7 @@ modules/
     module.conf          required: metadata, SOURCE, STRATEGY (KEY=value, parsed in pure Bash)
     questions.json       optional: questions, read with jq
     NOTES.md             optional: extra text for the generated catalog page
-    resolve.sh           optional hooks, see docs/v2-design.md
+    resolve.sh           optional hooks, see docs/hooks.md
     choices.sh
     installed.sh
     pre-install.sh  post-install.sh

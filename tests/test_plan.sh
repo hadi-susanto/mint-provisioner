@@ -95,22 +95,6 @@ test_installed_sh_gets_no_answers_and_prints_to_stderr() {
     assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
 }
 
-# shellcheck disable=SC2034 # values is read through a nameref
-test_version_is_live_for_packages_and_recorded_for_the_rest() {
-    local version
-    local -A values=([STRATEGY]=package [PACKAGE]=htop [VERSION]=1)
-
-    use_lib dispatch/plan.sh
-    mock_reply dpkg-query 0 --stdout $'installed\t2\n'
-
-    plan_version values version
-    assert_eq 2 "$version"
-
-    values[STRATEGY]=archive
-    plan_version values version
-    assert_eq 1 "$version"
-}
-
 test_table_shows_every_action() {
     local expected
 
@@ -311,6 +295,86 @@ test_never_prompts_and_changes_nothing() {
     assert_contains "$RUN_STDOUT" "ROOT_PASSWORD=?"
     assert_no_file "$MP_STATE_DIR"
     assert_mock_log ""
+}
+
+# Builds the plan of all given modules with --ask on a pseudo-terminal: __plan_ask <steps_name> <set> <id>...
+__plan_ask() {
+    local ask_steps_name="$1"
+    shift
+
+    use_lib dispatch/plan.sh
+    cat > "$SANDBOX/plan.sh" <<'EOF'
+set -euo pipefail
+source "$MP_LIB/core/resolver.sh"
+source "$MP_LIB/core/answers.sh"
+source "$MP_LIB/dispatch/plan.sh"
+trap hook_cleanup EXIT
+declare -A given=()
+resolve_targets ids invalid "${@:2}"
+resolve_load ids invalid loaded
+if [[ -n "$1" ]]; then
+    answers_read_set "$1" ids given
+fi
+status=0
+plan_build loaded given --ask || status=$?
+printf 'status=%s\n' "$status"
+plan_print
+EOF
+
+    run_dialog "$ask_steps_name" bash "$SANDBOX/plan.sh" "$@"
+}
+
+test_ask_resolves_once_and_uses_an_answer_that_a_prompt_makes_needed() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("Other port?" $'y\n')
+
+    __copy_catalog questions
+    printf '%s\n' '{"questions": [{"name": "MORE", "type": "confirm", "prompt": "Other port?", "default": false},
+        {"name": "PORT", "type": "number", "prompt": "Port", "default": 3306, "when": {"MORE": true}}]}' \
+        > "$MP_MODULES/htop/questions.json"
+    __plan_ask steps htop.port=3307 htop
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "status=0"
+    assert_contains "$RUN_STDOUT" "MORE=1, PORT=3307"
+    assert_not_contains "$RUN_STDOUT" "[WARN]"
+}
+
+test_ask_stops_before_the_first_question_when_a_detection_fails() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=()
+
+    __copy_catalog questions
+    __installed_sh htop 'exit 7'
+    __installed_sh nerd-font 'exit 8'
+    __plan_ask steps "" vscode htop nerd-font
+
+    assert_contains "$RUN_STDOUT" "[htop] installed.sh failed with status 7"
+    assert_contains "$RUN_STDOUT" "[nerd-font] installed.sh failed with status 8"
+    assert_contains "$RUN_STDOUT" "status=1"
+    assert_not_contains "$RUN_STDOUT" "Number"
+}
+
+test_a_required_key_without_a_value_fails_the_module() {
+    local questions='{"questions": [{"name": "MORE", "type": "confirm", "prompt": "More?"%s},
+        {"name": "NAME", "type": "text", "prompt": "Name", "when": {"MORE": true}}]}'
+
+    __copy_catalog questions
+    sed -i 's/^PACKAGE=.*/PACKAGE="{NAME}"/' "$MP_MODULES/htop/module.conf"
+    # shellcheck disable=SC2059 # a format
+    printf "$questions" ', "default": false' > "$MP_MODULES/htop/questions.json"
+
+    mp_run plan htop vscode --porcelain
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[htop] module.conf: no PACKAGE is left"
+    assert_eq $'vscode\tinstall\tnative\tpackage\t{"CHANNEL":"code"}' "$RUN_STDOUT"
+
+    # While an answer is missing, nobody knows.
+    # shellcheck disable=SC2059 # a format
+    printf "$questions" "" > "$MP_MODULES/htop/questions.json"
+    mp_run plan htop --porcelain
+    assert_status 0
+    assert_eq $'htop\tinstall\tnative\tpackage\t{"MORE":null}' "$RUN_STDOUT"
 }
 
 run_tests

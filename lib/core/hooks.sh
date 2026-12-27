@@ -13,8 +13,10 @@ readonly __MP_CORE_HOOKS_LOADED=1
 source "$MP_LIB/core/log.sh"
 # shellcheck source=lib/core/id.sh
 source "$MP_LIB/core/id.sh"
-# shellcheck source=lib/core/paths.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/paths.sh"
+# shellcheck source=lib/core/lock.sh
+source "$MP_LIB/core/lock.sh"
 
 # Work directory of each module that had one in this run, keyed by module ID.
 declare -gA __HOOKS_WORK_DIRS=()
@@ -107,7 +109,7 @@ hook_env() {
 }
 
 ##
-# hook_run <id> <hook> <env_name> [--timeout <seconds>] [arg...]
+# hook_run <id> <hook> <env_name> [--timeout <seconds>] [--vars] [arg...]
 #
 # Runs modules/<id>/<hook> with the variables of env_name, in the module's work directory, with an empty stdin. Its
 # output is not changed. A module without this hook is a success.
@@ -116,50 +118,65 @@ hook_env() {
 #   id           Module ID.
 #   hook         File name, such as post-install.sh.
 #   env_name     Associative array filled by hook_env, and by answers_env for the answers.
-#   --timeout    Stops the hook and the programs it started after this many seconds; only before the first arg.
-#   arg          Arguments for the hook.
+#   --timeout    Stops the hook and the programs it started after this many seconds.
+#   --vars       Adds the variables that the hook sends with mp_set to env_name, as HOOK_<NAME> (D57). Waits until every
+#                program that the hook started has closed the descriptor. Not in a subshell, which would lose them.
+#   arg          Arguments for the hook; options come before the first one.
 #
 # Output:
 #   Whatever the hook writes to stdout.
 #
 # Returns:
-#   The exit status of the hook, or 124 when the timeout stopped it.
+#   The exit status of the hook, 124 when the timeout stopped it, or 1 when it sent a variable that is not valid
+#   (logged).
 #
-# shellcheck disable=SC2178 # env_ref is a nameref
+# shellcheck disable=SC2034 # hook_records is read through a nameref
 hook_run() {
     local module_id="$1"
     local _hook="$2"
-    local -n env_ref="$3"
+    local _env_name="$3"
     shift 3
 
-    local -a _command=(bash)
-    local _timeout=0
+    local -a hook_records=()
+    local _timeout=""
+    local _vars=0
+    local _out
     local _status=0
 
-    if [[ "${1:-}" == "--timeout" ]]; then
-        _timeout=1
-        _command=(timeout --kill-after=2 "$2" bash)
+    while [[ "${1:-}" == @(--timeout|--vars) ]]; do
+        if [[ "$1" == "--vars" ]]; then
+            _vars=1
+            shift
+            continue
+        fi
+
+        _timeout="$2"
         shift 2
-    fi
+    done
 
     hook_exists "$module_id" "$_hook" || return 0
 
-    # Exported in a subshell: as `env NAME=value` arguments, a secret would show in ps.
-    (
-        for _variable in "${!env_ref[@]}"; do
-            export "$_variable=${env_ref[$_variable]}"
-        done
+    if (( ! _vars )); then
+        # Closed, or mp_set would write to a descriptor 3 that the caller of mp happens to have open.
+        __hook_start "$_hook" "$_env_name" "$_timeout" "$@" 3>&- || _status=$?
 
-        cd -- "$MP_WORK_DIR" || exit 1
-        exec "${_command[@]}" "$MP_MODULE_DIR/$_hook" "$@" </dev/null
-    ) || _status=$?
-
-    # timeout reports 137 instead of 124 when the hook ignored the first signal.
-    if (( _timeout && _status == 137 )); then
-        return 124
+        return "$_status"
     fi
 
-    return "$_status"
+    exec {_out}>&1
+
+    # 3>&1 opens MP_VARS_FD (hook-api.sh) on the pipe mapfile reads; the literal 3 is required by Bash. >&"$_out" sends
+    # the hook's normal output back to the real stdout. That copy is closed, or a program that the hook leaves running
+    # would keep a pipe such as `mp install | tee log` open.
+    mapfile -d '' -t hook_records < <(
+        exec 3>&1 >&"$_out" {_out}>&-
+        __hook_start "$_hook" "$_env_name" "$_timeout" "$@" || _status=$?
+        printf '%s\0' "$_status" >&3
+    )
+
+    exec {_out}>&-
+
+    __hook_store_vars "$module_id" "$_hook" "$_env_name" hook_records
 }
 
 ##
@@ -178,6 +195,92 @@ hook_cleanup() {
     done
 
     __HOOKS_WORK_DIRS=()
+}
+
+##
+# __hook_start <hook> <env_name> <timeout> [arg...]
+#
+# Runs the hook. The timeout is in seconds, or empty for none.
+#
+# Returns:
+#   The exit status of the hook, or 124 when the timeout stopped it.
+#
+# shellcheck disable=SC2178 # env_ref is a nameref
+__hook_start() {
+    local _hook="$1"
+    local -n env_ref="$2"
+    local _timeout="$3"
+    shift 3
+
+    local -a _command=(bash)
+    local _status=0
+
+    if [[ -n "$_timeout" ]]; then
+        _command=(timeout --kill-after=2 "$_timeout" bash)
+    fi
+
+    # Exported in a subshell: as `env NAME=value` arguments, a secret would show in ps.
+    (
+        # A program that the hook leaves running must not keep the lock of mp.
+        lock_release_child
+
+        for _variable in "${!env_ref[@]}"; do
+            export "$_variable=${env_ref[$_variable]}"
+        done
+
+        cd -- "$MP_WORK_DIR" || exit 1
+        exec "${_command[@]}" "$MP_MODULE_DIR/$_hook" "$@" </dev/null
+    ) || _status=$?
+
+    # timeout reports 137 instead of 124 when the hook ignored the first signal.
+    if [[ -n "$_timeout" ]] && (( _status == 137 )); then
+        return 124
+    fi
+
+    return "$_status"
+}
+
+##
+# __hook_store_vars <id> <hook> <env_name> <records_name>
+#
+# Adds the NAME=value records of a hook to its environment. The last record is the exit status. A value is never logged.
+#
+# Returns:
+#   That exit status, or 1 when it is missing or a name is not valid (logged).
+#
+# shellcheck disable=SC2034,SC2178 # env_ref fills the caller's array
+__hook_store_vars() {
+    local module_id="$1"
+    local _hook="$2"
+    local -n env_ref="$3"
+    local -n records_ref="$4"
+
+    local LC_ALL=C
+    local _count="${#records_ref[@]}"
+    local _record
+    local _failed=0
+
+    if (( _count == 0 )) || [[ ! "${records_ref[_count - 1]}" =~ ^[0-9]+$ ]]; then
+        log_error "[$module_id] $_hook ended without a status"
+
+        return 1
+    fi
+
+    for _record in "${records_ref[@]:0:_count - 1}"; do
+        if [[ "$_record" != *=* || ! "${_record%%=*}" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
+            log_error "[$module_id] $_hook sent a variable without a valid name; use mp_set"
+            _failed=1
+            continue
+        fi
+
+        env_ref["HOOK_${_record%%=*}"]="${_record#*=}"
+    done
+
+    if (( records_ref[_count - 1] != 0 )); then
+        return "${records_ref[_count - 1]}"
+    fi
+
+    return "$_failed"
 }
 
 # Creates the work directory of a module, unless this run already has one.

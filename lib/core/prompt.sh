@@ -97,7 +97,7 @@ ask_choice() {
             break
         fi
 
-        __prompt_print "Enter a number from 1 to ${#ask_values[@]}."
+        prompt_print "Enter a number from 1 to ${#ask_values[@]}."
     done
 
     result_ref="${ask_values[ask_reply - 1]}"
@@ -152,7 +152,7 @@ ask_multi() {
             break
         fi
 
-        __prompt_print "Enter numbers from 1 to ${#ask_values[@]}."
+        prompt_print "Enter numbers from 1 to ${#ask_values[@]}."
     done
 
     result_ref="$ask_joined"
@@ -188,7 +188,7 @@ ask_secret() {
             break
         fi
 
-        __prompt_print "The two entries differ. Try again."
+        prompt_print "The two entries differ. Try again."
     done
 
     result_ref="$ask_reply"
@@ -248,7 +248,7 @@ ask_confirm() {
         esac
 
         if [[ -z "$_answer" ]]; then
-            __prompt_print "Enter y or n."
+            prompt_print "Enter y or n."
         fi
     done
 
@@ -279,6 +279,22 @@ ask_word() {
     [[ "$ask_reply" == "$word" ]]
 }
 
+##
+# prompt_print <text>
+#
+# Shows a line on the terminal, for what the user must see before the next prompt (D81). Never waits for a reply.
+#
+# Parameters:
+#   text    Text to show, which may have several lines.
+#
+# Returns:
+#   2 without a terminal.
+#
+prompt_print() {
+    __prompt_has_terminal || return $?
+    printf '%s\n' "$1" > /dev/tty
+}
+
 # Returns 2 when there is no terminal to read the reply from or to show the prompt on.
 __prompt_has_terminal() {
     if [[ -t 0 ]] && { : > /dev/tty; } 2>/dev/null; then
@@ -286,11 +302,6 @@ __prompt_has_terminal() {
     fi
 
     return 2
-}
-
-# Prints a line on the terminal.
-__prompt_print() {
-    printf '%s\n' "$1" > /dev/tty
 }
 
 # Prints a prompt followed by ": ", or only by a space when it ends with punctuation of its own.
@@ -310,7 +321,7 @@ __prompt_print_list() {
     local number=0
     local label
 
-    __prompt_print "$prompt"
+    prompt_print "$prompt"
 
     for label in "$@"; do
         number=$(( number + 1 ))

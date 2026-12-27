@@ -72,7 +72,8 @@ assert_mock_log $'sudo apt-get install -y htop\napt-get install -y htop'
   with a reply does not, so assert only the calls that matter.
 - `sudo` runs the command it is given: another mock, or the real `install` or `rm`, directly or behind
   `env NAME=value`. It refuses any other command and any path that resolves outside `$SANDBOX`, which fails the test.
-  With an option first (`sudo -v`) it needs a reply like any other mock.
+  With an option first (`sudo -v`) it needs a reply like any other mock. `sudo bash -c <program> mp <command>`, as
+  `apt.sh` uses it, is checked and logged as `sudo <command>`.
 
 ## Helpers
 

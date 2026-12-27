@@ -17,7 +17,7 @@ that cut across phases; a spec details only its own phase. These are contributor
 | 2d | `02d-plan.md` | Detection, `mp plan`, `mp list --installed` | Implemented |
 | 2e | `02e-interactive.md` | Prompts, lock, sudo | Implemented |
 | 2f | `02f-apt.md` | APT, PPAs, third-party repositories | Implemented |
-| 2g | `02g-install.md` | `mp install` for the `package` strategy; variables between hooks | Draft |
+| 2g | `02g-install.md` | `mp install` for the `package` strategy; variables between hooks | Implemented |
 | 2h | `02h-remove.md` | `mp remove`, `--purge` | Draft |
 | 3 | `03-downloads.md` | `github`, `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade`; `--global` | Draft |
 | 4 | `04-external.md` | `external` with `resolve.sh`, jetbrains and hashicorp resolvers; `pipx`, `git`, `script` strategies | Draft |

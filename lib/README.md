@@ -5,14 +5,14 @@ change shell options, have a `__MP_<AREA>_<NAME>_LOADED` guard and no side effec
 
 | Folder | Owns |
 |---|---|
-| `core/` | Logging, running `jq`, the `KEY=value` conf parser, module loader and validation, ID and alias resolver, registry, questions and answers, hooks, lock, sudo, and the only prompt library (`prompt.sh`) |
+| `core/` | Logging, running `jq`, the `KEY=value` conf parser, module loader and validation, ID and alias resolver, registry, questions and answers, hooks and the functions they use (`hook-api.sh`), lock, sudo, the summary of a run, and the only prompt library (`prompt.sh`) |
 | `jq/` | The `jq` programs of the libraries and commands, one `<library>-<purpose>.jq` file each; not sourced |
 | `fetch/` | Artifact downloads (aria2c), text and API fetches (curl), SHA256 checks, and release lookups for GitHub and GitLab |
 | `pkg/` | Package tools: APT, PPAs, third-party APT repositories and keys, dpkg, pipx, git clones |
 | `integrate/` | Desktop entries, symlinks, PATH entries, fonts |
 | `strategy/` | One file per `STRATEGY` (`package`, `deb`, `archive`, `binary`, `pipx`, `git`, `script`): install, upgrade, removal and detection |
 | `vendor/` | Shared `RESOLVER`s for `SOURCE=external` (`jetbrains`, `hashicorp`) |
-| `dispatch/` | Libraries that pick the strategy or source of a module: `plan.sh` detects modules and plans an install |
+| `dispatch/` | Libraries that pick the strategy or source of a module: `strategy.sh` calls the functions of its `STRATEGY`, and `plan.sh` detects modules and plans an install |
 
 Dependency direction: `core` ← `fetch`, `pkg`, `integrate` ← `strategy`, `vendor` ← `dispatch`. A library never sources
 one from a later group, and `fetch`, `pkg` and `integrate` do not source each other.
