@@ -180,6 +180,41 @@ hook_run() {
 }
 
 ##
+# hook_run_step <id> <hook> <env_name>
+#
+# Runs a hook as one step of a command: with --vars, so its variables reach the later hooks of the module, and with an
+# error when it fails.
+#
+# Parameters:
+#   id          Module ID.
+#   hook        File name, such as post-install.sh.
+#   env_name    As for hook_run.
+#
+# Returns:
+#   1 when the hook fails (logged).
+#
+hook_run_step() {
+    local module_id="$1"
+    local _hook="$2"
+    local _env_name="$3"
+
+    local _status=0
+
+    hook_run "$module_id" "$_hook" "$_env_name" --vars || _status=$?
+
+    # Ctrl-C while the hook runs sudo reaches only the command behind sudo (see __apt_run), so mp gets the signal here.
+    if (( _status == 130 )); then
+        kill -INT "$$"
+    fi
+
+    if (( _status != 0 )); then
+        log_error "[$module_id] $_hook failed with status $_status"
+
+        return 1
+    fi
+}
+
+##
 # hook_cleanup
 #
 # Deletes every work directory of this run. Never fails, so it can be called from an EXIT trap; a directory that cannot
