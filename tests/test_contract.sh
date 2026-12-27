@@ -8,7 +8,9 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
 # shellcheck source=tests/lib/contract.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/contract.sh"
 
-readonly __CHECKS=(contract_entries contract_modules contract_categories contract_questions contract_hooks)
+# contract_hooks is last, because a test reads all of its output after __assert_only_fails.
+readonly __CHECKS=(contract_entries contract_modules contract_categories contract_questions contract_purge_paths
+    contract_hooks)
 
 # Builds a valid sandbox catalog in $SANDBOX/catalog: two categories, two modules (one with hooks and a lib.sh without
 # strict mode), and README.md files.
@@ -195,6 +197,23 @@ test_unused_choices_hook_fails() {
     printf '#!/usr/bin/env bash\nset -euo pipefail\n' > "$SANDBOX/catalog/modules/bat/choices.sh"
 
     __assert_only_fails contract_questions "contract: modules/bat/choices.sh is not used by any question"
+}
+
+test_purge_paths_name_files_of_the_program() {
+    local value
+
+    __make_catalog
+    printf '%s\n' PURGE_PATH=.config/bat 'PURGE_PATH=".config/JetBrains/IntelliJIdea*"' PURGE_PATH=.bat \
+        PURGE_PATH=.local/share/bat PURGE_PATH=.local/state/bat/ >> "$SANDBOX/catalog/modules/bat/module.conf"
+    run_cmd contract_purge_paths "$SANDBOX/catalog"
+    assert_status 0
+
+    for value in /etc/bat ../bat .config/../.. .config/./bat .config .config/ '.config/*' .local .local/share \
+        '.local/share/.*' .local/bin '*' '.*'; do
+        __make_catalog
+        printf 'PURGE_PATH="%s"\n' "$value" >> "$SANDBOX/catalog/modules/bat/module.conf"
+        __assert_only_fails contract_purge_paths "contract: modules/bat: PURGE_PATH $value is not a path"
+    done
 }
 
 run_tests

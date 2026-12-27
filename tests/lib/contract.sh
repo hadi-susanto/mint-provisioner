@@ -167,6 +167,65 @@ contract_hooks() {
     fi
 }
 
+# Folders that hold the files of many programs, as a pattern for the start of a PURGE_PATH value.
+readonly __CONTRACT_SHARED='^(\.config|\.cache|\.local(/(bin|share|state))?)(/|$)'
+
+##
+# contract_purge_paths <catalog>
+#
+# Checks that no PURGE_PATH of a valid module leaves the home folder or would delete the files of other programs: a
+# shared folder such as .config itself, or a first component in one that has no letter or digit, such as .config/*.
+#
+# Returns:
+#   1 when a value does.
+#
+contract_purge_paths() {
+    local catalog="$1"
+    local -x MP_MODULES="$catalog/modules"
+    local -x MP_CATEGORIES="$catalog/categories"
+    local -a valid
+    # shellcheck disable=SC2034 # filled through a nameref
+    local -a invalid
+    local -A config
+    local -a values
+    local module_id
+    local value
+    local rest
+    local failed=0
+
+    use_lib core/module.sh
+    module_load_all valid invalid 2>/dev/null || return $?
+
+    for module_id in "${valid[@]}"; do
+        module_load "$module_id" config || return $?
+
+        if [[ -z "${config[PURGE_PATH]:-}" ]]; then
+            continue
+        fi
+
+        mapfile -t values <<< "${config[PURGE_PATH]}"
+
+        for value in "${values[@]}"; do
+            rest="$value"
+
+            while [[ "$rest" =~ $__CONTRACT_SHARED ]]; do
+                rest="${rest#"${BASH_REMATCH[0]}"}"
+            done
+
+            if [[ "$value" == /* || "/$value/" == */../* || "/$value/" == */./* \
+                || ! "${rest%%/*}" =~ [A-Za-z0-9] ]]; then
+                printf 'contract: modules/%s: PURGE_PATH %s is not a path of this program in the home folder\n' \
+                    "$module_id" "$value" >&2
+                failed=1
+            fi
+        done
+    done
+
+    if (( failed )); then
+        return 1
+    fi
+}
+
 ##
 # contract_questions <catalog>
 #

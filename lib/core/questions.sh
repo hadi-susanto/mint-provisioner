@@ -237,7 +237,8 @@ questions_check_answer() {
 # questions_check_placeholders <id> <config_name>
 #
 # Checks that every "{" in a module.conf value starts a placeholder: {NAME} of a question of the module that is neither
-# a secret nor a multi, in a source or strategy key or PURGE_PATH, or {VERSION} in an asset key.
+# a secret nor a multi, in a source or strategy key or PURGE_PATH, or {VERSION} in an asset key. PURGE_PATH takes only a
+# choice: a typed answer such as "*" would delete too much (D92).
 #
 # Parameters:
 #   id             Module ID, loaded with questions_load.
@@ -315,6 +316,12 @@ __questions_placeholder_problem() {
         "") printf '{%s} is not a question of the module' "$name" ;;
         secret | multi) printf '{%s} is a %s question, which cannot be a placeholder' \
             "$name" "$type" ;;
+        choice) ;;
+        *)
+            if [[ "$key" == "PURGE_PATH" ]]; then
+                printf '{%s} is a %s question, but only a choice can be a placeholder here' "$name" "$type"
+            fi
+            ;;
     esac
 }
 
