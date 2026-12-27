@@ -13,6 +13,8 @@ readonly __MP_DISPATCH_STRATEGY_LOADED=1
 source "$MP_LIB/core/log.sh"
 # shellcheck source=lib/core/module.sh
 source "$MP_LIB/core/module.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/registry.sh"
 # shellcheck source=lib/strategy/package.sh
 source "$MP_LIB/strategy/package.sh"
 
@@ -134,5 +136,81 @@ strategy_install() {
 strategy_undo() {
     case "${MODULE_STRATEGY[$1]:-}" in
         package) package_undo "$1" "$2" ;;
+    esac
+}
+
+##
+# strategy_remove_plan <ids_name> <rows_name> [--purge]
+#
+# Fills what strategy_remove would do for each module, with the strategy recorded in the registry. Changes nothing.
+#
+# Parameters:
+#   ids_name     Indexed array of recorded modules, all targets of this run.
+#   rows_name    Associative array to fill, reset first: newline-joined "<item><TAB><detail>" rows, keyed by module ID.
+#                Under "-" those that belong to no single module. A module that failed has no key.
+#   --purge      Plans strategy_remove --purge.
+#
+# Returns:
+#   1 when a module cannot be removed (logged). Every module is checked.
+#   2 when an option is unknown.
+#
+# shellcheck disable=SC2034,SC2178 # rows_ref fills the caller's array, and the others are read through namerefs
+strategy_remove_plan() {
+    local -n ids_ref="$1"
+    local -n rows_ref="$2"
+    local _rows_name="$2"
+    shift 2
+
+    local -A plan_entry
+    local -a plan_packages=()
+    local module_id
+    local _failed=0
+
+    rows_ref=()
+
+    for module_id in "${ids_ref[@]}"; do
+        if ! registry_load "$module_id" plan_entry \
+            || ! strategy_check "$module_id" "${plan_entry[STRATEGY]}"; then
+            _failed=1
+            continue
+        fi
+
+        rows_ref["$module_id"]=""
+
+        case "${plan_entry[STRATEGY]}" in
+            package) plan_packages+=("$module_id") ;;
+        esac
+    done
+
+    if (( ${#plan_packages[@]} > 0 )); then
+        package_remove_plan plan_packages "$_rows_name" "$@" || _failed=$?
+    fi
+
+    return "$_failed"
+}
+
+##
+# strategy_remove <id> <registry_name> [--purge]
+#
+# Removes what the registry recorded for a module, with the strategy recorded there: the catalog may have another one by
+# now, or no such module. Work that is already done is not an error.
+#
+# Parameters:
+#   id               Module ID.
+#   registry_name    Associative array filled by registry_load.
+#   --purge          Also deletes the system configuration of the software.
+#
+# Returns:
+#   1 when a step fails, or the strategy is not supported yet (logged).
+#   2 when an option is unknown.
+#
+strategy_remove() {
+    local module_id="$1"
+    local -n registry_ref="$2"
+
+    strategy_check "$module_id" "${registry_ref[STRATEGY]}" || return 1
+
+    case "${registry_ref[STRATEGY]}" in
+        package) package_remove "$module_id" "$2" "${@:3}" ;;
     esac
 }

@@ -95,4 +95,77 @@ test_install_and_undo_of_a_strategy_that_does_not_exist_yet() {
     assert_mock_log ""
 }
 
+# Records a module with a strategy: __record <id> <strategy>.
+__record() {
+    mkdir -p -- "$MP_STATE_DIR/registry"
+    printf '%s\n' INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=native "STRATEGY=$2" PACKAGE=x \
+        > "$MP_STATE_DIR/registry/$1.conf"
+}
+
+# shellcheck disable=SC2034,SC2154,SC2329 # read through namerefs; the library calls the functions, with its own locals
+test_remove_uses_the_recorded_strategy() {
+    local -A rows
+    local -A entry=([STRATEGY]=package)
+    local -a ids=(htop gone)
+
+    use_lib dispatch/strategy.sh
+    package_remove() { printf 'remove %s %s %s\n' "$1" "$2" "${3:-}"; }
+    package_remove_plan() { printf 'plan %s %s %s\n' "${plan_packages[*]}" "$2" "${3:-}"; }
+
+    # The catalog has another strategy by now, or no such module.
+    local -A MODULE_STRATEGY=([htop]=archive)
+    __record htop package
+    __record gone package
+
+    run_cmd strategy_remove htop entry --purge
+    assert_status 0
+    assert_eq "remove htop entry --purge" "$RUN_STDOUT"
+
+    run_cmd strategy_remove_plan ids rows --purge
+    assert_status 0
+    assert_eq "plan htop gone rows --purge" "$RUN_STDOUT"
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_remove_of_a_strategy_that_does_not_exist_yet() {
+    local strategy
+    local -A rows
+    local -A entry
+    local -a ids=(app)
+
+    use_lib dispatch/strategy.sh
+
+    for strategy in deb archive binary pipx git script; do
+        entry=([STRATEGY]="$strategy")
+        __record app "$strategy"
+
+        run_cmd strategy_remove app entry
+        assert_status 1
+        assert_eq "[ERR ] [app] strategy $strategy is not supported yet" "$RUN_STDERR"
+
+        run_cmd strategy_remove_plan ids rows
+        assert_status 1
+        assert_eq "[ERR ] [app] strategy $strategy is not supported yet" "$RUN_STDERR"
+        assert_eq unset "${rows[app]-unset}"
+    done
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_the_plan_reports_every_broken_entry() {
+    local -A rows
+    local -a ids=(one two)
+
+    use_lib dispatch/strategy.sh
+    __record one package
+    __record two package
+    printf 'BOGUS=1\n' | tee -a "$MP_STATE_DIR/registry/one.conf" >> "$MP_STATE_DIR/registry/two.conf"
+
+    run_cmd strategy_remove_plan ids rows
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "one.conf"
+    assert_contains "$RUN_STDERR" "two.conf"
+    assert_mock_log ""
+}
+
 run_tests

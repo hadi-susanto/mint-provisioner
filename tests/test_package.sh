@@ -229,4 +229,209 @@ test_install_errors() {
     assert_mock_log ""
 }
 
+# Records any module: __record_as <id> [line]...
+__record_as() {
+    mkdir -p -- "$MP_STATE_DIR/registry"
+    printf '%s\n' INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=apt STRATEGY=package "${@:2}" \
+        > "$MP_STATE_DIR/registry/$1.conf"
+}
+
+# Creates the source and key files of a module, or a source with the key of another one: __apt_files <id> [key_id].
+__apt_files() {
+    mkdir -p -- "$ROOT/etc/apt/sources.list.d" "$ROOT/etc/apt/keyrings"
+    printf 'Signed-By: /etc/apt/keyrings/mp-%s.gpg\n' "${2:-$1}" > "$ROOT/etc/apt/sources.list.d/mp-$1.sources"
+    printf 'key\n' > "$ROOT/etc/apt/keyrings/mp-${2:-$1}.gpg"
+}
+
+test_remove_packages_with_the_repository() {
+    local -A record entry
+
+    __setup
+    __apt_files chrome
+    __record_as chrome PACKAGE=google-chrome PACKAGE=chrome-data "APT_SOURCE=$__CHROME_SOURCE" "APT_KEY=$__CHROME_KEY"
+    registry_load chrome entry
+    run_cmd package_remove chrome entry
+
+    assert_status 0
+    assert_contains "$(cat -- "$MOCK_LOG")" "apt-get remove -y -o DPkg::Lock::Timeout=120 -- google-chrome chrome-data"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get update"
+    assert_contains "$RUN_STDERR" "remove them with: sudo apt-get autoremove"
+    assert_no_file "$ROOT$__CHROME_SOURCE"
+    assert_no_file "$ROOT$__CHROME_KEY"
+}
+
+test_remove_accepts_that_everything_is_gone() {
+    local -A record entry
+
+    __setup
+    __record_as chrome PACKAGE=google-chrome "APT_SOURCE=$__CHROME_SOURCE" "APT_KEY=$__CHROME_KEY"
+    registry_load chrome entry
+    mock_reply dpkg-query 1
+
+    run_cmd package_remove chrome entry
+
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" apt-get
+}
+
+test_purge_includes_configuration_files_that_are_left() {
+    local -A record entry
+
+    __setup
+    __record_as htop PACKAGE=htop PACKAGE=htop-data
+    registry_load htop entry
+    mock_reply dpkg-query 0 --stdout $'config-files\t1\n' --args "* htop"
+
+    package_remove htop entry 2>/dev/null
+    assert_contains "$(grep '^apt-get' "$MOCK_LOG")" "remove -y -o DPkg::Lock::Timeout=120 -- htop-data"
+
+    : > "$MOCK_LOG"
+    package_remove htop entry --purge 2>/dev/null
+    assert_contains "$(grep '^apt-get' "$MOCK_LOG")" "purge -y -o DPkg::Lock::Timeout=120 -- htop htop-data"
+}
+
+test_the_last_module_removes_a_shared_package_and_key() {
+    local -A record entry
+    local key=/etc/apt/keyrings/mp-mysql.gpg
+
+    __setup
+    __apt_files mysql
+    __apt_files tools mysql
+    __record_as mysql PACKAGE=mysql PACKAGE=mysql-common \
+        APT_SOURCE=/etc/apt/sources.list.d/mp-mysql.sources "APT_KEY=$key"
+    __record_as tools PACKAGE=mysql-common APT_SOURCE=/etc/apt/sources.list.d/mp-tools.sources "APT_KEY=$key"
+
+    registry_load mysql entry
+    run_cmd package_remove mysql entry
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[mysql] keeping the package mysql-common: used by tools"
+    assert_contains "$(grep '^apt-get' "$MOCK_LOG")" "Timeout=120 -- mysql"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "remove -y -o DPkg::Lock::Timeout=120 -- mysql mysql-common"
+    assert_file "$ROOT$key"
+
+    registry_delete mysql
+    registry_load tools entry
+    package_remove tools entry 2>/dev/null
+    assert_contains "$(cat -- "$MOCK_LOG")" "remove -y -o DPkg::Lock::Timeout=120 -- mysql-common"
+    assert_no_file "$ROOT$key"
+}
+
+test_remove_errors() {
+    local -A record entry
+
+    __setup
+    __record_as htop PACKAGE=htop "APT_SOURCE=$__CHROME_SOURCE" "APT_KEY=$__CHROME_KEY"
+    registry_load htop entry
+
+    run_cmd package_remove htop entry --force
+    assert_status 2
+
+    run_cmd package_remove htop entry
+    assert_status 1
+    assert_contains "$RUN_STDERR" "refusing to delete $__CHROME_SOURCE"
+
+    mock_reply apt-get 100 --args "remove *"
+    run_cmd package_remove htop entry
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[htop] apt-get remove failed: htop"
+
+    # A package could belong to the broken module too.
+    __record_as other BOGUS=1
+    : > "$MOCK_LOG"
+    run_cmd package_remove htop entry
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[other] its registry entry is broken"
+    assert_mock_log ""
+}
+
+# shellcheck disable=SC2034 # read through a nameref
+test_the_autoremove_hint_comes_once() {
+    local -A record entry
+
+    __setup
+    __record_as htop PACKAGE=htop
+    registry_load htop entry
+
+    package_remove htop entry 2>> err
+    package_remove htop entry 2>> err
+
+    assert_eq 1 "$(grep -c autoremove err)"
+}
+
+# shellcheck disable=SC2034 # read through a nameref
+test_plan_of_several_modules() {
+    local -A record
+    local -A rows=()
+    local -a ids=(mysql chrome)
+    local key=/etc/apt/keyrings/mp-mysql.gpg
+
+    __setup
+    __record_as mysql PACKAGE=mysql PACKAGE=mysql-common PACKAGE=lib APT_SOURCE=/x/mp-mysql.sources "APT_KEY=$key"
+    __record_as tools PACKAGE=mysql-common "APT_KEY=$key"
+    __record_as chrome PACKAGE=google-chrome PACKAGE=lib PACKAGE=gone "APT_SOURCE=$__CHROME_SOURCE" \
+        "APT_KEY=$__CHROME_KEY"
+    __record_as admin PACKAGE=phpmyadmin
+    mock_reply dpkg-query 1 --args "* gone"
+    mock_reply apt-get 0 --args "-s remove *" \
+        --stdout $'Remv phpmyadmin [1]\nRemv extra [1]\nRemv mysql [1]\nRemv lib [1]\nRemv google-chrome [1]\n'
+
+    package_remove_plan ids rows
+
+    assert_eq $'package\tmysql\nkeep package\tmysql-common (used by tools)\npackage\tlib
+source\t/x/mp-mysql.sources\nkeep key\t'"$key (used by tools)"$'\n' "${rows[mysql]}"
+    assert_eq $'package\tgoogle-chrome\npackage\tlib\npackage\tgone (not installed any more)
+source\t'"$__CHROME_SOURCE"$'\nkey\t'"$__CHROME_KEY"$'\n' "${rows[chrome]}"
+    assert_eq $'also removed\tphpmyadmin (depends on the packages above; used by admin)
+also removed\textra (depends on the packages above)\n' "${rows[-]}"
+    assert_eq 1 "$(grep -c '^apt-get -s remove' "$MOCK_LOG")"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+}
+
+# shellcheck disable=SC2034 # read through a nameref
+test_plan_of_a_purge() {
+    local -A record
+    local -A rows=()
+    local -a ids=(htop)
+
+    __setup
+    __record_as htop PACKAGE=htop PACKAGE=old
+    mock_reply dpkg-query 0 --stdout $'config-files\t1\n' --args "* old"
+    mock_reply apt-get 0 --args "-s remove -- htop" --stdout $'Remv htop [1]\nRemv extra [1]\n'
+
+    package_remove_plan ids rows --purge
+    assert_eq $'package\thtop\npackage\told\n' "${rows[htop]}"
+    assert_eq $'also removed\textra (depends on the packages above), with its configuration files\n' "${rows[-]}"
+
+    rows=()
+    package_remove_plan ids rows
+    assert_eq $'package\thtop\npackage\told (not installed any more)\n' "${rows[htop]}"
+}
+
+# shellcheck disable=SC2034 # read through a nameref
+test_plan_errors() {
+    local -A record
+    local -A rows=()
+    local -a ids=(htop)
+
+    __setup
+    __record_as htop PACKAGE=htop
+    mock_reply apt-get 100
+    run_cmd package_remove_plan ids rows
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[htop] APT cannot remove: htop"
+
+    mock_reply dpkg-query 2
+    run_cmd package_remove_plan ids rows
+    assert_status 1
+
+    run_cmd package_remove_plan ids rows --all
+    assert_status 2
+
+    __record_as other BOGUS=1
+    run_cmd package_remove_plan ids rows
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[other] its registry entry is broken, so mp cannot tell which packages it uses"
+}
+
 run_tests

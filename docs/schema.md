@@ -60,6 +60,9 @@ Every module may use these, whatever its source and strategy.
 
 ## Sources
 
+`PACKAGE` names the packages that hold the software, one per line, and not a metapackage, which only depends on them.
+`mp remove` removes what is listed and leaves dependencies alone (D96).
+
 ### `native`
 
 Status: phase 02. Latest version: `apt-cache policy`. Packages from the distribution's own repositories.

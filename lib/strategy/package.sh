@@ -23,6 +23,9 @@ source "$MP_LIB/pkg/ppa.sh"
 # shellcheck source=lib/pkg/dpkg.sh
 source "$MP_LIB/pkg/dpkg.sh"
 
+# 1 when __package_hint_autoremove has given its hint.
+declare -g __PACKAGE_HINTED=0
+
 ##
 # package_detect <id> <registry_name>
 #
@@ -157,6 +160,273 @@ package_install() {
 #
 package_undo() {
     apt_repo_undo "$1" "$2"
+}
+
+##
+# package_remove_plan <ids_name> <rows_name> [--purge]
+#
+# Fills what package_remove would do for each module, for the plan of mp remove. Changes nothing and needs no sudo.
+#
+# Parameters:
+#   ids_name     Indexed array of recorded modules, all of them targets of this run: a package that only they use is
+#                removed, also when several have it.
+#   rows_name    Associative array to add to: newline-joined "<item><TAB><detail>" rows, keyed by module ID, and under
+#                "-" the packages that APT removes besides, because they depend on the others.
+#   --purge      Plans package_remove --purge.
+#
+# Returns:
+#   1 when a registry entry cannot be read or APT cannot remove the packages (logged).
+#   2 when an option is unknown.
+#
+# shellcheck disable=SC2034,SC2178 # the arrays are filled and read through namerefs
+package_remove_plan() {
+    local -n ids_ref="$1"
+    local _ids_name="$1"
+    local _rows_name="$2"
+    shift 2
+
+    local -a _purge_args=()
+    local -A package_owners
+    local -A package_entry
+    local -A _is_installed=()
+    local -a _packages
+    local -a package_others
+    local module_id
+    local _package
+    local _owners
+    local _note=""
+
+    if (( $# > 0 )); then
+        __package_check_purge package_remove_plan "$@" || return $?
+        _purge_args=(--purge)
+        _note=", with its configuration files"
+    fi
+
+    __package_find_owners "$_ids_name" package_owners || return 1
+
+    for module_id in "${ids_ref[@]}"; do
+        registry_load "$module_id" package_entry || return 1
+        mapfile -t _packages <<< "${package_entry[PACKAGE]:-}"
+
+        for _package in "${_packages[@]}"; do
+            if [[ -n "$_package" ]]; then
+                __package_plan_one "$module_id" "$_package" package_owners "$_rows_name" "${_purge_args[@]}" || return 1
+            fi
+
+            # APT is asked only about installed packages, not about configuration files that are left.
+            if [[ -n "$_package" && -z "${package_owners[$_package]:-}" ]] && dpkg_removable "$_package"; then
+                _is_installed[$_package]=1
+            fi
+        done
+
+        if [[ -z "${package_entry[APT_SOURCE]:-}" ]]; then
+            continue
+        fi
+
+        __package_add_row "$_rows_name" "$module_id" source "${package_entry[APT_SOURCE]}"
+        _owners="${package_owners[${package_entry[APT_KEY]:--}]:-}"
+
+        if [[ -n "$_owners" ]]; then
+            __package_add_row "$_rows_name" "$module_id" "keep key" "${package_entry[APT_KEY]} (used by $_owners)"
+        else
+            __package_add_row "$_rows_name" "$module_id" key "${package_entry[APT_KEY]:-}"
+        fi
+    done
+
+    # Once for all modules, or the packages of one would be listed as extra ones of another.
+    apt_remove_preview "${ids_ref[*]}" package_others "${!_is_installed[@]}" || return 1
+
+    for _package in "${package_others[@]}"; do
+        _owners="${package_owners[$_package]:-}"
+        __package_add_row "$_rows_name" - "also removed" \
+            "$_package (depends on the packages above${_owners:+; used by $_owners})$_note"
+    done
+}
+
+##
+# package_remove <id> <registry_name> [--purge]
+#
+# Removes the recorded packages of a module, and its source and key. A package that another recorded module has too
+# stays; the last one removes it. Work that is already done is not an error. The package lists are not updated: APT
+# ignores those of a source that is gone (D97).
+#
+# Parameters:
+#   id               Module ID.
+#   registry_name    Associative array filled by registry_load.
+#   --purge          Also deletes the configuration files of the packages, and those that an earlier removal left (D94).
+#
+# Returns:
+#   1 when a step fails (logged).
+#   2 when an option is unknown.
+#
+# shellcheck disable=SC2034 # package_self is read through a nameref
+package_remove() {
+    local module_id="$1"
+    local -n registry_ref="$2"
+    shift 2
+
+    local -a _purge_args=()
+    local -a package_self=("$module_id")
+    local -A package_owners
+    local -a _packages
+    local -a _removable=()
+    local _package
+    local _status
+
+    if (( $# > 0 )); then
+        __package_check_purge package_remove "$@" || return $?
+        _purge_args=(--purge)
+    fi
+
+    __package_find_owners package_self package_owners || return 1
+    mapfile -t _packages <<< "${registry_ref[PACKAGE]:-}"
+
+    for _package in "${_packages[@]}"; do
+        if [[ -z "$_package" ]]; then
+            continue
+        fi
+
+        if [[ -n "${package_owners[$_package]:-}" ]]; then
+            log_info "[$module_id] keeping the package $_package: used by ${package_owners[$_package]}"
+            continue
+        fi
+
+        _status=0
+        dpkg_removable "$_package" "${_purge_args[@]}" || _status=$?
+
+        if (( _status > 1 )); then
+            return 1
+        fi
+
+        if (( _status == 0 )); then
+            _removable+=("$_package")
+        fi
+    done
+
+    if (( ${#_removable[@]} > 0 )); then
+        apt_remove "$module_id" "${_purge_args[@]}" "${_removable[@]}" || return 1
+        __package_hint_autoremove
+    fi
+
+    if [[ -n "${registry_ref[APT_SOURCE]:-}" ]]; then
+        apt_repo_remove "$module_id" "${registry_ref[APT_SOURCE]}" "${registry_ref[APT_KEY]:-}" || return 1
+    fi
+}
+
+##
+# __package_plan_one <id> <package> <owners_name> <rows_name> [--purge]
+#
+# Adds the row of one recorded package.
+#
+# Returns:
+#   1 when dpkg-query fails (logged).
+#
+# shellcheck disable=SC2178 # owners_ref is a nameref
+__package_plan_one() {
+    local module_id="$1"
+    local _package="$2"
+    local -n owners_ref="$3"
+    local _rows_name="$4"
+    shift 4
+
+    local _status=0
+
+    if [[ -n "${owners_ref[$_package]:-}" ]]; then
+        __package_add_row "$_rows_name" "$module_id" "keep package" "$_package (used by ${owners_ref[$_package]})"
+
+        return 0
+    fi
+
+    dpkg_removable "$_package" "$@" || _status=$?
+
+    case "$_status" in
+        0) __package_add_row "$_rows_name" "$module_id" package "$_package" ;;
+        1) __package_add_row "$_rows_name" "$module_id" package "$_package (not installed any more)" ;;
+        *) return 1 ;;
+    esac
+}
+
+# Adds a plan row: __package_add_row <rows_name> <key> <item> <detail>.
+# shellcheck disable=SC2034,SC2178 # rows_ref changes the caller's array
+__package_add_row() {
+    local -n rows_ref="$1"
+    local _key="$2"
+
+    rows_ref["$_key"]+="$3"$'\t'"$4"$'\n'
+}
+
+# Returns 2 when the options of a function are not just --purge (logged): __package_check_purge <function> [arg...].
+__package_check_purge() {
+    local function="$1"
+    shift
+
+    if [[ "$*" != "--purge" ]]; then
+        log_error "$function: unknown option $*"
+
+        return 2
+    fi
+}
+
+##
+# __package_find_owners <ids_name> <owners_name>
+#
+# Finds which recorded modules other than the given ones have a package or an APT key.
+#
+# Parameters:
+#   ids_name       Indexed array of module IDs to leave out.
+#   owners_name    Associative array to fill, reset first: module IDs separated by ", ", keyed by package name and by
+#                  the path of the key.
+#
+# Returns:
+#   1 when an entry cannot be read, because a shared package could then be removed (logged).
+#
+# shellcheck disable=SC2034,SC2178 # owners_ref fills the caller's array
+__package_find_owners() {
+    local -n ids_ref="$1"
+    local -n owners_ref="$2"
+
+    local -a owner_ids
+    local -A owner_entry
+    local -A _is_left_out=()
+    local module_id
+    local _thing
+    local _failed=0
+
+    owners_ref=()
+
+    for module_id in "${ids_ref[@]}"; do
+        _is_left_out[$module_id]=1
+    done
+
+    registry_ids owner_ids || return $?
+
+    for module_id in "${owner_ids[@]}"; do
+        if [[ -n "${_is_left_out[$module_id]:-}" ]]; then
+            continue
+        fi
+
+        if ! registry_load "$module_id" owner_entry; then
+            log_error "[$module_id] its registry entry is broken, so mp cannot tell which packages it uses"
+            _failed=1
+            continue
+        fi
+
+        while IFS= read -r _thing; do
+            if [[ -n "$_thing" ]]; then
+                owners_ref["$_thing"]+="${owners_ref[$_thing]:+, }$module_id"
+            fi
+        done <<< "${owner_entry[PACKAGE]:-}"$'\n'"${owner_entry[APT_KEY]:-}"
+    done
+
+    return "$_failed"
+}
+
+# Tells once per run that APT keeps the dependencies of removed packages (D96).
+__package_hint_autoremove() {
+    if (( ! __PACKAGE_HINTED )); then
+        __PACKAGE_HINTED=1
+        log_info "APT keeps dependencies that nothing needs any more; remove them with: sudo apt-get autoremove"
+    fi
 }
 
 ##
