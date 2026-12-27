@@ -95,22 +95,6 @@ test_installed_sh_gets_no_answers_and_prints_to_stderr() {
     assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
 }
 
-# shellcheck disable=SC2034 # values is read through a nameref
-test_version_is_live_for_packages_and_recorded_for_the_rest() {
-    local version
-    local -A values=([STRATEGY]=package [PACKAGE]=htop [VERSION]=1)
-
-    use_lib dispatch/plan.sh
-    mock_reply dpkg-query 0 --stdout $'installed\t2\n'
-
-    plan_version values version
-    assert_eq 2 "$version"
-
-    values[STRATEGY]=archive
-    plan_version values version
-    assert_eq 1 "$version"
-}
-
 test_table_shows_every_action() {
     local expected
 

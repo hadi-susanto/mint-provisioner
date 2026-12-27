@@ -71,7 +71,8 @@ lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts
 lib/strategy/           package, deb, archive, binary, pipx, git, script
 lib/vendor/             shared resolvers (jetbrains, hashicorp)
-lib/dispatch/           picks the strategy or source of a module: plan (detection, install plan)
+lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), plan (detection,
+                        install plan)
 categories/             one <category-id>.conf per category: NAME, DESCRIPTION, ICON
 modules/<id>/           module.conf and optional hooks
 ui/mp-ui                whiptail frontend over mp

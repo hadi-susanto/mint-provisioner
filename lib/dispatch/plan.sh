@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 #
 # What installing modules would do: whether each one is installed, the action that follows, and its answers. Read-only.
-# This is the only library that picks a strategy's functions for a module.
 
 if [[ -n "${__MP_DISPATCH_PLAN_LOADED:-}" ]]; then
     return 0
@@ -25,8 +24,8 @@ source "$MP_LIB/core/questions.sh"
 source "$MP_LIB/core/answers.sh"
 # shellcheck source=lib/core/table.sh
 source "$MP_LIB/core/table.sh"
-# shellcheck source=lib/strategy/package.sh
-source "$MP_LIB/strategy/package.sh"
+# shellcheck source=lib/dispatch/strategy.sh
+source "$MP_LIB/dispatch/strategy.sh"
 
 # Results of plan_build; see there.
 declare -ga PLAN_IDS=()
@@ -62,42 +61,7 @@ plan_detect() {
     registry_exists "$module_id" || return 1
     registry_load "$module_id" registry || return 2
 
-    case "${registry[STRATEGY]}" in
-        package) package_detect "$module_id" registry ;;
-        *)
-            log_error "[$module_id] strategy ${registry[STRATEGY]} is not supported yet"
-
-            return 2
-            ;;
-    esac
-}
-
-##
-# plan_version <registry_name> <result_name>
-#
-# Finds the version of a recorded module that is installed now. APT updates packages without mp, so it can differ from
-# the recorded one; every other strategy has only the recorded one.
-#
-# Parameters:
-#   registry_name    Associative array filled by registry_load.
-#   result_name      Variable to fill; empty when the version is not known.
-#
-# Returns:
-#   1 when the version is not known.
-#   2 when it cannot be found out (logged).
-#
-# shellcheck disable=SC2034,SC2128,SC2178 # result_ref fills the caller's variable
-plan_version() {
-    local -n registry_ref="$1"
-    local -n result_ref="$2"
-
-    case "${registry_ref[STRATEGY]}" in
-        package) package_version "$1" "$2" ;;
-        *)
-            result_ref="${registry_ref[VERSION]:-}"
-            [[ -n "$result_ref" ]]
-            ;;
-    esac
+    strategy_detect "$module_id" registry
 }
 
 ##
@@ -155,9 +119,8 @@ plan_build() {
 
     for module_id in "${ids_ref[@]}"; do
         # The strategy of the catalog, which would install the module; plan_detect checks the recorded one, which can
-        # differ. Not needed any more once every strategy exists (04), because module_load refuses unknown ones.
-        if [[ "${MODULE_STRATEGY[$module_id]}" != "package" ]]; then
-            log_error "[$module_id] strategy ${MODULE_STRATEGY[$module_id]} is not supported yet"
+        # differ.
+        if ! strategy_check "$module_id" "${MODULE_STRATEGY[$module_id]}"; then
             _failed=1
             continue
         fi
