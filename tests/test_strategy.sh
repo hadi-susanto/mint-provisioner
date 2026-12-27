@@ -58,4 +58,41 @@ test_version_is_live_for_packages_and_recorded_for_the_rest() {
     assert_eq 1 "$version"
 }
 
+# shellcheck disable=SC2034,SC2329 # read through namerefs; the functions are called by the library
+test_install_and_undo_reach_the_strategy_of_the_module() {
+    local -A config=([STRATEGY]=package)
+    local -A record=()
+
+    use_lib dispatch/strategy.sh
+    package_install() { printf 'install %s %s %s %s\n' "$1" "$2" "$3" "$4"; }
+    package_undo() { printf 'undo %s %s\n' "$1" "$2"; return 1; }
+    local -A MODULE_STRATEGY=([htop]=package)
+
+    run_cmd strategy_install htop config /work record
+    assert_status 0
+    assert_eq "install htop config /work record" "$RUN_STDOUT"
+
+    run_cmd strategy_undo htop /work
+    assert_status 1
+    assert_eq "undo htop /work" "$RUN_STDOUT"
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_install_and_undo_of_a_strategy_that_does_not_exist_yet() {
+    local -A config=([STRATEGY]=archive)
+    local -A record=()
+
+    use_lib dispatch/strategy.sh
+    local -A MODULE_STRATEGY=([maven]=archive)
+
+    run_cmd strategy_install maven config /work record
+    assert_status 1
+    assert_eq "[ERR ] [maven] strategy archive is not supported yet" "$RUN_STDERR"
+
+    run_cmd strategy_undo maven /work
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+    assert_mock_log ""
+}
+
 run_tests

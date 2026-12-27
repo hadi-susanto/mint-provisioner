@@ -91,3 +91,48 @@ strategy_version() {
             ;;
     esac
 }
+
+##
+# strategy_install <id> <config_name> <work_dir> <record_name>
+#
+# Installs a module with the strategy of its module.conf. After a failure, or when a later step of the module fails, the
+# caller calls strategy_undo.
+#
+# Parameters:
+#   id             Module ID.
+#   config_name    Associative array filled by module_load, with the placeholders replaced.
+#   work_dir       Work directory of the module.
+#   record_name    Associative array that gets what the strategy records in the registry, such as VERSION.
+#
+# Returns:
+#   1 when a step fails, or the strategy is not supported yet (logged).
+#
+strategy_install() {
+    local module_id="$1"
+    local -n config_ref="$2"
+
+    strategy_check "$module_id" "${config_ref[STRATEGY]}" || return 1
+
+    case "${config_ref[STRATEGY]}" in
+        package) package_install "$module_id" "$2" "$3" "$4" ;;
+    esac
+}
+
+##
+# strategy_undo <id> <work_dir>
+#
+# Puts back what strategy_install changed, as far as the strategy can. Does nothing for a strategy that is not supported
+# yet, because strategy_install changed nothing then.
+#
+# Parameters:
+#   id          ID of a module that module_load_all or resolve_load has loaded.
+#   work_dir    The work directory given to strategy_install.
+#
+# Returns:
+#   1 when something cannot be put back (logged).
+#
+strategy_undo() {
+    case "${MODULE_STRATEGY[$1]:-}" in
+        package) package_undo "$1" "$2" ;;
+    esac
+}
