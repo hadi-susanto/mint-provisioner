@@ -48,9 +48,20 @@ Every module may use these, whatever its source and strategy.
 | `SOURCE` | yes | | One of the sources below |
 | `STRATEGY` | yes | | One of the strategies below, valid with the source |
 | `UPDATE` | | | `none` keeps the module out of `mp outdated` and `mp upgrade` (from phase 03) |
-| `PURGE_PATH` | | yes | Path relative to `$HOME`, may end in a glob, deleted by `mp remove --purge` (from phase 02) |
+| `PURGE_PATH` | | yes | Path relative to `$HOME`, may end in a glob, deleted by `mp remove --purge`. See below |
+
+`PURGE_PATH` never leaves the home folder, and names only files of this program (D92):
+
+- An absolute path, and a `.` or `..` as a folder, are refused.
+- A folder that many programs share, such as `.config` or `.local/share`, is refused by the contract tests, and so is
+  everything in it (`.config/*`).
+- Only a `choice` question can be a placeholder in it. An answer that the user types could be `*`.
+- Data outside the home folder is deleted by [`post-remove.sh`](hooks.md#remove-hooks).
 
 ## Sources
+
+`PACKAGE` names the packages that hold the software, one per line, and not a metapackage, which only depends on them.
+`mp remove` removes what is listed and leaves dependencies alone (D96).
 
 ### `native`
 

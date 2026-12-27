@@ -18,6 +18,7 @@ Commands:
   list       List the modules
   plan       Show what installing modules would do
   questions  Show what installing modules would ask
+  remove     Remove modules
 
 Run 'mp help <command>' or 'mp <command> --help' for the help of a command.
 EOF
@@ -150,6 +151,34 @@ error, a wrong answer or a module that is not found.
 EOF
 }
 
+__print_remove_help() {
+    cat <<'EOF'
+Usage: mp remove <id|alias>... [-y] [--non-interactive] [--purge]
+
+Removes what 'mp install' recorded: the packages, and the repository that mp added. Shows the plan, and starts after a
+confirmation. Software that was not installed with mp is skipped.
+
+Options:
+  -y, --yes          Do not ask for the confirmation, also not for the word PURGE
+  --non-interactive  Do not ask anything; needs -y
+  --purge            Also delete the configuration and data of the software; asks for the word PURGE
+  -h, --help         Show this help
+
+A module that is no longer in the catalog can be removed by its exact ID.
+
+APT also removes the packages that depend on the removed ones; the plan lists them. With --purge, APT deletes their
+configuration files too. --non-interactive covers only the questions of mp: APT, debconf and dpkg may still ask.
+
+--purge works only together with the removal. After a plain 'mp remove', install the module again to purge it.
+
+Nothing is removed when a module has a problem before the confirmation. After it, a module that fails does not stop the
+others, and stays recorded: run the same command again to finish.
+
+Exit status: 1 when a module fails or the confirmation is refused, 2 on a usage error, a module that is not found, or no
+terminal to ask for the confirmation, 130 after Ctrl-C.
+EOF
+}
+
 ##
 # __print_command_help <command>
 #
@@ -179,6 +208,9 @@ __print_command_help() {
             ;;
         questions)
             __print_questions_help
+            ;;
+        remove)
+            __print_remove_help
             ;;
         *)
             log_error "Unknown command: $command. Run 'mp help' for the list of commands."

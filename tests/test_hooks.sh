@@ -201,4 +201,41 @@ test_env_errors() {
     assert_contains "$RUN_STDERR" "[htop] cannot create a work directory"
 }
 
+test_a_step_passes_variables_on_and_logs_a_failure() {
+    use_lib core/hooks.sh
+    local -A env
+
+    # shellcheck disable=SC2016 # expanded by the hook
+    __hook htop pre-remove.sh 'source "$MP_LIB/core/hook-api.sh"; mp_set PORT 80'
+    __hook htop post-remove.sh 'exit 3'
+    hook_env htop remove env
+
+    hook_run_step htop pre-remove.sh env
+    assert_eq 80 "${env[HOOK_PORT]}"
+
+    run_cmd hook_run_step htop post-remove.sh env
+    assert_status 1
+    assert_eq "[ERR ] [htop] post-remove.sh failed with status 3" "$RUN_STDERR"
+
+    run_cmd hook_run_step htop install.sh env
+    assert_status 0
+}
+
+# What is left of Ctrl-C when only the command behind sudo in a hook got it.
+# shellcheck disable=SC2016 # expanded by the inner bash
+test_a_step_that_ends_with_130_interrupts_mp() {
+    use_lib core/hooks.sh
+    __hook htop pre-remove.sh 'exit 130'
+
+    run_cmd bash -c 'source "$MP_LIB/core/hooks.sh"
+        trap "echo interrupted; exit 130" INT
+        declare -A env
+        hook_env htop remove env
+        hook_run_step htop pre-remove.sh env
+        echo late'
+
+    assert_status 130
+    assert_eq interrupted "$RUN_STDOUT"
+}
+
 run_tests

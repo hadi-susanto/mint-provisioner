@@ -161,4 +161,50 @@ test_load_keeps_the_targets_that_loaded_in_order() {
     assert_eq "" "$RUN_STDERR"
 }
 
+# Writes registry entries, which only have to exist: __record <id>...
+__record() {
+    local id
+
+    mkdir -p -- "$MP_STATE_DIR/registry"
+
+    for id in "$@"; do
+        : > "$MP_STATE_DIR/registry/$id.conf"
+    done
+}
+
+test_recorded_ids_resolve_before_aliases() {
+    __setup
+    local -a ids
+    local -a bad
+
+    run_cmd resolve_targets ids bad --recorded code
+    assert_eq vscode "${ids[*]}"
+
+    # A folder that Git left behind counts as gone too.
+    mkdir -p -- "$MP_MODULES/leftover"
+    __record code gone leftover broken
+    run_cmd resolve_targets ids bad --recorded gone code vscode leftover broken gone
+    assert_status 0
+    assert_eq "gone code vscode leftover broken" "${ids[*]}"
+    assert_eq broken "${bad[*]}"
+
+    run_cmd resolve_targets ids bad --recorded htop nowhere ../gone
+    assert_status 2
+    assert_contains "$RUN_STDERR" "module not found: nowhere"
+    assert_contains "$RUN_STDERR" "module not found: ../gone"
+}
+
+test_recorded_ids_do_not_resolve_without_the_option() {
+    __setup
+    local -a ids
+    local -a bad
+
+    __record code gone
+    run_cmd resolve_targets ids bad code gone
+
+    assert_status 2
+    assert_eq vscode "${ids[*]}"
+    assert_contains "$RUN_STDERR" "module not found: gone"
+}
+
 run_tests

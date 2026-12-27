@@ -375,4 +375,20 @@ test_placeholders() {
 [ERR ] [app] module.conf: REPO_URL: {VERSION} is allowed only in ASSET SHA256_ASSET ASSET_EXTRA' "$RUN_STDERR"
 }
 
+test_purge_path_takes_only_a_choice() {
+    use_lib core/questions.sh
+    # shellcheck disable=SC2034 # read through a nameref
+    local -A config=([PURGE_PATH]=$'.config/{CHANNEL}\n.a/{PORT}\n.b/{DATA_DIR}\n.c/{CUSTOM_PORT}\n.d/{PASSWORD}')
+
+    __questions "$__EVERY_TYPE"
+    questions_load app
+    run_cmd questions_check_placeholders app config
+
+    assert_status 1
+    assert_eq "[ERR ] [app] module.conf: PURGE_PATH: {PORT} is a number question, but only a choice can be a placeholder here
+[ERR ] [app] module.conf: PURGE_PATH: {DATA_DIR} is a text question, but only a choice can be a placeholder here
+[ERR ] [app] module.conf: PURGE_PATH: {CUSTOM_PORT} is a confirm question, but only a choice can be a placeholder here
+[ERR ] [app] module.conf: PURGE_PATH: {PASSWORD} is a secret question, which cannot be a placeholder" "$RUN_STDERR"
+}
+
 run_tests

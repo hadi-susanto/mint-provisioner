@@ -212,6 +212,61 @@ choices that `choices.sh` prints and the current default in its JSON type:
 - `--json` runs `choices.sh`, which may use the network. The table does so only to check an answer from `--set` or
   `--answers`, so use `--json` to see which values are accepted.
 
+## `mp remove`
+
+```
+mp remove <id|alias>... [-y] [--non-interactive] [--purge]
+```
+
+Removes what `mp install` recorded: the packages, and the repository that `mp` added. Software that was not installed
+with `mp` is skipped with a warning.
+
+```
+ID      ITEM          DETAIL
+vscode  package       code
+vscode  source        /etc/apt/sources.list.d/mp-vscode.sources
+vscode  key           /etc/apt/keyrings/mp-vscode.gpg
+mysql   package       mysql-community-server
+mysql   keep package  mysql-common (used by mysql-tools)
+mysql   hooks         post-remove.sh
+-       also removed  phpmyadmin (depends on the packages above)
+Remove? [y/N] y
+...
+ID      RESULT  DETAIL
+vscode  OK      removed
+mysql   OK      removed
+```
+
+| Option | Meaning |
+|---|---|
+| `-y`, `--yes` | Do not ask for the confirmation, also not for the word `PURGE` |
+| `--non-interactive` | Do not ask anything. Needs `-y` |
+| `--purge` | Also delete the configuration and data of the software. Asks for the word `PURGE` instead of yes or no |
+
+- **Before the confirmation, one problem stops everything** (D90): a broken module or registry entry, or packages that
+  APT cannot remove. Fix it or leave the module out.
+- **After it, a module that fails does not stop the others.** It stays recorded, and the last column names the step that
+  failed. Run the same command again to finish; what is already done is no problem. The same goes after Ctrl-C, which
+  ends the whole run with status 130.
+- **Shared packages** stay until the last module that recorded them is removed.
+- **A module that is no longer in the catalog** can be removed by its exact ID (D64). Its hooks are not available then.
+- `sudo` is asked for once, after the confirmation. Do not run `mp` itself with `sudo`.
+
+> **APT also removes packages that depend on the removed ones.** The plan lists them as `also removed`. Dependencies
+> that nothing needs any more stay; `sudo apt-get autoremove` removes them (D96).
+
+### `--purge`
+
+Three things are deleted besides:
+
+- the configuration files of the packages, as `apt-get purge` does, also those of the packages under `also removed`;
+- the files in your home folder that belong to the module, shown as `purge` in the plan. Exactly those are deleted
+  (D93);
+- whatever the module's remove hooks delete outside the home folder, such as a database. The plan only names the hooks.
+
+`--purge` works only together with the removal. After a plain `mp remove`, `mp` does not know the module any more:
+install it again, then remove it with `--purge`.
+
 ## Exit status
 
 | Status | `mp list` | `mp info` | `mp questions`, `mp plan` |
@@ -220,11 +275,11 @@ choices that `choices.sh` prints and the current default in its JSON type:
 | 1 | A module of the catalog is invalid or `--installed` cannot check one (the others are still listed), or a catalog folder is wrong | A module asked for is invalid (the others are still shown), its category file is broken, its installed state cannot be found out, or a catalog folder is wrong | A module asked for has an error (the others are still shown), an answer cannot be checked (nothing is shown), `jq` is missing, or a catalog folder is wrong |
 | 2 | Usage error or unknown category | Usage error, or a module that is not found (nothing is shown) | Usage error, a wrong answer, or a module that is not found (nothing is shown) |
 
-`mp install` has its own:
+`mp install` and `mp remove` have their own:
 
-| Status | `mp install` |
+| Status | `mp install`, `mp remove` |
 |---|---|
-| 0 | Every module was installed, or already was |
+| 0 | Every module was installed or removed, or there was nothing to do |
 | 1 | A module failed, before or after the confirmation; the confirmation was refused or a prompt cancelled; `mp` runs as root, another run is in progress, or `sudo` was refused |
 | 2 | Usage error, a wrong or missing answer, a module that is not found, or a confirmation without a terminal and without `-y` |
 | 130 | Ctrl-C |

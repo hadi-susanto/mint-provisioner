@@ -284,13 +284,13 @@ __install_steps() {
     answers_env "$module_id" steps_answers "$_env_name"
 
     detail_ref="pre-install.sh"
-    __run_hook "$module_id" pre-install.sh "$_env_name" || return 1
+    hook_run_step "$module_id" pre-install.sh "$_env_name" || return 1
 
     detail_ref="${steps_config[STRATEGY]} installation"
     strategy_install "$module_id" steps_config "$__INSTALL_WORK_DIR" "$3" || return 1
 
     detail_ref="post-install.sh"
-    __run_hook "$module_id" post-install.sh "$_env_name" || return 1
+    hook_run_step "$module_id" post-install.sh "$_env_name" || return 1
 
     detail_ref="registry"
     record_ref[INSTALLED_AT]="$(date -Iseconds)" || return 1
@@ -303,29 +303,6 @@ __install_steps() {
 
     answers_record "$module_id" steps_answers steps_recorded
     registry_write "$module_id" "$3" steps_recorded
-}
-
-# Runs an install hook, whose variables reach the later ones: __run_hook <id> <hook> <env_name>. Returns 1 when it fails
-# (logged).
-__run_hook() {
-    local module_id="$1"
-    local _hook="$2"
-    local _env_name="$3"
-
-    local _status=0
-
-    hook_run "$module_id" "$_hook" "$_env_name" --vars || _status=$?
-
-    # Ctrl-C while the hook runs sudo reaches only the command behind sudo (see __apt_run).
-    if (( _status == 130 )); then
-        kill -INT "$$"
-    fi
-
-    if (( _status != 0 )); then
-        log_error "[$module_id] $_hook failed with status $_status"
-
-        return 1
-    fi
 }
 
 # Installs every module of the plan in order and prints the summary. Returns 1 when a module failed.

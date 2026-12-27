@@ -555,4 +555,16 @@ test_ask_without_a_terminal_and_unknown_options_fail() {
     assert_status 2
 }
 
+test_substitution_of_one_key_requires_nothing() {
+    __setup
+    answers=([CHANNEL]=code)
+    local -A config=([PACKAGE]="{EDITION}" [PURGE_PATH]=$'.config/{CHANNEL}\n.x/{EDITION}')
+
+    answers_substitute vscode config answers --only PURGE_PATH
+    assert_eq .config/code "${config[PURGE_PATH]}"
+    assert_eq "{EDITION}" "${config[PACKAGE]}"
+
+    __assert_error 2 "answers_substitute: expected --only <key>" answers_substitute vscode config answers --only
+}
+
 run_tests
