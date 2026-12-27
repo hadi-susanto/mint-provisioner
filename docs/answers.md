@@ -169,7 +169,7 @@ Using them:
 ```bash
 declare -A config=(
     [NAME]="MySQL" [DESCRIPTION]="Database" [CATEGORY]="database" [SOURCE]="native" [STRATEGY]="package"
-    [PACKAGE]="mysql-{CHANNEL}" [PURGE_PATH]=".mysql/{PORT}"
+    [PACKAGE]="mysql-{CHANNEL}" [PURGE_PATH]=".mysql/{CHANNEL}"
 )
 declare -A env=() recorded=()
 
@@ -178,7 +178,7 @@ answers_env mysql answers env
 answers_record mysql answers recorded
 
 printf '%s\n' "${config[PACKAGE]}"               # mysql-lts
-printf '%s\n' "${config[PURGE_PATH]}"            # .mysql/3307
+printf '%s\n' "${config[PURGE_PATH]}"            # .mysql/lts
 printf '%s\n' "${env[ANSWER_PORT]}"              # 3307
 printf '%s\n' "${env[ANSWER_ROOT_PASSWORD]}"     # empty: no answer yet
 printf '%s\n' "${recorded[PORT]}"                # 3307
@@ -186,7 +186,8 @@ printf '%s\n' "${recorded[PORT]}"                # 3307
 
 `answers_substitute` leaves out a line whose placeholder has no answer. Otherwise `PURGE_PATH=".config/foo/{NAME}"`
 would become `.config/foo/`, and `--purge` would delete the whole folder. It is an error when a required key has no line
-left.
+left. `mp remove` passes `--only PURGE_PATH`, which changes this key alone and requires nothing: a question that the
+catalog added after the install has no answer, and must not block a removal.
 
 ### Reading an answers file
 

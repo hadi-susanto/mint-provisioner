@@ -324,7 +324,7 @@ answers_record() {
 }
 
 ##
-# answers_substitute <id> <config_name> <answers_name>
+# answers_substitute <id> <config_name> <answers_name> [--only <key>]
 #
 # Replaces every {NAME} in the values of a loaded module.conf with its answer, literally: braces in an answer are not
 # replaced again. A line with a placeholder that has no answer is left out, so a PURGE_PATH never loses its last part
@@ -334,24 +334,39 @@ answers_record() {
 #   id              Module ID, for errors.
 #   config_name     Associative array filled by module_load, changed in place. A key without a line left is removed.
 #   answers_name    Associative array filled by answers_resolve or registry_answers.
+#   --only          Changes this key alone and requires nothing. For mp remove: a question that the catalog added after
+#                   the install has no answer, which must not matter for a key that a removal does not use.
 #
 # Returns:
 #   1 when a required key has no line left (logged).
+#   2 when an option is unknown.
 #
 # shellcheck disable=SC2178 # config_ref changes the caller's array
 answers_substitute() {
     local module_id="$1"
     local -n config_ref="$2"
     local _answers_name="$3"
+    shift 3
 
+    local _only=""
     local _key
     local _line
     local answers_text
     local _lines
     local _failed=0
 
+    if (( $# > 0 )); then
+        if [[ "$1" != "--only" || $# -ne 2 ]]; then
+            log_error "answers_substitute: expected --only <key>"
+
+            return 2
+        fi
+
+        _only="$2"
+    fi
+
     for _key in "${!config_ref[@]}"; do
-        if [[ "${config_ref[$_key]}" != *"{"* ]]; then
+        if [[ "${config_ref[$_key]}" != *"{"* || ( -n "$_only" && "$_key" != "$_only" ) ]]; then
             continue
         fi
 
@@ -369,6 +384,10 @@ answers_substitute() {
             unset 'config_ref[$_key]'
         fi
     done
+
+    if [[ -n "$_only" ]]; then
+        return 0
+    fi
 
     schema_keys "${config_ref[SOURCE]:-}" "${config_ref[STRATEGY]:-}" || return $?
 
