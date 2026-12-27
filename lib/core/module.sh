@@ -64,6 +64,24 @@ module_ids() {
 }
 
 ##
+# module_exists <id>
+#
+# Checks whether the catalog has a module, which may still be invalid. A folder without module.conf is no module: Git
+# leaves it behind when it deletes a module whose folder holds other files.
+#
+# Parameters:
+#   id    Module ID.
+#
+# Returns:
+#   1 when modules/<id>/module.conf is not a regular file, or the folder is a symlink.
+#
+module_exists() {
+    local folder="${MP_MODULES:-}/$1"
+
+    [[ -d "$folder" && ! -L "$folder" && -f "$folder/module.conf" && ! -L "$folder/module.conf" ]]
+}
+
+##
 # module_load <id> <result_name>
 #
 # Reads modules/<id>/module.conf once, allowing every schema key, then checks it against the schema of its SOURCE and
@@ -100,8 +118,7 @@ module_load() {
 
     _file="$MP_MODULES/$module_id/module.conf"
 
-    if [[ ! -d "$MP_MODULES/$module_id" || -L "$MP_MODULES/$module_id" ]] \
-        || [[ ! -f "$_file" || -L "$_file" ]]; then
+    if ! module_exists "$module_id"; then
         log_error "[$module_id] module not found"
 
         return 1

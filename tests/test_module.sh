@@ -398,4 +398,21 @@ test_module_folder_that_is_not_a_folder_is_an_error() {
     done
 }
 
+test_a_module_exists_with_its_module_conf() {
+    use_lib core/module.sh
+    __valid_module htop
+    mkdir -p -- "$MP_MODULES/leftover"
+    ln -s htop "$MP_MODULES/linked"
+
+    run_cmd module_exists htop
+    assert_status 0
+
+    for id in leftover linked absent; do
+        run_cmd module_exists "$id"
+        assert_status 1
+    done
+
+    assert_eq "" "$RUN_STDERR"
+}
+
 run_tests

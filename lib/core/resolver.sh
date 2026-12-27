@@ -17,9 +17,11 @@ source "$MP_LIB/core/id.sh"
 source "$MP_LIB/core/module.sh"
 # shellcheck source=lib/core/questions.sh
 source "$MP_LIB/core/questions.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/registry.sh"
 
 ##
-# resolve_targets <ids_name> <invalid_name> <arg>...
+# resolve_targets <ids_name> <invalid_name> [--recorded] <arg>...
 #
 # Resolves each argument, an exact module ID or an alias of a valid module, to a module ID. An ID resolves even when
 # its module is invalid; invalid_name then lists it, because loading it again does not always fail (alias collisions
@@ -29,6 +31,8 @@ source "$MP_LIB/core/questions.sh"
 # Parameters:
 #   ids_name        Indexed array to fill with the module IDs, in argument order, without duplicates.
 #   invalid_name    Indexed array to fill with the IDs of ids_name whose module is invalid, in the same order.
+#   --recorded      An argument that is a recorded ID resolves to itself, before any alias. A recorded module that left
+#                   the catalog is found this way, and is not listed in invalid_name (D64).
 #   arg             Module ID or alias.
 #
 # Returns:
@@ -50,10 +54,16 @@ resolve_targets() {
     local _each
     local _alias
     local module_id
+    local _recorded=0
     local _failed=0
 
     ids_ref=()
     invalid_ref=()
+
+    if [[ "${1:-}" == "--recorded" ]]; then
+        _recorded=1
+        shift
+    fi
 
     module_load_all resolve_valid resolve_invalid || return $?
 
@@ -78,6 +88,14 @@ resolve_targets() {
     done
 
     for _each in "$@"; do
+        if (( _recorded )) && registry_exists "$_each"; then
+            _index[$_each]="$_each"
+
+            if ! module_exists "$_each"; then
+                unset '_is_invalid[$_each]'
+            fi
+        fi
+
         # Every ID and alias is a valid ID, so anything else is not found; this also keeps "@" or "" out of the
         # subscripts.
         if ! id_is_valid "$_each" || [[ -z "${_index[$_each]+set}" ]]; then
