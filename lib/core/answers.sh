@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Finds the answer to every question without asking: --set and --set-file, the --answers file, the registry, then the
-# default. Answers are text: a multi is comma-joined and a confirm is 1 or 0.
+# Finds the answer to every question: --set and --set-file, the --answers file, a prompt when the command allows it, the
+# registry, then the default. Answers are text: a multi is comma-joined and a confirm is 1 or 0.
 #
 # The answers given on the command line or in the file are kept in one associative array of the caller, keyed by
 # <id>.<NAME>. Every module must be loaded with questions_load first; aliases come from the last module_load_all.
@@ -24,6 +24,8 @@ source "$MP_LIB/core/module.sh"
 source "$MP_LIB/core/registry.sh"
 # shellcheck source=lib/core/questions.sh
 source "$MP_LIB/core/questions.sh"
+# shellcheck source=lib/core/prompt.sh
+source "$MP_LIB/core/prompt.sh"
 
 ##
 # answers_read_file <file> <targets_name> <given_name>
@@ -152,7 +154,7 @@ answers_read_secret() {
 }
 
 ##
-# answers_resolve <id> <given_name> <answers_name> <missing_name>
+# answers_resolve <id> <given_name> <answers_name> <missing_name> [--ask]
 #
 # Finds the answer to each question of a module, in file order: the given one, else the recorded one, else the default.
 # A question that `when` skips takes its default, or has no answer; a given answer that differs is a warning.
@@ -164,9 +166,20 @@ answers_read_secret() {
 #                   absent.
 #   missing_name    Indexed array to fill, reset first, with the names of the questions that need an answer and have
 #                   none. That is not an error here: the command decides (D61).
+#   --ask           Asks for every answer that is not given, starting from the recorded one or the default (D63).
+#
+# Example: FOLDER has the default /srv, and PASSWORD is a secret.
+#
+#   Situation                     With --ask                          Without --ask
+#   --set <id>.folder=/a          /a, not asked                       /a
+#   FOLDER=/b is recorded         asks, starting from /b              /b
+#   nothing given or recorded     asks, starting from /srv            /srv
+#   PASSWORD not given            asks, starting from nothing         in missing_name
+#   skipped by its `when`         not asked: the default or nothing   the default or nothing
 #
 # Returns:
-#   1 when the recorded answers cannot be read.
+#   1 when the recorded answers cannot be read, choices cannot be listed (logged), or the user cancels a prompt.
+#   2 when an option is unknown.
 #
 # shellcheck disable=SC2034,SC2178 # the namerefs fill the caller's arrays
 answers_resolve() {
@@ -175,16 +188,31 @@ answers_resolve() {
     local -n answers_ref="$3"
     local -n missing_ref="$4"
     local _answers_name="$3"
+    shift 4
 
     local -a _names=()
     local -A answers_recorded=()
     local _name
     local _key
+    local _value
+    local _found
     local answers_problem
+    local answers_reply
     local _asked
+    local _ask=0
 
     answers_ref=()
     missing_ref=()
+
+    if (( $# > 0 )); then
+        if [[ "$1" != "--ask" || $# -ne 1 ]]; then
+            log_error "answers_resolve: unknown option $*"
+
+            return 2
+        fi
+
+        _ask=1
+    fi
 
     if [[ -z "${QUESTION_NAMES[$module_id]:-}" ]]; then
         return 0
@@ -196,6 +224,8 @@ answers_resolve() {
     for _name in "${_names[@]}"; do
         _key="$module_id.$_name"
         _asked=0
+        _found=0
+        _value=""
 
         if __answers_is_asked "$module_id" "$_name" "$_answers_name"; then
             _asked=1
@@ -213,19 +243,57 @@ answers_resolve() {
         elif [[ -n "${answers_recorded[$_name]+set}" && "${QUESTION_TYPE[$_key]}" != "secret" ]]; then
             if questions_check_answer "$module_id" "$_name" "${answers_recorded[$_name]}" \
                 answers_problem --recorded; then
-                answers_ref["$_name"]="${answers_recorded[$_name]}"
-                continue
+                _value="${answers_recorded[$_name]}"
+                _found=1
+            else
+                log_warn "[$module_id] the recorded answer for $_name is not used: it $answers_problem"
             fi
-
-            log_warn "[$module_id] the recorded answer for $_name is not used: it $answers_problem"
         fi
 
-        if [[ -n "${QUESTION_DEFAULT[$_key]+set}" ]]; then
-            answers_ref["$_name"]="${QUESTION_DEFAULT[$_key]}"
+        if (( ! _found )) && [[ -n "${QUESTION_DEFAULT[$_key]+set}" ]]; then
+            _value="${QUESTION_DEFAULT[$_key]}"
+            _found=1
+        fi
+
+        if (( _asked && _ask )); then
+            __answers_ask "$module_id" "$_name" "$_value" answers_reply || return $?
+            answers_ref["$_name"]="$answers_reply"
+        elif (( _found )); then
+            answers_ref["$_name"]="$_value"
         elif (( _asked )); then
             missing_ref+=("$_name")
         fi
     done
+}
+
+##
+# answers_is_listed <id> <NAME> <value>
+#
+# Checks a recorded answer or a default against the choices that choices.sh lists now (D69), so that nobody preselects
+# one that is gone. Call questions_choices first.
+#
+# Parameters:
+#   id       Module ID.
+#   NAME     Question name.
+#   value    Answer from answers_resolve.
+#
+# Returns:
+#   1 when it is not among the choices any more (a warning is logged).
+#
+answers_is_listed() {
+    local module_id="$1"
+    local name="$2"
+    local value="$3"
+
+    # shellcheck disable=SC2034 # filled through a nameref; its text could be a very long list
+    local check_problem
+
+    # Every other rule was checked when the answer was found, so only the choices can refuse it here.
+    if ! questions_check_answer "$module_id" "$name" "$value" check_problem; then
+        log_warn "[$module_id] $name has no default: $value is not among the choices any more"
+
+        return 1
+    fi
 }
 
 ##
@@ -341,6 +409,85 @@ answers_env() {
 
     for _name in "${_names[@]}"; do
         env_ref["ANSWER_$_name"]="${answers_ref[$_name]:-}"
+    done
+}
+
+##
+# __answers_ask <id> <NAME> <start> <result_name>
+#
+# Asks one question until the answer is valid.
+#
+# Parameters:
+#   id             Module ID.
+#   NAME           Question name.
+#   start          Answer the prompt starts from, or empty.
+#   result_name    Variable to fill.
+#
+# Returns:
+#   1 when the choices cannot be listed, the user cancels, or there is no terminal (logged).
+#
+# shellcheck disable=SC2034,SC2178 # result_ref fills the caller's variable
+__answers_ask() {
+    local module_id="$1"
+    local _name="$2"
+    local _start="$3"
+    local -n result_ref="$4"
+
+    local _type="${QUESTION_TYPE[$module_id.$_name]}"
+    # Several modules may be asked for in one run, and a prompt such as "Port" does not tell which.
+    local _prompt="[$module_id] ${QUESTION_PROMPT[$module_id.$_name]}"
+    local -a _choices=()
+    local _line
+    local _status
+    local ask_answer
+    local ask_problem
+
+    if [[ "$_type" == @(choice|multi) ]]; then
+        questions_choices "$module_id" "$_name" || return $?
+
+        while IFS= read -r _line; do
+            _choices+=(--choice "${_line%%$'\t'*}" "${_line#*$'\t'}")
+        done <<< "${QUESTION_CHOICES[$module_id.$_name]}"
+
+        if [[ -n "$_start" ]] && ! answers_is_listed "$module_id" "$_name" "$_start"; then
+            _start=""
+        fi
+    fi
+
+    while true; do
+        _status=0
+
+        case "$_type" in
+            choice) ask_choice "$_prompt" ask_answer "${_choices[@]}" --default "$_start" || _status=$? ;;
+            multi) ask_multi "$_prompt" ask_answer "${_choices[@]}" --default "$_start" || _status=$? ;;
+            confirm) ask_confirm "$_prompt" ask_answer --default "$_start" || _status=$? ;;
+            secret) ask_secret "$_prompt" ask_answer || _status=$? ;;
+            *) ask_text "$_prompt" ask_answer --default "$_start" || _status=$? ;;
+        esac
+
+        if (( _status == 1 )); then
+            log_info "cancelled"
+
+            return 1
+        fi
+
+        if (( _status != 0 )); then
+            log_error "[$module_id] cannot ask for $_name without a terminal"
+
+            return 1
+        fi
+
+        if questions_check_answer "$module_id" "$_name" "$ask_answer" ask_problem; then
+            result_ref="$ask_answer"
+
+            return 0
+        fi
+
+        prompt_print "$_name $ask_problem."
+
+        if [[ "$_type" != "secret" ]]; then
+            _start="$ask_answer"
+        fi
     done
 }
 

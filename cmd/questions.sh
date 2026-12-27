@@ -121,18 +121,14 @@ __fetch_choices() {
 }
 
 # Removes each answer that choices.sh does not list any more, so no frontend preselects it (D69).
-# shellcheck disable=SC2034 # drop_problem is filled through a nameref, and its text could be a very long list
 __drop_unlisted() {
     local module_id="$1"
     local -n answers_ref="$2"
 
     local _name
-    local drop_problem
 
     for _name in "${!answers_ref[@]}"; do
-        # Every other rule was checked when the answer was found, so only the choices can refuse it here.
-        if ! questions_check_answer "$module_id" "$_name" "${answers_ref[$_name]}" drop_problem; then
-            log_warn "[$module_id] $_name has no default: ${answers_ref[$_name]} is not among the choices any more"
+        if ! answers_is_listed "$module_id" "$_name" "${answers_ref[$_name]}"; then
             unset 'answers_ref[$_name]'
         fi
     done
