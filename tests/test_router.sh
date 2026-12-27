@@ -69,7 +69,7 @@ test_every_overview_command_routes_and_has_help() {
     local command
 
     mapfile -t commands < <(__overview_commands)
-    assert_eq "help info install list plan questions" "${commands[*]}" "overview lists only implemented commands"
+    assert_eq "help info install list plan questions remove" "${commands[*]}" "overview lists only implemented commands"
 
     for command in "${commands[@]}"; do
         mp_run help "$command"
@@ -85,8 +85,8 @@ test_every_overview_command_routes_and_has_help() {
 test_unknown_command_exits_2() {
     local command
 
-    # remove is planned for a later spec, so it is unknown here (D10).
-    for command in nope remove; do
+    # upgrade is planned for a later spec, so it is unknown here (D10).
+    for command in nope upgrade; do
         mp_run "$command"
 
         assert_status 2

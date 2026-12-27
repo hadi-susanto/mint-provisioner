@@ -74,6 +74,9 @@ main() {
         questions)
             exec bash "$MP_CMD/questions.sh" "${args[@]}"
             ;;
+        remove)
+            exec bash "$MP_CMD/remove.sh" "${args[@]}"
+            ;;
         *)
             log_error "Unknown command: ${options[CMD]}. Run 'mp help' for the list of commands."
 
