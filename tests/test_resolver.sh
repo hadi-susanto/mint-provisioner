@@ -100,7 +100,7 @@ test_alias_of_invalid_module_does_not_resolve() {
     local -a ids
     local -a bad
 
-    __valid_module bad $'ALIAS=badalias\nUPDATE=never\n'
+    __valid_module bad $'ALIAS=badalias\nHOMEPAGE=x\n'
 
     run_cmd resolve_targets ids bad badalias
 

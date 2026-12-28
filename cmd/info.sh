@@ -27,7 +27,7 @@ source "$MP_LIB/dispatch/plan.sh"
 
 # The common keys in display order, with their labels. The source and strategy keys follow, labelled with their own
 # names. CATEGORY, which shows the category's name, is handled on its own.
-readonly -a __INFO_KEYS=(NAME DESCRIPTION CATEGORY VENDOR HOMEPAGE ALIAS TAG CLI SOURCE STRATEGY UPDATE PURGE_PATH)
+readonly -a __INFO_KEYS=(NAME DESCRIPTION CATEGORY VENDOR HOMEPAGE ALIAS TAG CLI SOURCE STRATEGY PURGE_PATH)
 declare -rA __INFO_LABELS=(
     [NAME]="Name"
     [DESCRIPTION]="Description"
@@ -39,7 +39,6 @@ declare -rA __INFO_LABELS=(
     [CLI]="CLI"
     [SOURCE]="Source"
     [STRATEGY]="Strategy"
-    [UPDATE]="Update"
     [PURGE_PATH]="Purge paths"
 )
 
