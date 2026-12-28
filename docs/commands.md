@@ -90,7 +90,7 @@ longer in the catalog is a warning.
 ## `mp info`
 
 ```
-mp info <id|alias>... [--porcelain]
+mp info <id|alias>... [--latest] [--porcelain]
 ```
 
 Shows each module in the order given, once, separated by a blank line.
@@ -119,10 +119,15 @@ The last line is the installed state:
 |---|---|
 | `Installed: no` | Not installed by `mp` |
 | `Installed: yes (3.3.0, 2026-12-22)` | Version and day of the install |
+| `Installed: yes (3.3.0, latest 3.4.0, 2026-12-22)` | With `--latest`: the version that APT would install |
 | `Installed: yes (3.4.0, recorded 3.3.0, 2026-12-22)` | The version changed without `mp`, for example by `apt upgrade`; also a warning |
 
 `--porcelain` ends with the row `INSTALLED` (`1` or `0`). For an installed module, `INSTALLED_VERSION` (now),
-`RECORDED_VERSION` (at the last install by `mp`) and `INSTALLED_AT` follow when they are known.
+`RECORDED_VERSION` (at the last install by `mp`) and `INSTALLED_AT` follow when they are known, and `LATEST_VERSION`
+with `--latest`.
+
+`--latest` looks up the version as [`mp outdated`](#mp-outdated) does. It adds nothing for a module that is not
+installed.
 
 ## `mp outdated`
 

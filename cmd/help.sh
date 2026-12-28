@@ -59,20 +59,21 @@ EOF
 
 __print_info_help() {
     cat <<'EOF'
-Usage: mp info <id|alias>... [--porcelain]
+Usage: mp info <id|alias>... [--latest] [--porcelain]
 
 Shows the details of one or more modules, in the order given.
 
 Options:
+  --latest     Also show the latest version of installed modules
   --porcelain  One id<TAB>key<TAB>value row per value, keys as in module.conf, for scripts
   -h, --help   Show this help
 
 Each question of a module adds a porcelain row with the key QUESTION and the question's name. The row INSTALLED is 1 or
 0; an installed module adds INSTALLED_VERSION, RECORDED_VERSION and INSTALLED_AT when they are known. The installed and
-the recorded version differ when the module was updated without mp.
+the recorded version differ when the module was updated without mp. --latest adds LATEST_VERSION.
 
-Exit status: 1 when a module asked for is invalid or its installed state cannot be found out, 2 on a usage error or a
-module that is not found.
+Exit status: 1 when a module asked for is invalid, or its installed state or latest version cannot be found out, 2 on a
+usage error or a module that is not found.
 EOF
 }
 
