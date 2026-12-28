@@ -141,7 +141,7 @@ __cleanup() {
     hook_cleanup
 }
 
-# Returns 2 when a planned module has a question without an answer (logged).
+# Returns 2 when a planned module has a question without an answer (logged). A skipped module was not resolved.
 __check_missing() {
     local module_id
     local name
@@ -160,7 +160,7 @@ __check_missing() {
             else
                 log_error "[$module_id] $name has no answer; use --set $module_id.$name=<value>"
             fi
-        done <<< "${PLAN_MISSING[$module_id]}"
+        done <<< "${ANSWERS_MISSING[$module_id]:-}"
     done
 
     return "$failed"
@@ -275,13 +275,11 @@ __install_steps() {
     local -n detail_ref="$4"
 
     local -A steps_config
-    local -A steps_answers
     local -A steps_recorded
 
-    plan_answers "$module_id" steps_answers
     module_load "$module_id" steps_config || return 1
-    answers_substitute "$module_id" steps_config steps_answers || return 1
-    answers_env "$module_id" steps_answers "$_env_name"
+    answers_substitute "$module_id" steps_config || return 1
+    answers_env "$module_id" "$_env_name" || return 1
 
     detail_ref="pre-install.sh"
     hook_run_step "$module_id" pre-install.sh "$_env_name" || return 1
@@ -301,7 +299,7 @@ __install_steps() {
         record_ref[PURGE_PATH]="${steps_config[PURGE_PATH]}"
     fi
 
-    answers_record "$module_id" steps_answers steps_recorded
+    answers_record "$module_id" steps_recorded || return 1
     registry_write "$module_id" "$3" steps_recorded
 }
 
@@ -333,7 +331,6 @@ main() {
     local -a ids
     local -a invalid
     local -a loaded
-    local -A given=()
     local -a build_args=()
     local text
     local ask=0
@@ -363,15 +360,15 @@ main() {
 
     # One answers file can serve many commands, so it may hold a target that did not load. The options may not (D70).
     if [[ -n "${options[FILE]}" ]]; then
-        answers_read_file "${options[FILE]}" loaded given || return $?
+        answers_read_file "${options[FILE]}" loaded || return $?
     fi
 
     for text in "${sets[@]}"; do
-        answers_read_set "$text" ids given || return $?
+        answers_read_set "$text" ids || return $?
     done
 
     for text in "${secrets[@]}"; do
-        answers_read_secret "$text" ids given || return $?
+        answers_read_secret "$text" ids || return $?
     done
 
     # Somebody can answer questions. -y does not matter here: it skips only the confirmation.
@@ -391,7 +388,7 @@ main() {
         build_args+=(--ask)
     fi
 
-    plan_build loaded given "${build_args[@]}" || status=1
+    plan_build loaded "${build_args[@]}" || status=1
 
     # The run ends here when a target did not load (resolve_load) or could not be planned (plan_build). Both have logged
     # the reason.

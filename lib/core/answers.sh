@@ -3,8 +3,8 @@
 # Finds the answer to every question: --set and --set-file, the --answers file, a prompt when the command allows it, the
 # registry, then the default. Answers are text: a multi is comma-joined and a confirm is 1 or 0.
 #
-# The answers given on the command line or in the file are kept in one associative array of the caller, keyed by
-# <id>.<NAME>. Every module must be loaded with questions_load first; aliases come from the last module_load_all.
+# The library keeps the answers of every module (D109). Every module must be loaded with questions_load first; aliases
+# come from the last module_load_all.
 
 if [[ -n "${__MP_CORE_ANSWERS_LOADED:-}" ]]; then
     return 0
@@ -27,8 +27,15 @@ source "$MP_LIB/core/questions.sh"
 # shellcheck source=lib/core/prompt.sh
 source "$MP_LIB/core/prompt.sh"
 
+# Results of answers_resolve and answers_load_recorded; see answers_resolve.
+declare -gA ANSWERS_VALUE=()
+declare -gA ANSWERS_MISSING=()
+
+# Answers collected by the answers_read_* functions, keyed by <id>.<NAME>. Never reset: a process runs one command.
+declare -gA __ANSWERS_GIVEN=()
+
 ##
-# answers_read_file <file> <targets_name> <given_name>
+# answers_read_file <file> <targets_name>
 #
 # Adds the answers of an --answers file: one JSON object, { "<id>": { "<NAME>": <value> } } (D55). A value has the JSON
 # type of its question, or is the text form that the registry stores. Modules that are not targets are skipped.
@@ -36,7 +43,6 @@ source "$MP_LIB/core/prompt.sh"
 # Parameters:
 #   file            Path of the file; it is read once, so /dev/fd/N works.
 #   targets_name    Indexed array of the target module IDs.
-#   given_name      Associative array to add the answers to, keyed by <id>.<NAME>.
 #
 # Returns:
 #   1 when jq is missing or the choices of a question cannot be listed.
@@ -45,7 +51,6 @@ source "$MP_LIB/core/prompt.sh"
 answers_read_file() {
     local _file="$1"
     local _targets_name="$2"
-    local _given_name="$3"
 
     local -a answers_records=()
     local target_id
@@ -79,8 +84,7 @@ answers_read_file() {
 
         _each_status=0
         __answers_add "--answers" "$target_id" "${answers_records[_index + 1]}" \
-            "${answers_records[_index + 2]}" "${answers_records[_index + 3]}" "$_given_name" \
-            || _each_status=$?
+            "${answers_records[_index + 2]}" "${answers_records[_index + 3]}" || _each_status=$?
 
         if (( _each_status > _status )); then
             _status="$_each_status"
@@ -91,14 +95,13 @@ answers_read_file() {
 }
 
 ##
-# answers_read_set <text> <targets_name> <given_name>
+# answers_read_set <text> <targets_name>
 #
 # Adds one --set option. Call it after answers_read_file, because the last answer to a question wins.
 #
 # Parameters:
 #   text            "<id>.<name>=<value>": an ID or alias of a target, and a question name in any case.
 #   targets_name    Indexed array of the target module IDs.
-#   given_name      Associative array to add the answer to, keyed by <id>.<NAME>.
 #
 # Returns:
 #   1 when the choices of the question cannot be listed.
@@ -107,24 +110,22 @@ answers_read_file() {
 answers_read_set() {
     local _text="$1"
     local _targets_name="$2"
-    local _given_name="$3"
 
     local target_id
     local question_name
 
     __answers_split --set value "$_text" "$_targets_name" target_id question_name || return $?
-    __answers_add --set "$target_id" "$question_name" string "${_text#*=}" "$_given_name"
+    __answers_add --set "$target_id" "$question_name" string "${_text#*=}"
 }
 
 ##
-# answers_read_secret <text> <targets_name> <given_name>
+# answers_read_secret <text> <targets_name>
 #
 # Adds one --set-file option: the answer to a secret is the first line of the file.
 #
 # Parameters:
 #   text            "<id>.<name>=<path>"; /dev/fd/N works.
 #   targets_name    Indexed array of the target module IDs.
-#   given_name      Associative array to add the answer to, keyed by <id>.<NAME>.
 #
 # Returns:
 #   2 when the text, the module, the question, the file or the answer is not valid, or the question is not a secret
@@ -133,7 +134,6 @@ answers_read_set() {
 answers_read_secret() {
     local _text="$1"
     local _targets_name="$2"
-    local _given_name="$3"
 
     local _path="${_text#*=}"
     local target_id
@@ -150,23 +150,26 @@ answers_read_secret() {
 
     # read fails on a last line without a newline, which is still an answer.
     IFS= read -r _line < "$_path" || true
-    __answers_add --set-file "$target_id" "$question_name" string "$_line" "$_given_name"
+    __answers_add --set-file "$target_id" "$question_name" string "$_line"
 }
 
 ##
-# answers_resolve <id> <given_name> <answers_name> <missing_name> [--ask]
+# answers_resolve <id> [--ask]
 #
 # Finds the answer to each question of a module, in file order: the given one, else the recorded one, else the default.
-# A question that `when` skips takes its default, or has no answer; a given answer that differs is a warning.
+# A question that `when` skips takes its default, or has no answer; a given answer that differs is a warning. Replaces
+# the results of this module and keeps those of the others.
 #
 # Parameters:
-#   id              Module ID.
-#   given_name      Associative array filled by the answers_read_* functions.
-#   answers_name    Associative array to fill, reset first, keyed by question name. A question without an answer is
-#                   absent.
-#   missing_name    Indexed array to fill, reset first, with the names of the questions that need an answer and have
-#                   none. That is not an error here: the command decides (D61).
-#   --ask           Asks for every answer that is not given, starting from the recorded one or the default (D63).
+#   id       Module ID.
+#   --ask    Asks for every answer that is not given, starting from the recorded one or the default (D63).
+#
+# Results (library-owned; callers must not modify them):
+#   ANSWERS_VALUE      Keyed by <id>.<NAME>: the answers as text, secrets included. A question without an answer is
+#                      absent.
+#   ANSWERS_MISSING    Keyed by ID: the questions that need an answer and have none, newline-joined; empty without any.
+#                      That is not an error here: the command decides (D61). Absent for a module that was not resolved,
+#                      also after a failure; its answers must not be used then (D112).
 #
 # Example: FOLDER has the default /srv, and PASSWORD is a secret.
 #
@@ -174,35 +177,30 @@ answers_read_secret() {
 #   --set <id>.folder=/a          /a, not asked                       /a
 #   FOLDER=/b is recorded         asks, starting from /b              /b
 #   nothing given or recorded     asks, starting from /srv            /srv
-#   PASSWORD not given            asks, starting from nothing         in missing_name
+#   PASSWORD not given            asks, starting from nothing         in ANSWERS_MISSING
 #   skipped by its `when`         not asked: the default or nothing   the default or nothing
 #
 # Returns:
 #   1 when the recorded answers cannot be read, choices cannot be listed (logged), or the user cancels a prompt.
 #   2 when an option is unknown.
 #
-# shellcheck disable=SC2034,SC2178 # the namerefs fill the caller's arrays
 answers_resolve() {
     local module_id="$1"
-    local -n given_ref="$2"
-    local -n answers_ref="$3"
-    local -n missing_ref="$4"
-    local _answers_name="$3"
-    shift 4
+    shift
 
-    local -a _names=()
-    local -A answers_recorded=()
-    local _name
-    local _key
-    local _value
-    local _found
-    local answers_problem
-    local answers_reply
-    local _asked
-    local _ask=0
+    local -a names=()
+    local -A recorded=()
+    local name
+    local key
+    local value
+    local found
+    local problem
+    local reply
+    local asked
+    local ask=0
+    local missing=""
 
-    answers_ref=()
-    missing_ref=()
+    __answers_forget "$module_id"
 
     if (( $# > 0 )); then
         if [[ "$1" != "--ask" || $# -ne 1 ]]; then
@@ -211,142 +209,194 @@ answers_resolve() {
             return 2
         fi
 
-        _ask=1
+        ask=1
     fi
 
     if [[ -z "${QUESTION_NAMES[$module_id]:-}" ]]; then
+        ANSWERS_MISSING[$module_id]=""
+
         return 0
     fi
 
-    registry_answers "$module_id" answers_recorded || return $?
-    mapfile -t _names <<< "${QUESTION_NAMES[$module_id]}"
+    registry_answers "$module_id" recorded || return $?
+    mapfile -t names <<< "${QUESTION_NAMES[$module_id]}"
 
-    for _name in "${_names[@]}"; do
-        _key="$module_id.$_name"
-        _asked=0
-        _found=0
-        _value=""
+    for name in "${names[@]}"; do
+        key="$module_id.$name"
+        asked=0
+        found=0
+        value=""
 
-        if __answers_is_asked "$module_id" "$_name" "$_answers_name"; then
-            _asked=1
+        if __answers_is_asked "$module_id" "$name"; then
+            asked=1
         fi
 
-        if (( ! _asked )); then
-            if [[ -n "${given_ref[$_key]+set}" \
-                && "${given_ref[$_key]}" != "${QUESTION_DEFAULT[$_key]:-}" ]]; then
-                log_warn "[$module_id] the answer given for $_name is not used:" \
+        if (( ! asked )); then
+            if [[ -n "${__ANSWERS_GIVEN[$key]+set}" \
+                && "${__ANSWERS_GIVEN[$key]}" != "${QUESTION_DEFAULT[$key]:-}" ]]; then
+                log_warn "[$module_id] the answer given for $name is not used:" \
                     "the other answers skip this question"
             fi
-        elif [[ -n "${given_ref[$_key]+set}" ]]; then
-            answers_ref["$_name"]="${given_ref[$_key]}"
+        elif [[ -n "${__ANSWERS_GIVEN[$key]+set}" ]]; then
+            ANSWERS_VALUE[$key]="${__ANSWERS_GIVEN[$key]}"
             continue
-        elif [[ -n "${answers_recorded[$_name]+set}" && "${QUESTION_TYPE[$_key]}" != "secret" ]]; then
-            if questions_check_answer "$module_id" "$_name" "${answers_recorded[$_name]}" \
-                answers_problem --recorded; then
-                _value="${answers_recorded[$_name]}"
-                _found=1
+        elif [[ -n "${recorded[$name]+set}" && "${QUESTION_TYPE[$key]}" != "secret" ]]; then
+            if questions_check_answer "$module_id" "$name" "${recorded[$name]}" problem --recorded; then
+                value="${recorded[$name]}"
+                found=1
             else
-                log_warn "[$module_id] the recorded answer for $_name is not used: it $answers_problem"
+                log_warn "[$module_id] the recorded answer for $name is not used: it $problem"
             fi
         fi
 
-        if (( ! _found )) && [[ -n "${QUESTION_DEFAULT[$_key]+set}" ]]; then
-            _value="${QUESTION_DEFAULT[$_key]}"
-            _found=1
+        if (( ! found )) && [[ -n "${QUESTION_DEFAULT[$key]+set}" ]]; then
+            value="${QUESTION_DEFAULT[$key]}"
+            found=1
         fi
 
-        if (( _asked && _ask )); then
-            __answers_ask "$module_id" "$_name" "$_value" answers_reply || return $?
-            answers_ref["$_name"]="$answers_reply"
-        elif (( _found )); then
-            answers_ref["$_name"]="$_value"
-        elif (( _asked )); then
-            missing_ref+=("$_name")
+        if (( asked && ask )); then
+            __answers_ask "$module_id" "$name" "$value" reply || return $?
+            ANSWERS_VALUE[$key]="$reply"
+        elif (( found )); then
+            ANSWERS_VALUE[$key]="$value"
+        elif (( asked )); then
+            missing+="${missing:+$'\n'}$name"
         fi
     done
+
+    ANSWERS_MISSING[$module_id]="$missing"
 }
 
 ##
-# answers_is_listed <id> <NAME> <value>
+# answers_load_recorded <id>
 #
-# Checks a recorded answer or a default against the choices that choices.sh lists now (D69), so that nobody preselects
-# one that is gone. Call questions_choices first.
+# Takes the answers of a module from the registry alone, for mp remove: no given answer, no default and no check against
+# the question (D111). Fills the same results as answers_resolve; no answer is missing.
 #
 # Parameters:
-#   id       Module ID.
-#   NAME     Question name.
-#   value    Answer from answers_resolve.
+#   id    Module ID.
 #
 # Returns:
-#   1 when it is not among the choices any more (a warning is logged).
+#   1 when the recorded answers cannot be read (logged).
 #
-answers_is_listed() {
+answers_load_recorded() {
     local module_id="$1"
-    local name="$2"
-    local value="$3"
 
-    # shellcheck disable=SC2034 # filled through a nameref; its text could be a very long list
-    local check_problem
+    local -A recorded=()
+    local name
 
-    # Every other rule was checked when the answer was found, so only the choices can refuse it here.
-    if ! questions_check_answer "$module_id" "$name" "$value" check_problem; then
-        log_warn "[$module_id] $name has no default: $value is not among the choices any more"
+    __answers_forget "$module_id"
+    registry_answers "$module_id" recorded || return $?
 
-        return 1
-    fi
+    for name in "${!recorded[@]}"; do
+        ANSWERS_VALUE["$module_id.$name"]="${recorded[$name]}"
+    done
+
+    ANSWERS_MISSING[$module_id]=""
 }
 
 ##
-# answers_record <id> <answers_name> <recorded_name>
+# answers_has_given <id>
+#
+# Parameters:
+#   id    Module ID.
+#
+# Returns:
+#   1 when no answers_read_* call added an answer for the module.
+#
+answers_has_given() {
+    local module_id="$1"
+
+    local key
+
+    for key in "${!__ANSWERS_GIVEN[@]}"; do
+        if [[ "$key" == "$module_id".* ]]; then
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+##
+# answers_drop_unlisted <id>
+#
+# Deletes each answer that choices.sh does not list any more, with a warning, so that no frontend preselects it (D69).
+# Call questions_choices for every choice and multi question first.
+#
+# Parameters:
+#   id    Module ID, after answers_resolve.
+#
+answers_drop_unlisted() {
+    local module_id="$1"
+
+    local name
+    local key
+
+    while IFS= read -r name; do
+        key="$module_id.$name"
+
+        if [[ -n "${ANSWERS_VALUE[$key]+set}" ]] \
+            && ! __answers_is_listed "$module_id" "$name" "${ANSWERS_VALUE[$key]}"; then
+            unset 'ANSWERS_VALUE[$key]'
+        fi
+    done <<< "${QUESTION_NAMES[$module_id]:-}"
+}
+
+##
+# answers_record <id> <recorded_name>
 #
 # Selects the answers to store in the registry: every answer except the secrets.
 #
 # Parameters:
-#   id               Module ID.
-#   answers_name     Associative array filled by answers_resolve.
+#   id               Module ID, after answers_resolve.
 #   recorded_name    Associative array to fill, reset first, for registry_write.
 #
-# shellcheck disable=SC2034,SC2178 # recorded_ref fills the caller's array
+# Returns:
+#   1 when the module was not resolved (logged).
+#
+# shellcheck disable=SC2034 # recorded_ref fills the caller's array
 answers_record() {
     local module_id="$1"
-    local -n answers_ref="$2"
-    local -n recorded_ref="$3"
+    local -n recorded_ref="$2"
 
     local _name
+    local _key
 
     recorded_ref=()
+    __answers_check_resolved "$module_id" || return $?
 
-    for _name in "${!answers_ref[@]}"; do
-        if [[ "${QUESTION_TYPE[$module_id.$_name]:-}" != "secret" ]]; then
-            recorded_ref["$_name"]="${answers_ref[$_name]}"
+    while IFS= read -r _name; do
+        _key="$module_id.$_name"
+
+        if [[ -n "${ANSWERS_VALUE[$_key]+set}" && "${QUESTION_TYPE[$_key]}" != "secret" ]]; then
+            recorded_ref["$_name"]="${ANSWERS_VALUE[$_key]}"
         fi
-    done
+    done <<< "${QUESTION_NAMES[$module_id]:-}"
 }
 
 ##
-# answers_substitute <id> <config_name> <answers_name> [--only <key>]
+# answers_substitute <id> <config_name> [--only <key>]
 #
 # Replaces every {NAME} in the values of a loaded module.conf with its answer, literally: braces in an answer are not
 # replaced again. A line with a placeholder that has no answer is left out, so a PURGE_PATH never loses its last part
 # and names the folder above. {VERSION} stays; it belongs to the asset keys.
 #
 # Parameters:
-#   id              Module ID, for errors.
-#   config_name     Associative array filled by module_load, changed in place. A key without a line left is removed.
-#   answers_name    Associative array filled by answers_resolve or registry_answers.
-#   --only          Changes this key alone and requires nothing. For mp remove: a question that the catalog added after
-#                   the install has no answer, which must not matter for a key that a removal does not use.
+#   id             Module ID, after answers_resolve or answers_load_recorded.
+#   config_name    Associative array filled by module_load, changed in place. A key without a line left is removed.
+#   --only         Changes this key alone and requires nothing. For mp remove: a question that the catalog added after
+#                  the install has no answer, which must not matter for a key that a removal does not use.
 #
 # Returns:
-#   1 when a required key has no line left (logged).
+#   1 when a required key has no line left, or the module was not resolved (logged).
 #   2 when an option is unknown.
 #
 # shellcheck disable=SC2178 # config_ref changes the caller's array
 answers_substitute() {
     local module_id="$1"
     local -n config_ref="$2"
-    local _answers_name="$3"
-    shift 3
+    shift 2
 
     local _only=""
     local _key
@@ -365,6 +415,8 @@ answers_substitute() {
         _only="$2"
     fi
 
+    __answers_check_resolved "$module_id" || return $?
+
     for _key in "${!config_ref[@]}"; do
         if [[ "${config_ref[$_key]}" != *"{"* || ( -n "$_only" && "$_key" != "$_only" ) ]]; then
             continue
@@ -373,7 +425,7 @@ answers_substitute() {
         _lines=""
 
         while IFS= read -r _line; do
-            if __answers_replace "$_line" "$_answers_name" answers_text; then
+            if __answers_replace "$module_id" "$_line" answers_text; then
                 _lines+="${_lines:+$'\n'}$answers_text"
             fi
         done <<< "${config_ref[$_key]}"
@@ -402,33 +454,84 @@ answers_substitute() {
 }
 
 ##
-# answers_env <id> <answers_name> <env_name>
+# answers_env <id> <env_name>
 #
 # Adds ANSWER_<NAME> to a hook environment for every question of the module, empty when it has no answer.
 #
 # Parameters:
-#   id              Module ID.
-#   answers_name    Associative array filled by answers_resolve.
-#   env_name        Associative array filled by hook_env, added to.
+#   id          Module ID, after answers_resolve or answers_load_recorded.
+#   env_name    Associative array filled by hook_env, added to.
+#
+# Returns:
+#   1 when the module was not resolved (logged).
 #
 # shellcheck disable=SC2034,SC2178 # env_ref fills the caller's array
 answers_env() {
     local module_id="$1"
-    local -n answers_ref="$2"
-    local -n env_ref="$3"
+    local -n env_ref="$2"
 
-    local -a _names=()
     local _name
 
-    if [[ -z "${QUESTION_NAMES[$module_id]:-}" ]]; then
-        return 0
-    fi
+    __answers_check_resolved "$module_id" || return $?
 
-    mapfile -t _names <<< "${QUESTION_NAMES[$module_id]}"
+    while IFS= read -r _name; do
+        if [[ -n "$_name" ]]; then
+            env_ref["ANSWER_$_name"]="${ANSWERS_VALUE[$module_id.$_name]:-}"
+        fi
+    done <<< "${QUESTION_NAMES[$module_id]:-}"
+}
 
-    for _name in "${_names[@]}"; do
-        env_ref["ANSWER_$_name"]="${answers_ref[$_name]:-}"
+# Deletes the results of one module. By its prefix, because the registry may hold a question that the catalog dropped.
+# An ID has no dot, so the prefix matches no other module.
+__answers_forget() {
+    local module_id="$1"
+
+    local key
+
+    for key in "${!ANSWERS_VALUE[@]}"; do
+        if [[ "$key" == "$module_id".* ]]; then
+            unset 'ANSWERS_VALUE[$key]'
+        fi
     done
+
+    unset 'ANSWERS_MISSING[$module_id]'
+}
+
+# Returns 1 when the module has no results of answers_resolve or answers_load_recorded (logged). Without this check, a
+# forgotten call would look like questions without answers (D112).
+__answers_check_resolved() {
+    local module_id="$1"
+
+    if [[ -z "${ANSWERS_MISSING[$module_id]+set}" ]]; then
+        log_error "[$module_id] the answers were not resolved"
+
+        return 1
+    fi
+}
+
+##
+# __answers_is_listed <id> <NAME> <value>
+#
+# Checks a recorded answer or a default against the choices that choices.sh lists now (D69), so that nobody preselects
+# one that is gone. Call questions_choices first.
+#
+# Returns:
+#   1 when it is not among the choices any more (a warning is logged).
+#
+__answers_is_listed() {
+    local module_id="$1"
+    local name="$2"
+    local value="$3"
+
+    # shellcheck disable=SC2034 # filled through a nameref; its text could be a very long list
+    local problem
+
+    # Every other rule was checked when the answer was found, so only the choices can refuse it here.
+    if ! questions_check_answer "$module_id" "$name" "$value" problem; then
+        log_warn "[$module_id] $name has no default: $value is not among the choices any more"
+
+        return 1
+    fi
 }
 
 ##
@@ -468,7 +571,7 @@ __answers_ask() {
             _choices+=(--choice "${_line%%$'\t'*}" "${_line#*$'\t'}")
         done <<< "${QUESTION_CHOICES[$module_id.$_name]}"
 
-        if [[ -n "$_start" ]] && ! answers_is_listed "$module_id" "$_name" "$_start"; then
+        if [[ -n "$_start" ]] && ! __answers_is_listed "$module_id" "$_name" "$_start"; then
             _start=""
         fi
     fi
@@ -584,7 +687,7 @@ __answers_split() {
 }
 
 ##
-# __answers_add <option> <id> <name> <json_type> <text> <given_name>
+# __answers_add <option> <id> <name> <json_type> <text>
 #
 # Checks one answer from the command line or file and adds it.
 #
@@ -592,107 +695,104 @@ __answers_split() {
 #   1 when the choices of the question cannot be listed.
 #   2 when the question or the answer is not valid (logged; a secret's answer is never printed).
 #
-# shellcheck disable=SC2034,SC2178 # given_ref fills the caller's array
 __answers_add() {
-    local _option="$1"
+    local option="$1"
     local module_id="$2"
-    local _name="${3^^}"
-    local _json="$4"
-    local _value="$5"
-    local -n given_ref="$6"
+    local name="${3^^}"
+    local json="$4"
+    local value="$5"
 
-    local _key="$module_id.$_name"
-    local _type="${QUESTION_TYPE[$_key]:-}"
-    local answers_problem
+    local key="$module_id.$name"
+    local type="${QUESTION_TYPE[$key]:-}"
+    local problem
 
-    if [[ -z "$_type" ]]; then
-        log_error "$_option: [$module_id] has no question $_name"
-
-        return 2
-    fi
-
-    if [[ "$_type" == "secret" && "$_option" != "--set-file" ]]; then
-        log_error "$_option: [$module_id] $_name is a secret; use --set-file" \
-            "$module_id.$_name=<path>"
+    if [[ -z "$type" ]]; then
+        log_error "$option: [$module_id] has no question $name"
 
         return 2
     fi
 
-    if [[ "$_type" != "secret" && "$_option" == "--set-file" ]]; then
-        log_error "$_option: [$module_id] $_name is not a secret; use --set"
+    if [[ "$type" == "secret" && "$option" != "--set-file" ]]; then
+        log_error "$option: [$module_id] $name is a secret; use --set-file" \
+            "$module_id.$name=<path>"
 
         return 2
     fi
 
-    if [[ "$_json" != "string" && "$_type:$_json" != @(confirm:boolean|number:number|multi:array) ]]; then
-        log_error "$_option: [$module_id] $_name has the wrong JSON type for a $_type question"
+    if [[ "$type" != "secret" && "$option" == "--set-file" ]]; then
+        log_error "$option: [$module_id] $name is not a secret; use --set"
 
         return 2
     fi
 
-    if [[ "$_type" == "confirm" ]]; then
-        case "${_value,,}" in
-            yes | true) _value=1 ;;
-            no | false) _value=0 ;;
+    if [[ "$json" != "string" && "$type:$json" != @(confirm:boolean|number:number|multi:array) ]]; then
+        log_error "$option: [$module_id] $name has the wrong JSON type for a $type question"
+
+        return 2
+    fi
+
+    if [[ "$type" == "confirm" ]]; then
+        case "${value,,}" in
+            yes | true) value=1 ;;
+            no | false) value=0 ;;
         esac
     fi
 
-    if [[ "$_type" == @(choice|multi) ]]; then
-        questions_choices "$module_id" "$_name" || return $?
+    if [[ "$type" == @(choice|multi) ]]; then
+        questions_choices "$module_id" "$name" || return $?
     fi
 
-    if ! questions_check_answer "$module_id" "$_name" "$_value" answers_problem; then
-        log_error "$_option: [$module_id] $_name $answers_problem"
+    if ! questions_check_answer "$module_id" "$name" "$value" problem; then
+        log_error "$option: [$module_id] $name $problem"
 
         return 2
     fi
 
-    given_ref["$_key"]="$_value"
+    __ANSWERS_GIVEN[$key]="$value"
 }
 
 # Returns 0 when every condition of the question's `when` matches the answers found so far. A question without an answer
 # never matches.
 __answers_is_asked() {
-    local _key="$1.$2"
-    local -n so_far_ref="$3"
-
     local module_id="$1"
-    local _line
-    local _other
-    local _wanted
+    local name="$2"
 
-    if [[ -z "${QUESTION_WHEN[$_key]:-}" ]]; then
+    local line
+    local other
+    local wanted
+
+    if [[ -z "${QUESTION_WHEN[$module_id.$name]:-}" ]]; then
         return 0
     fi
 
-    while IFS= read -r _line; do
-        _other="${_line%%$'\t'*}"
-        _wanted="${_line#*$'\t'}"
+    while IFS= read -r line; do
+        other="$module_id.${line%%$'\t'*}"
+        wanted="${line#*$'\t'}"
 
-        if [[ -z "${so_far_ref[$_other]+set}" ]]; then
+        if [[ -z "${ANSWERS_VALUE[$other]+set}" ]]; then
             return 1
         fi
 
-        if [[ "${QUESTION_TYPE[$module_id.$_other]}" == "multi" ]]; then
-            [[ ",${so_far_ref[$_other]}," == *",$_wanted,"* ]] || return 1
+        if [[ "${QUESTION_TYPE[$other]}" == "multi" ]]; then
+            [[ ",${ANSWERS_VALUE[$other]}," == *",$wanted,"* ]] || return 1
         else
-            [[ "${so_far_ref[$_other]}" == "$_wanted" ]] || return 1
+            [[ "${ANSWERS_VALUE[$other]}" == "$wanted" ]] || return 1
         fi
-    done <<< "${QUESTION_WHEN[$_key]}"
+    done <<< "${QUESTION_WHEN[$module_id.$name]}"
 }
 
 ##
-# __answers_replace <line> <answers_name> <result_name>
+# __answers_replace <id> <line> <result_name>
 #
-# Replaces the placeholders of one line, from left to right.
+# Replaces the placeholders of one line with the answers of the module, from left to right.
 #
 # Returns:
 #   1 when a placeholder has no answer.
 #
 # shellcheck disable=SC2034,SC2178 # result_ref fills the caller's variable
 __answers_replace() {
-    local _rest="$1"
-    local -n answers_ref="$2"
+    local module_id="$1"
+    local _rest="$2"
     local -n result_ref="$3"
 
     local LC_ALL=C
@@ -706,8 +806,8 @@ __answers_replace() {
 
         if [[ "$_placeholder" == "VERSION" ]]; then
             _done+="{VERSION}"
-        elif [[ -n "${answers_ref[$_placeholder]:-}" ]]; then
-            _done+="${answers_ref[$_placeholder]}"
+        elif [[ -n "${ANSWERS_VALUE[$module_id.$_placeholder]:-}" ]]; then
+            _done+="${ANSWERS_VALUE[$module_id.$_placeholder]}"
         else
             return 1
         fi

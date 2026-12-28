@@ -1,6 +1,6 @@
 # 02i: Answers as library-owned arrays
 
-Status: Accepted. Branch: `v2/02i-answers-arrays`. Depends on 02h; comes before 03b, which adds another command that
+Status: Implemented. Branch: `v2/02i-answers-arrays`. Depends on 02h; comes before 03b, which adds another command that
 resolves answers.
 
 ## Goal

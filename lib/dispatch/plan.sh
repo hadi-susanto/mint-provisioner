@@ -31,8 +31,6 @@ source "$MP_LIB/dispatch/strategy.sh"
 # Results of plan_build; see there.
 declare -ga PLAN_IDS=()
 declare -gA PLAN_ACTION=()
-declare -gA PLAN_ANSWERS=()
-declare -gA PLAN_MISSING=()
 
 ##
 # plan_detect <id>
@@ -66,14 +64,14 @@ plan_detect() {
 }
 
 ##
-# plan_build <ids_name> <given_name> [--force] [--ask]
+# plan_build <ids_name> [--force] [--ask]
 #
-# Decides what installing each module would do, and finds its answers. Every module is detected before the answers of
-# the first one are resolved. Call it in the shell whose EXIT trap runs hook_cleanup.
+# Decides what installing each module would do, and finds its answers with answers_resolve, except for a skipped module.
+# Every module is detected before the answers of the first one are resolved. Call it in the shell whose EXIT trap runs
+# hook_cleanup.
 #
 # Parameters:
 #   ids_name      Indexed array of module IDs, loaded with resolve_load.
-#   given_name    Associative array filled by the answers_read_* functions.
 #   --force       Reinstall modules that are installed, instead of skipping them.
 #   --ask         Somebody is at the terminal: ask for the answers that are not given. A module that fails then ends the
 #                 function at once, before the first question when it is not about an answer (D89), and the results are
@@ -81,10 +79,8 @@ plan_detect() {
 #                 a terminal.
 #
 # Results (library-owned; callers must not modify them):
-#   PLAN_IDS        The planned modules, in the order of ids_name. A module that failed is left out.
-#   PLAN_ACTION     Keyed by ID: install, skip or reinstall.
-#   PLAN_ANSWERS    Keyed by <id>.<NAME>: the answers as text, secrets included. None for a skipped module.
-#   PLAN_MISSING    Keyed by ID: the questions that need an answer and have none, newline-joined; empty without any.
+#   PLAN_IDS       The planned modules, in the order of ids_name. A module that failed is left out.
+#   PLAN_ACTION    Keyed by ID: install, skip or reinstall.
 #
 # Returns:
 #   1 when a module failed (logged), or the user cancelled a prompt.
@@ -93,8 +89,7 @@ plan_detect() {
 # shellcheck disable=SC2034,SC2178 # callers read the PLAN_* arrays
 plan_build() {
     local -n ids_ref="$1"
-    local _given_name="$2"
-    shift 2
+    shift
 
     local -a _targets=()
     local -a _resolve_args=()
@@ -104,8 +99,6 @@ plan_build() {
 
     PLAN_IDS=()
     PLAN_ACTION=()
-    PLAN_ANSWERS=()
-    PLAN_MISSING=()
 
     while (( $# > 0 )); do
         case "$1" in
@@ -135,9 +128,8 @@ plan_build() {
 
     for module_id in "${_targets[@]}"; do
         if [[ "${PLAN_ACTION[$module_id]}" == "skip" ]]; then
-            __plan_warn_given "$module_id" "$_given_name"
-            PLAN_MISSING[$module_id]=""
-        elif ! __plan_find_answers "$module_id" "$_given_name" "${_resolve_args[@]}"; then
+            __plan_warn_given "$module_id"
+        elif ! __plan_find_answers "$module_id" "${_resolve_args[@]}"; then
             if (( ${#_resolve_args[@]} > 0 )); then
                 return 1
             fi
@@ -150,31 +142,6 @@ plan_build() {
     done
 
     return "$_failed"
-}
-
-##
-# plan_answers <id> <answers_name>
-#
-# Copies the answers of one module out of the plan.
-#
-# Parameters:
-#   id              Module ID from PLAN_IDS.
-#   answers_name    Associative array to fill, reset first, keyed by question name.
-#
-# shellcheck disable=SC2034,SC2178 # answers_ref fills the caller's array
-plan_answers() {
-    local module_id="$1"
-    local -n answers_ref="$2"
-
-    local _name
-
-    answers_ref=()
-
-    while IFS= read -r _name; do
-        if [[ -n "$_name" && -n "${PLAN_ANSWERS[$module_id.$_name]+set}" ]]; then
-            answers_ref["$_name"]="${PLAN_ANSWERS[$module_id.$_name]}"
-        fi
-    done <<< "${QUESTION_NAMES[$module_id]:-}"
 }
 
 ##
@@ -257,38 +224,27 @@ __plan_find_action() {
 }
 
 ##
-# __plan_find_answers <id> <given_name> [--ask]
+# __plan_find_answers <id> [--ask]
 #
-# Fills PLAN_ANSWERS and PLAN_MISSING for a module. When no answer is missing, it also checks that every required key of
-# module.conf has a value left, which would otherwise fail only during the install.
+# Resolves the answers of a module. When none is missing, it also checks that every required key of module.conf has a
+# value left, which would otherwise fail only during the install.
 #
 # Returns:
 #   1 when the module failed (logged), or the user cancelled a prompt.
 #
-# shellcheck disable=SC2034 # found_config is filled and read through namerefs
 __plan_find_answers() {
     local module_id="$1"
-    local _given_name="$2"
-    shift 2
+    shift
 
-    local -A found_answers
-    local -a found_missing
-    local -A found_config
-    local _name
+    # shellcheck disable=SC2034 # filled and read through namerefs
+    local -A config
 
-    answers_resolve "$module_id" "$_given_name" found_answers found_missing "$@" || return 1
+    answers_resolve "$module_id" "$@" || return 1
 
-    if [[ -n "${QUESTION_NAMES[$module_id]:-}" ]] && (( ${#found_missing[@]} == 0 )); then
-        module_load "$module_id" found_config || return 1
-        answers_substitute "$module_id" found_config found_answers || return 1
+    if [[ -n "${QUESTION_NAMES[$module_id]:-}" && -z "${ANSWERS_MISSING[$module_id]}" ]]; then
+        module_load "$module_id" config || return 1
+        answers_substitute "$module_id" config || return 1
     fi
-
-    for _name in "${!found_answers[@]}"; do
-        PLAN_ANSWERS["$module_id.$_name"]="${found_answers[$_name]}"
-    done
-
-    printf -v _name '%s\n' "${found_missing[@]}"
-    PLAN_MISSING[$module_id]="${_name%$'\n'}"
 }
 
 # Runs installed.sh and returns 0, 1 or 2 as plan_detect does. It gets no answers, because reading them needs jq (D74),
@@ -313,28 +269,21 @@ __plan_run_installed() {
 }
 
 # Warns when an answer was given for a module that is skipped (D73).
-# shellcheck disable=SC2178 # given_ref is a nameref
 __plan_warn_given() {
     local module_id="$1"
-    local -n given_ref="$2"
 
-    local _key
-
-    for _key in "${!given_ref[@]}"; do
-        if [[ "$_key" == "$module_id".* ]]; then
-            log_warn "[$module_id] is already installed, so the answers given for it are not used;" \
-                "--force installs it again"
-
-            return 0
-        fi
-    done
+    if answers_has_given "$module_id"; then
+        log_warn "[$module_id] is already installed, so the answers given for it are not used;" \
+            "--force installs it again"
+    fi
 }
 
 ##
 # __plan_records <id> <result_name>
 #
 # Fills an array with the name, type and text of each answer to show, in the order of the questions. The type of a
-# question without an answer is "missing". A secret is masked here, so its text goes no further.
+# question without an answer is "missing". A skipped module has no answers. A secret is masked here, so its text goes no
+# further.
 #
 # shellcheck disable=SC2034,SC2178 # records_ref fills the caller's array
 __plan_records() {
@@ -349,12 +298,12 @@ __plan_records() {
     while IFS= read -r _name; do
         _key="$module_id.$_name"
 
-        if [[ -n "$_name" && $'\n'"${PLAN_MISSING[$module_id]}"$'\n' == *$'\n'"$_name"$'\n'* ]]; then
+        if [[ -n "$_name" && $'\n'"${ANSWERS_MISSING[$module_id]:-}"$'\n' == *$'\n'"$_name"$'\n'* ]]; then
             records_ref+=("$_name" missing "")
-        elif [[ -n "${PLAN_ANSWERS[$_key]+set}" && "${QUESTION_TYPE[$_key]}" == "secret" ]]; then
+        elif [[ -n "${ANSWERS_VALUE[$_key]+set}" && "${QUESTION_TYPE[$_key]}" == "secret" ]]; then
             records_ref+=("$_name" secret "***")
-        elif [[ -n "${PLAN_ANSWERS[$_key]+set}" ]]; then
-            records_ref+=("$_name" "${QUESTION_TYPE[$_key]}" "${PLAN_ANSWERS[$_key]}")
+        elif [[ -n "${ANSWERS_VALUE[$_key]+set}" ]]; then
+            records_ref+=("$_name" "${QUESTION_TYPE[$_key]}" "${ANSWERS_VALUE[$_key]}")
         fi
     done <<< "${QUESTION_NAMES[$module_id]}"
 }

@@ -112,7 +112,6 @@ main() {
     local -a ids
     local -a invalid
     local -a loaded
-    local -A given=()
     local -a build_args=()
     local -a print_args=()
     local text
@@ -134,15 +133,15 @@ main() {
 
     # One answers file can serve many commands, so it may hold a target that did not load. The options may not (D70).
     if [[ -n "${options[FILE]}" ]]; then
-        answers_read_file "${options[FILE]}" loaded given || return $?
+        answers_read_file "${options[FILE]}" loaded || return $?
     fi
 
     for text in "${sets[@]}"; do
-        answers_read_set "$text" ids given || return $?
+        answers_read_set "$text" ids || return $?
     done
 
     for text in "${secrets[@]}"; do
-        answers_read_secret "$text" ids given || return $?
+        answers_read_secret "$text" ids || return $?
     done
 
     if (( options[FORCE] )); then
@@ -153,7 +152,7 @@ main() {
         print_args+=(--porcelain)
     fi
 
-    plan_build loaded given "${build_args[@]}" || status=1
+    plan_build loaded "${build_args[@]}" || status=1
     plan_print "${print_args[@]}" || status=1
 
     return "$status"
