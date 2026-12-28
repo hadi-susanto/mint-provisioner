@@ -22,8 +22,8 @@ source "$MP_LIB/core/registry.sh"
 source "$MP_LIB/core/hooks.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/dispatch/strategy.sh"
-# shellcheck source=lib/dispatch/plan.sh
-source "$MP_LIB/dispatch/plan.sh"
+# shellcheck source=lib/dispatch/detect.sh
+source "$MP_LIB/dispatch/detect.sh"
 
 # The common keys in display order, with their labels. The source and strategy keys follow, labelled with their own
 # names. CATEGORY, which shows the category's name, is handled on its own.
@@ -124,7 +124,7 @@ __read_state() {
     local _detected=0
 
     state_ref=()
-    plan_detect "$module_id" || _detected=$?
+    detect_module "$module_id" || _detected=$?
 
     if (( _detected > 1 )); then
         return 1

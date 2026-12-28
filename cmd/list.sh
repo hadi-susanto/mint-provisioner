@@ -15,8 +15,8 @@ source "$MP_LIB/core/table.sh"
 source "$MP_LIB/core/registry.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/hooks.sh"
-# shellcheck source=lib/dispatch/plan.sh
-source "$MP_LIB/dispatch/plan.sh"
+# shellcheck source=lib/dispatch/detect.sh
+source "$MP_LIB/dispatch/detect.sh"
 
 ##
 # __parse_args <options_name> [arg...]
@@ -165,7 +165,7 @@ __keep_installed() {
         fi
 
         _detected=0
-        plan_detect "$module_id" || _detected=$?
+        detect_module "$module_id" || _detected=$?
 
         if (( _detected == 0 )); then
             _kept+=("$module_id")

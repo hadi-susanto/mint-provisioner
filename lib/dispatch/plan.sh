@@ -16,52 +16,19 @@ source "$MP_LIB/core/jq.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/module.sh"
 # shellcheck source=/dev/null
-source "$MP_LIB/core/registry.sh"
-# shellcheck source=/dev/null
-source "$MP_LIB/core/hooks.sh"
-# shellcheck source=/dev/null
 source "$MP_LIB/core/questions.sh"
 # shellcheck source=lib/core/answers.sh
 source "$MP_LIB/core/answers.sh"
 # shellcheck source=lib/core/table.sh
 source "$MP_LIB/core/table.sh"
-# shellcheck source=lib/dispatch/strategy.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/dispatch/strategy.sh"
+# shellcheck source=lib/dispatch/detect.sh
+source "$MP_LIB/dispatch/detect.sh"
 
 # Results of plan_build; see there.
 declare -ga PLAN_IDS=()
 declare -gA PLAN_ACTION=()
-
-##
-# plan_detect <id>
-#
-# Checks whether a module is installed: by its installed.sh when it has one, else by its registry entry and the
-# strategy recorded there. Call it in the shell whose EXIT trap runs hook_cleanup.
-#
-# Parameters:
-#   id    Module ID.
-#
-# Returns:
-#   1 when the module is not installed.
-#   2 when that cannot be found out (logged).
-#
-plan_detect() {
-    local module_id="$1"
-
-    # shellcheck disable=SC2034 # filled and read through namerefs
-    local -A registry
-
-    if hook_exists "$module_id" installed.sh; then
-        __plan_run_installed "$module_id"
-
-        return $?
-    fi
-
-    registry_exists "$module_id" || return 1
-    registry_load "$module_id" registry || return 2
-
-    strategy_detect "$module_id" registry
-}
 
 ##
 # plan_build <ids_name> [--force] [--ask]
@@ -204,11 +171,11 @@ __plan_find_action() {
 
     local status=0
 
-    # The strategy of the catalog, which would install the module; plan_detect checks the recorded one, which can
+    # The strategy of the catalog, which would install the module; detect_module checks the recorded one, which can
     # differ.
     strategy_check "$module_id" "${MODULE_STRATEGY[$module_id]}" || return 1
 
-    plan_detect "$module_id" || status=$?
+    detect_module "$module_id" || status=$?
 
     if (( status > 1 )); then
         return 1
@@ -245,27 +212,6 @@ __plan_find_answers() {
         module_load "$module_id" config || return 1
         answers_substitute "$module_id" config || return 1
     fi
-}
-
-# Runs installed.sh and returns 0, 1 or 2 as plan_detect does. It gets no answers, because reading them needs jq (D74),
-# and its output goes to stderr, because stdout may be --porcelain.
-__plan_run_installed() {
-    local module_id="$1"
-
-    # shellcheck disable=SC2034 # filled and read through namerefs
-    local -A env
-    local status=0
-
-    hook_env "$module_id" detect env || return 2
-    hook_run "$module_id" installed.sh env >&2 || status=$?
-
-    if (( status > 1 )); then
-        log_error "[$module_id] installed.sh failed with status $status"
-
-        return 2
-    fi
-
-    return "$status"
 }
 
 # Warns when an answer was given for a module that is skipped (D73).
