@@ -88,7 +88,7 @@ test_load_reads_a_valid_module() {
     __setup
     local -A config
 
-    __valid_module htop $'TAG=monitor\nTAG=tui\nALIAS=top2\nVENDOR=hisham\nHOMEPAGE="https://htop.dev"\nCLI=htop\nUPDATE=none\nPURGE_PATH=".config/htop"\n'
+    __valid_module htop $'TAG=monitor\nTAG=tui\nALIAS=top2\nVENDOR=hisham\nHOMEPAGE="https://htop.dev"\nCLI=htop\nPURGE_PATH=".config/htop"\n'
 
     run_cmd module_load htop config
 
@@ -176,7 +176,7 @@ test_load_reports_key_not_valid_for_the_pair() {
     run_cmd module_load htop config
 
     assert_status 1
-    assert_contains "$RUN_STDERR" "[ERR ] [htop] module.conf: key ASSET is not valid with SOURCE=native STRATEGY=package (allowed: NAME, DESCRIPTION, CATEGORY, TAG, VENDOR, HOMEPAGE, ALIAS, CLI, SOURCE, STRATEGY, UPDATE, PURGE_PATH, PACKAGE)"
+    assert_contains "$RUN_STDERR" "[ERR ] [htop] module.conf: key ASSET is not valid with SOURCE=native STRATEGY=package (allowed: NAME, DESCRIPTION, CATEGORY, TAG, VENDOR, HOMEPAGE, ALIAS, CLI, SOURCE, STRATEGY, PURGE_PATH, PACKAGE)"
     assert_contains "$RUN_STDERR" "[ERR ] [htop] module.conf: key BIN_NAME is not valid with SOURCE=native STRATEGY=package"
     assert_not_contains "$RUN_STDERR" "module.conf:7"
 }
@@ -256,12 +256,9 @@ test_load_checks_id_format_values() {
     assert_eq "[ERR ] [bad] module.conf: CATEGORY Cli is not a valid ID (lowercase letters, digits and -, starting with a letter or digit)" "$RUN_STDERR"
 }
 
-test_load_checks_update_homepage_and_tabs() {
+test_load_checks_homepage_and_tabs() {
     __setup
     local -A config
-
-    __valid_module htop $'UPDATE=never\n'
-    __assert_invalid htop "[htop] module.conf: UPDATE must be none, got never"
 
     __valid_module htop $'HOMEPAGE="http://htop.dev"\n'
     __assert_invalid htop "[htop] module.conf: HOMEPAGE must start with https://"

@@ -82,7 +82,6 @@ answers) are JSON and use `jq`, and only for the modules a command actually targ
 | `CLI` | no | Command the module provides, shown by `mp info` |
 | `SOURCE` | yes | Where the version and artifact come from (below) |
 | `STRATEGY` | yes | How the artifact is installed (below) |
-| `UPDATE` | no | `none` opts out of `mp outdated` and `mp upgrade` |
 | `PURGE_PATH` | no, repeatable | Path relative to `$HOME`, may end in a glob (`.config/JetBrains/IntelliJIdea*`); deleted by `mp remove --purge`. Paths that escape `$HOME` are refused; `post-remove.sh` deletes system data (D92). |
 
 ### Categories
@@ -304,7 +303,7 @@ core and are skipped with `-y`; without a terminal and without `-y` they exit 2.
 | `mp install <id\|alias>...` | Plan, ask, confirm, install | |
 | `mp plan <...>` | Show what `install` would do, read-only | `--porcelain` |
 | `mp remove <...> [--purge]` | Remove what the registry recorded | |
-| `mp outdated [<...>] [--jobs N]` | Compare installed and latest versions, N parallel workers (1–9, default 6) | `--porcelain` |
+| `mp outdated [<...>] [--jobs N]` | Compare installed and latest versions: `up-to-date`, `outdated`, `held` (D116) or `error`. APT modules with one lookup (D113), others with N parallel workers (1–9, default 6) | `--porcelain` |
 | `mp upgrade [<...>] [-y]` | Upgrade outdated modules | |
 | `mp list [--category C] [--tag T] [--vendor V] [--installed]` | List modules | `--porcelain` |
 | `mp info <...>` | Metadata, registry, questions | `--porcelain` |
@@ -393,8 +392,8 @@ lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts
 lib/strategy/           package, deb, archive, binary, pipx, git, script
 lib/vendor/             shared resolvers: jetbrains, hashicorp
-lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), plan (detection,
-                        install plan)
+lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it
+                        installed), source (installed and latest version), plan (install plan)
 categories/             <category-id>.conf: NAME, DESCRIPTION, ICON
 modules/<id>/           module.conf, optional questions.json and hooks
 ui/mp-ui                whiptail frontend

@@ -168,4 +168,22 @@ test_the_plan_reports_every_broken_entry() {
     assert_mock_log ""
 }
 
+# shellcheck disable=SC2034 # read through a nameref
+test_a_changed_strategy_is_refused() {
+    local -A entry=([STRATEGY]=package)
+
+    use_lib dispatch/strategy.sh
+    local -A MODULE_STRATEGY=([app]=package)
+
+    run_cmd strategy_check_change app entry
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+
+    MODULE_STRATEGY[app]=deb
+    run_cmd strategy_check_change app entry
+    assert_status 1
+    assert_eq "[ERR ] [app] was installed with strategy package, but the catalog now uses deb; run 'mp remove app', then 'mp install app'" \
+        "$RUN_STDERR"
+}
+
 run_tests

@@ -16,6 +16,7 @@ Commands:
   info       Show the details of modules
   install    Install modules
   list       List the modules
+  outdated   Show which installed modules have a newer version
   plan       Show what installing modules would do
   questions  Show what installing modules would ask
   remove     Remove modules
@@ -58,20 +59,21 @@ EOF
 
 __print_info_help() {
     cat <<'EOF'
-Usage: mp info <id|alias>... [--porcelain]
+Usage: mp info <id|alias>... [--latest] [--porcelain]
 
 Shows the details of one or more modules, in the order given.
 
 Options:
+  --latest     Also show the latest version of installed modules
   --porcelain  One id<TAB>key<TAB>value row per value, keys as in module.conf, for scripts
   -h, --help   Show this help
 
 Each question of a module adds a porcelain row with the key QUESTION and the question's name. The row INSTALLED is 1 or
 0; an installed module adds INSTALLED_VERSION, RECORDED_VERSION and INSTALLED_AT when they are known. The installed and
-the recorded version differ when the module was updated without mp.
+the recorded version differ when the module was updated without mp. --latest adds LATEST_VERSION.
 
-Exit status: 1 when a module asked for is invalid or its installed state cannot be found out, 2 on a usage error or a
-module that is not found.
+Exit status: 1 when a module asked for is invalid, or its installed state or latest version cannot be found out, 2 on a
+usage error or a module that is not found.
 EOF
 }
 
@@ -101,6 +103,30 @@ the others.
 
 Exit status: 1 when a module fails, the confirmation is refused or a prompt is cancelled, 2 on a usage error, a wrong or
 missing answer, a module that is not found, or no terminal to ask for the confirmation, 130 after Ctrl-C.
+EOF
+}
+
+__print_outdated_help() {
+    cat <<'EOF'
+Usage: mp outdated [<id|alias>...] [--porcelain]
+
+Shows the installed and the latest version of modules that were installed with mp; without arguments, of all of them.
+Never asks, needs no sudo and changes nothing. Like 'apt list --upgradable', it reads the package lists that APT has;
+'sudo apt-get update' updates them.
+
+Options:
+  --porcelain  One id<TAB>installed<TAB>latest row per outdated module, for scripts
+  -h, --help   Show this help
+
+States:
+  up-to-date  There is no newer version
+  outdated    There is a newer version
+  held        There is a newer version, but the package is on hold (apt-mark hold)
+  error       The check failed; the message says why
+
+A module that is not installed is left out with a warning.
+
+Exit status: 1 when a check failed, 2 on a usage error or a module that is not found. Outdated modules are no failure.
 EOF
 }
 
@@ -202,6 +228,9 @@ __print_command_help() {
             ;;
         list)
             __print_list_help
+            ;;
+        outdated)
+            __print_outdated_help
             ;;
         plan)
             __print_plan_help

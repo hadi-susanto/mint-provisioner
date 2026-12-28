@@ -22,12 +22,14 @@ source "$MP_LIB/core/registry.sh"
 source "$MP_LIB/core/hooks.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/dispatch/strategy.sh"
-# shellcheck source=lib/dispatch/plan.sh
-source "$MP_LIB/dispatch/plan.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/dispatch/detect.sh"
+# shellcheck source=lib/dispatch/source.sh
+source "$MP_LIB/dispatch/source.sh"
 
 # The common keys in display order, with their labels. The source and strategy keys follow, labelled with their own
 # names. CATEGORY, which shows the category's name, is handled on its own.
-readonly -a __INFO_KEYS=(NAME DESCRIPTION CATEGORY VENDOR HOMEPAGE ALIAS TAG CLI SOURCE STRATEGY UPDATE PURGE_PATH)
+readonly -a __INFO_KEYS=(NAME DESCRIPTION CATEGORY VENDOR HOMEPAGE ALIAS TAG CLI SOURCE STRATEGY PURGE_PATH)
 declare -rA __INFO_LABELS=(
     [NAME]="Name"
     [DESCRIPTION]="Description"
@@ -39,17 +41,16 @@ declare -rA __INFO_LABELS=(
     [CLI]="CLI"
     [SOURCE]="Source"
     [STRATEGY]="Strategy"
-    [UPDATE]="Update"
     [PURGE_PATH]="Purge paths"
 )
 
 # The installed state in the order of its --porcelain rows.
-readonly -a __INFO_STATE_KEYS=(INSTALLED INSTALLED_VERSION RECORDED_VERSION INSTALLED_AT)
+readonly -a __INFO_STATE_KEYS=(INSTALLED INSTALLED_VERSION RECORDED_VERSION INSTALLED_AT LATEST_VERSION)
 
 ##
 # __parse_args <options_name> <args_name> [arg...]
 #
-# Stores the switches in options[HELP] and options[PORCELAIN] (1 or 0) and the targets in args.
+# Stores the switches in options[HELP], options[LATEST] and options[PORCELAIN] (1 or 0) and the targets in args.
 #
 # Returns:
 #   2 on an unknown option.
@@ -64,6 +65,7 @@ __parse_args() {
 
     options_ref=(
         [HELP]=0
+        [LATEST]=0
         [PORCELAIN]=0
     )
 
@@ -73,6 +75,9 @@ __parse_args() {
         case "$_arg" in
             -h | --help)
                 options_ref[HELP]=1
+                ;;
+            --latest)
+                options_ref[LATEST]=1
                 ;;
             --porcelain)
                 options_ref[PORCELAIN]=1
@@ -125,7 +130,7 @@ __read_state() {
     local _detected=0
 
     state_ref=()
-    plan_detect "$module_id" || _detected=$?
+    detect_module "$module_id" || _detected=$?
 
     if (( _detected > 1 )); then
         return 1
@@ -161,13 +166,31 @@ __read_state() {
     state_ref[INSTALLED]=1
 }
 
-# Prints the state of an installed or not installed module as one text, such as "yes (1.2, recorded 1.1, 2026-12-22)".
-# shellcheck disable=SC2178 # state_ref is a nameref
+# Adds LATEST_VERSION to the state of an installed module: __find_latest <id> <state_name>. Adds nothing for a module
+# that only its installed.sh finds. Returns 1 when the version cannot be found (logged).
+# shellcheck disable=SC2034,SC2178 # latest_ids is read, and state_ref filled, through a nameref
+__find_latest() {
+    local module_id="$1"
+    local -n state_ref="$2"
+
+    local -a latest_ids=("$module_id")
+
+    source_find_states latest_ids || return 1
+
+    if [[ -n "${SOURCE_LATEST[$module_id]}" ]]; then
+        state_ref[LATEST_VERSION]="${SOURCE_LATEST[$module_id]}"
+    fi
+}
+
+# Prints the state of an installed or not installed module as one text, such as "yes (1.2, recorded 1.1, latest
+# 1.3, 2026-12-22)".
+# shellcheck disable=SC2128,SC2178 # state_ref is a nameref
 __state_text() {
     local -n state_ref="$1"
 
     local _version="${state_ref[INSTALLED_VERSION]:-}"
     local _recorded="${state_ref[RECORDED_VERSION]:-}"
+    local _latest="${state_ref[LATEST_VERSION]:-}"
     local _day="${state_ref[INSTALLED_AT]:-}"
     local _text="$_version"
 
@@ -179,6 +202,10 @@ __state_text() {
 
     if [[ -n "$_recorded" && "$_recorded" != "$_version" ]]; then
         _text+="${_text:+, }recorded $_recorded"
+    fi
+
+    if [[ -n "$_latest" ]]; then
+        _text+="${_text:+, }latest $_latest"
     fi
 
     if [[ -n "$_day" ]]; then
@@ -356,6 +383,10 @@ main() {
 
         # Without its state, a module is still worth showing.
         __read_state "$module_id" state || status=1
+
+        if (( options[LATEST] && ${state[INSTALLED]:-0} )); then
+            __find_latest "$module_id" state || status=1
+        fi
 
         if (( options[PORCELAIN] )); then
             __print_porcelain "$module_id" conf state || status=1

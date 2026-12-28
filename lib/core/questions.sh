@@ -23,7 +23,7 @@ readonly __QUESTIONS_CHOICES_TIMEOUT=10
 
 # Common module.conf keys that commands show or use before any answer is known, so they hold no placeholder.
 declare -gra __QUESTIONS_PLAIN_KEYS=(
-    NAME DESCRIPTION CATEGORY TAG VENDOR HOMEPAGE ALIAS CLI SOURCE STRATEGY UPDATE
+    NAME DESCRIPTION CATEGORY TAG VENDOR HOMEPAGE ALIAS CLI SOURCE STRATEGY
 )
 
 # Keys that may hold the reserved placeholder {VERSION}.

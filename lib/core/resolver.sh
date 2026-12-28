@@ -118,6 +118,53 @@ resolve_targets() {
 }
 
 ##
+# resolve_recorded <ids_name> <invalid_name>
+#
+# Resolves every recorded module, for a command without arguments. One that left the catalog is left out with a warning.
+# Calls resolve_targets, unless nothing is recorded.
+#
+# Parameters:
+#   ids_name        Indexed array to fill with the module IDs, in byte order.
+#   invalid_name    As for resolve_targets.
+#
+# Returns:
+#   1 when MP_MODULES is not set or is not a folder, or there is no state directory.
+#
+# shellcheck disable=SC2034,SC2178 # the namerefs fill the caller's arrays
+resolve_recorded() {
+    local -n ids_ref="$1"
+    local -n invalid_ref="$2"
+
+    local -a resolve_catalog
+    local -a resolve_records
+    local -a _kept=()
+    local -A _is_known=()
+    local module_id
+
+    ids_ref=()
+    invalid_ref=()
+    module_ids resolve_catalog || return $?
+    registry_ids resolve_records || return $?
+
+    for module_id in "${resolve_catalog[@]}"; do
+        _is_known[$module_id]=1
+    done
+
+    for module_id in "${resolve_records[@]}"; do
+        if [[ -n "${_is_known[$module_id]:-}" ]]; then
+            _kept+=("$module_id")
+        else
+            log_warn "[$module_id] is recorded as installed but is not in the catalog;" \
+                "'mp remove $module_id' removes it"
+        fi
+    done
+
+    if (( ${#_kept[@]} > 0 )); then
+        resolve_targets "$1" "$2" "${_kept[@]}"
+    fi
+}
+
+##
 # resolve_load <ids_name> <invalid_name> <loaded_name>
 #
 # Loads module.conf and the questions of each target, and checks the placeholders, so every later step can rely on them.

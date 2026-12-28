@@ -289,4 +289,64 @@ test_failed_detection_leaves_the_state_out_and_exits_1() {
     assert_contains "$RUN_STDERR" "dpkg-query failed with status 2"
 }
 
+# Gives every lookup of --latest its reply: __mock_latest <installed> <latest>.
+__mock_latest() {
+    mock_reply dpkg-query 0 --stdout "installed"$'\t'"$1"$'\n'
+    mock_reply dpkg-query 0 --stdout $'htop\tinstall\tinstalled\t'"$1"$'\n' --args "*Status-Want*"
+    mock_reply apt-cache 0 --stdout $'htop:\n  Installed: '"$1"$'\n  Candidate: '"$2"$'\n'
+    mock_reply dpkg 0 --args "--compare-versions $2 gt $1"
+    mkdir -p -- "$SANDBOX/root/var/lib/apt/lists/partial"
+}
+
+test_latest_version_is_shown_on_request() {
+    use_catalog basic
+    __record_htop 3.3
+    __mock_latest 3.3 3.4
+
+    mp_run info htop --latest
+    assert_status 0
+    __assert_end "Installed:   yes (3.3, latest 3.4, 2026-12-22)"
+    assert_eq "" "$RUN_STDERR"
+
+    mp_run info htop --latest --porcelain
+    assert_status 0
+    __assert_end $'htop\tINSTALLED_AT\t2026-12-22T10:15:00+07:00\nhtop\tLATEST_VERSION\t3.4'
+}
+
+test_latest_version_is_not_looked_up_without_the_option() {
+    use_catalog basic
+    __record_htop 3.3
+    mock_reply dpkg-query 0 --stdout $'installed\t3.3\n'
+
+    # A call of apt-cache has no reply here, and would fail the test.
+    mp_run info htop --porcelain
+
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" LATEST_VERSION
+}
+
+test_latest_version_of_a_module_that_is_not_installed() {
+    use_catalog basic
+
+    mp_run info htop --latest
+
+    assert_status 0
+    __assert_end "Installed:   no"
+    assert_eq "" "$RUN_STDERR"
+    assert_mock_log ""
+}
+
+test_failed_lookup_still_shows_the_module() {
+    use_catalog basic
+    __record_htop 3.3
+    __mock_latest 3.3 3.4
+    mock_reply apt-cache 0
+
+    mp_run info htop --latest
+
+    assert_status 1
+    __assert_end "Installed:   yes (3.3, 2026-12-22)"
+    assert_eq "[ERR ] [htop] APT has no version of package htop to install" "$RUN_STDERR"
+}
+
 run_tests

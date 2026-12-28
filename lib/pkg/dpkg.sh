@@ -11,6 +11,72 @@ readonly __MP_PKG_DPKG_LOADED=1
 # shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
 
+# What dpkg_load keeps, keyed by package: the rows of __dpkg_query, and what the user wants for each architecture.
+declare -gA __DPKG_ROWS=()
+declare -gA __DPKG_WANTED=()
+
+##
+# dpkg_load <package>...
+#
+# Asks dpkg-query about many packages at once, and keeps the result for the other functions until dpkg_forget (D113).
+# Call dpkg_forget before anything changes packages. A package with an architecture, such as wine:i386, is not kept, so
+# the other functions ask for it on their own.
+#
+# Parameters:
+#   package    Package name; it may be unknown to dpkg.
+#
+# Returns:
+#   2 when dpkg-query fails (logged); nothing is kept then.
+#
+dpkg_load() {
+    local rows
+    local package
+    local wanted
+    local row
+    local status=0
+
+    dpkg_forget
+
+    if (( $# == 0 )); then
+        return 0
+    fi
+
+    rows="$(dpkg-query -W -f='${Package}\t${db:Status-Want}\t${db:Status-Status}\t${Version}\n' -- "$@" 2>/dev/null)" \
+        || status=$?
+
+    # 1 means that dpkg does not know some of the packages; the others are still printed.
+    if (( status > 1 )); then
+        log_error "dpkg-query failed with status $status"
+
+        return 2
+    fi
+
+    for package in "$@"; do
+        if [[ "$package" != *:* ]]; then
+            __DPKG_ROWS[$package]=""
+            __DPKG_WANTED[$package]=""
+        fi
+    done
+
+    # row gets the last two columns, "<state><TAB><version>", as __dpkg_query returns them.
+    while IFS=$'\t' read -r package wanted row; do
+        if [[ -n "$package" && -n "${__DPKG_ROWS[$package]+set}" ]]; then
+            __DPKG_ROWS[$package]+="${__DPKG_ROWS[$package]:+$'\n'}$row"
+            __DPKG_WANTED[$package]+="${__DPKG_WANTED[$package]:+$'\n'}$wanted"
+        fi
+    done <<< "$rows"
+}
+
+##
+# dpkg_forget
+#
+# Drops what dpkg_load kept.
+#
+dpkg_forget() {
+    __DPKG_ROWS=()
+    __DPKG_WANTED=()
+}
+
 ##
 # dpkg_version <package> <result_name>
 #
@@ -109,6 +175,47 @@ dpkg_removable() {
     return 1
 }
 
+##
+# dpkg_held <package>
+#
+# Checks whether the user put a package on hold (apt-mark hold). apt-get -y refuses to upgrade it then.
+#
+# Parameters:
+#   package    Package name.
+#
+# Returns:
+#   1 when the package is not on hold, or dpkg does not know it.
+#
+dpkg_held() {
+    local package="$1"
+
+    local wanted
+
+    if [[ -n "${__DPKG_WANTED[$package]+set}" ]]; then
+        wanted="${__DPKG_WANTED[$package]}"
+    else
+        wanted="$(dpkg-query -W -f='${db:Status-Want}\n' -- "$package" 2>/dev/null)" || return 1
+    fi
+
+    [[ $'\n'"$wanted"$'\n' == *$'\nhold\n'* ]]
+}
+
+##
+# dpkg_newer <version> <than>
+#
+# Compares two versions as dpkg does.
+#
+# Parameters:
+#   version    Version that may be newer.
+#   than       Version to compare it with.
+#
+# Returns:
+#   1 when it is not newer.
+#
+dpkg_newer() {
+    [[ "$1" != "$2" ]] && dpkg --compare-versions "$1" gt "$2"
+}
+
 # Fills a variable with one "<state><TAB><version>" line per architecture that dpkg knows the package for, or with
 # nothing: __dpkg_query <package> <result_name>. Returns 2 when dpkg-query fails (logged).
 # shellcheck disable=SC2034,SC2178 # result_ref fills the caller's variable
@@ -117,6 +224,12 @@ __dpkg_query() {
     local -n result_ref="$2"
 
     local _status=0
+
+    if [[ -n "${__DPKG_ROWS[$_package]+set}" ]]; then
+        result_ref="${__DPKG_ROWS[$_package]}"
+
+        return 0
+    fi
 
     # Not ${Status}: it starts with "hold" instead of "install" for a package on hold.
     result_ref="$(dpkg-query -W -f='${db:Status-Status}\t${Version}\n' -- "$_package" 2>/dev/null)" || _status=$?

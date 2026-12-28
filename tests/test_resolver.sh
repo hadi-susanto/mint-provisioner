@@ -100,7 +100,7 @@ test_alias_of_invalid_module_does_not_resolve() {
     local -a ids
     local -a bad
 
-    __valid_module bad $'ALIAS=badalias\nUPDATE=never\n'
+    __valid_module bad $'ALIAS=badalias\nHOMEPAGE=x\n'
 
     run_cmd resolve_targets ids bad badalias
 
@@ -222,6 +222,39 @@ test_recorded_ids_do_not_resolve_without_the_option() {
     assert_status 2
     assert_eq vscode "${ids[*]}"
     assert_contains "$RUN_STDERR" "module not found: gone"
+}
+
+test_every_recorded_module_resolves() {
+    __setup
+    local -a ids=(old)
+    local -a bad=(old)
+
+    run_cmd resolve_recorded ids bad
+    assert_status 0
+    assert_eq "0 0" "${#ids[@]} ${#bad[@]}"
+    assert_eq "" "$RUN_STDERR" "the catalog is not read when nothing is recorded"
+
+    # A recorded ID that is now an alias of another module does not resolve to it.
+    __record vscode code broken
+    run_cmd resolve_recorded ids bad
+    assert_status 0
+    assert_eq "broken vscode" "${ids[*]}"
+    assert_eq broken "${bad[*]}"
+    assert_contains "$RUN_STDERR" \
+        "[WARN] [code] is recorded as installed but is not in the catalog; 'mp remove code' removes it"
+}
+
+test_recorded_modules_without_a_catalog_are_an_error() {
+    __setup
+    local -a ids
+    local -a bad
+
+    __record vscode
+    MP_MODULES="$SANDBOX/missing" run_cmd resolve_recorded ids bad
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "MP_MODULES is not a folder"
+    assert_not_contains "$RUN_STDERR" "not in the catalog"
 }
 
 run_tests

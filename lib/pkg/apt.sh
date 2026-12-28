@@ -168,6 +168,51 @@ apt_remove_preview() {
 }
 
 ##
+# apt_candidates <result_name> <package>...
+#
+# Finds the version that APT would install of each package, with one call for all of them (D113). Reads the package
+# lists on disk and needs no sudo.
+#
+# Parameters:
+#   result_name    Associative array to fill, reset first, keyed by package. A package that APT does not know, or has no
+#                  version of to install, has no key.
+#   package        Package name.
+#
+# Returns:
+#   1 when apt-cache fails (logged).
+#
+# shellcheck disable=SC2034,SC2178 # candidates_ref fills the caller's array
+apt_candidates() {
+    local -n candidates_ref="$1"
+    shift
+
+    local _output
+    local _line
+    local _package=""
+
+    candidates_ref=()
+
+    if (( $# == 0 )); then
+        return 0
+    fi
+
+    if ! _output="$(LC_ALL=C apt-cache policy -- "$@")"; then
+        log_error "apt-cache policy failed"
+
+        return 1
+    fi
+
+    # "<package>:" starts a block, whose lines are indented. The package may have an architecture (wine:i386).
+    while IFS= read -r _line; do
+        if [[ "$_line" == [^[:space:]]*: ]]; then
+            _package="${_line%:}"
+        elif [[ -n "$_package" && "$_line" == "  Candidate: "* && "$_line" != *"(none)" ]]; then
+            candidates_ref["$_package"]="${_line#"  Candidate: "}"
+        fi
+    done <<< "$_output"
+}
+
+##
 # apt_mark_stale
 #
 # Notes that the configured sources changed, so the next apt_update_if_needed updates the package lists.
@@ -184,7 +229,7 @@ apt_mark_stale() {
 # apt_repo_check tells whether the one of a module was downloaded (D86).
 #
 apt_update_if_needed() {
-    if (( ! __APT_STALE )) && { (( __APT_UPDATED )) || ! __apt_lists_old; }; then
+    if (( ! __APT_STALE )) && { (( __APT_UPDATED )) || ! apt_lists_old; }; then
         return 0
     fi
 
@@ -197,8 +242,15 @@ apt_update_if_needed() {
     fi
 }
 
-# Returns 1 when the package lists were updated in the last 7 days. Lists that were never updated are old.
-__apt_lists_old() {
+##
+# apt_lists_old
+#
+# Checks whether the package lists are more than 7 days old. Lists that were never updated are old.
+#
+# Returns:
+#   1 when they were updated in the last 7 days.
+#
+apt_lists_old() {
     local stamp
     local modified
     local now

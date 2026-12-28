@@ -331,9 +331,9 @@ __module_check_keys() {
 ##
 # __module_check_values <id> <conf_name>
 #
-# Checks value formats: ALIAS, TAG, VENDOR and CATEGORY are IDs (D5), UPDATE is none, HOMEPAGE starts with https://,
-# no value holds a tab, CATEGORY has a category file, and REPO_COMPONENT fits REPO_SUITE. A suite with a placeholder is
-# checked by apt_repo_add, once the answers are known.
+# Checks value formats: ALIAS, TAG, VENDOR and CATEGORY are IDs (D5), HOMEPAGE starts with https://, no value holds a
+# tab, CATEGORY has a category file, and REPO_COMPONENT fits REPO_SUITE. A suite with a placeholder is checked by
+# apt_repo_add, once the answers are known.
 #
 # Returns:
 #   1 when any value is wrong (logged).
@@ -370,11 +370,6 @@ __module_check_values() {
             fi
         done
     done
-
-    if [[ -n "${config_ref[UPDATE]+set}" && "${config_ref[UPDATE]}" != "none" ]]; then
-        log_error "[$module_id] module.conf: UPDATE must be none, got ${config_ref[UPDATE]}"
-        _failed=1
-    fi
 
     if [[ -n "${config_ref[HOMEPAGE]+set}" && "${config_ref[HOMEPAGE]}" != https://* ]]; then
         log_error "[$module_id] module.conf: HOMEPAGE must start with https://"

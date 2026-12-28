@@ -43,6 +43,31 @@ strategy_check() {
 }
 
 ##
+# strategy_check_change <id> <registry_name>
+#
+# Checks that the catalog still installs a recorded module with the same strategy. Otherwise installing over it would
+# replace the record of the old files, and mp could never remove them (D98).
+#
+# Parameters:
+#   id               ID of a module that module_load_all or resolve_load has loaded.
+#   registry_name    Associative array filled by registry_load.
+#
+# Returns:
+#   1 when the strategy changed (logged with what to do).
+#
+strategy_check_change() {
+    local module_id="$1"
+    local -n registry_ref="$2"
+
+    if [[ "${registry_ref[STRATEGY]}" != "${MODULE_STRATEGY[$module_id]}" ]]; then
+        log_error "[$module_id] was installed with strategy ${registry_ref[STRATEGY]}, but the catalog now uses" \
+            "${MODULE_STRATEGY[$module_id]}; run 'mp remove $module_id', then 'mp install $module_id'"
+
+        return 1
+    fi
+}
+
+##
 # strategy_detect <id> <registry_name>
 #
 # Checks whether what the registry recorded for a module is still installed, with the strategy recorded there.

@@ -47,7 +47,6 @@ Every module may use these, whatever its source and strategy.
 | `CLI` | | | Command the module provides, shown by `mp info` |
 | `SOURCE` | yes | | One of the sources below |
 | `STRATEGY` | yes | | One of the strategies below, valid with the source |
-| `UPDATE` | | | `none` keeps the module out of `mp outdated` and `mp upgrade` (from phase 03) |
 | `PURGE_PATH` | | yes | Path relative to `$HOME`, may end in a glob, deleted by `mp remove --purge`. See below |
 
 `PURGE_PATH` never leaves the home folder, and names only files of this program (D92):

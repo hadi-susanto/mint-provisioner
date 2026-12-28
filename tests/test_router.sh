@@ -69,7 +69,7 @@ test_every_overview_command_routes_and_has_help() {
     local command
 
     mapfile -t commands < <(__overview_commands)
-    assert_eq "help info install list plan questions remove" "${commands[*]}" "overview lists only implemented commands"
+    assert_eq "help info install list outdated plan questions remove" "${commands[*]}" "overview lists only implemented commands"
 
     for command in "${commands[@]}"; do
         mp_run help "$command"
