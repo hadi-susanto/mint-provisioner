@@ -13,8 +13,8 @@ readonly __MP_TEST_CONTRACT_LOADED=1
 ##
 # contract_entries <catalog>
 #
-# Checks that every entry of modules/ other than README.md is a module folder with a valid ID, and every entry of
-# categories/ other than README.md a valid <id>.conf file, so nothing is skipped silently.
+# Checks that every entry of modules/ other than README.md is a module folder with a valid ID and a module.conf, and
+# every entry of categories/ other than README.md a valid <id>.conf file, so nothing is skipped silently.
 #
 # Returns:
 #   1 when an entry is not.
@@ -36,6 +36,9 @@ contract_entries() {
 
         if [[ ! -d "$entry" || -L "$entry" ]] || ! id_is_valid "$name"; then
             printf 'contract: modules/%s is not a module folder with a valid ID\n' "$name" >&2
+            failed=1
+        elif [[ ! -f "$entry/module.conf" || -L "$entry/module.conf" ]]; then
+            printf 'contract: modules/%s has no module.conf\n' "$name" >&2
             failed=1
         fi
     done

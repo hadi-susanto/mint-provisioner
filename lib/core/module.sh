@@ -33,8 +33,8 @@ declare -gA MODULE_STRATEGY=()
 ##
 # module_ids <result_name>
 #
-# Lists the module IDs: folders in MP_MODULES whose name is a valid ID, in byte order. Symlinks and other entries are
-# ignored, whatever the caller's glob options.
+# Lists the module IDs: folders in MP_MODULES whose name is a valid ID and that module_exists accepts, in byte order.
+# Symlinks, folders without module.conf and other entries are ignored, whatever the caller's glob options.
 #
 # Parameters:
 #   result_name    Indexed array to fill, reset first.
@@ -57,7 +57,7 @@ module_ids() {
     for _path in "$MP_MODULES"/*; do
         module_id="${_path##*/}"
 
-        if [[ -d "$_path" && ! -L "$_path" ]] && id_is_valid "$module_id"; then
+        if id_is_valid "$module_id" && module_exists "$module_id"; then
             ids_ref+=("$module_id")
         fi
     done
@@ -142,8 +142,8 @@ module_load() {
 ##
 # module_load_all <ids_name> <errors_name>
 #
-# Loads every module, logging each invalid one, then checks aliases across the catalog: an alias equal to any module
-# folder's ID, or shared by two or more modules, makes the modules with it invalid.
+# Loads every module, logging each invalid one, then checks aliases across the catalog: an alias equal to the ID of
+# any module, valid or not, or shared by two or more modules, makes the modules with it invalid.
 #
 # Parameters:
 #   ids_name       Indexed array to fill with the valid module IDs, in byte order.

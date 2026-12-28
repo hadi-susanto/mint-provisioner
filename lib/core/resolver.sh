@@ -90,10 +90,6 @@ resolve_targets() {
     for _each in "$@"; do
         if (( _recorded )) && registry_exists "$_each"; then
             _index[$_each]="$_each"
-
-            if ! module_exists "$_each"; then
-                unset '_is_invalid[$_each]'
-            fi
         fi
 
         # Every ID and alias is a valid ID, so anything else is not found; this also keeps "@" or "" out of the

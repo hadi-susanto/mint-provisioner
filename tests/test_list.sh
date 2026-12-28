@@ -255,4 +255,25 @@ test_installed_warns_about_modules_that_left_the_catalog() {
     assert_eq "" "$RUN_STDERR"
 }
 
+test_folder_without_module_conf_is_no_module() {
+    cp -r -- "$HARNESS_TESTS_DIR/fixtures/catalogs/basic" "$SANDBOX/catalog"
+    export MP_MODULES="$SANDBOX/catalog/modules" MP_CATEGORIES="$SANDBOX/catalog/categories"
+
+    # code is an alias of vscode, as after a rename. Git left both folders behind.
+    mkdir -- "$MP_MODULES/code" "$MP_MODULES/gone"
+    printf 'x\n' > "$MP_MODULES/gone/notes.txt"
+
+    mp_run list
+    assert_status 0
+    assert_eq "$__HEADER"$'\n'"$__MAVEN"$'\nhtop          htop                tui\n'"$__VSCODE" "$RUN_STDOUT"
+    assert_eq "" "$RUN_STDERR"
+
+    __record gone htop
+    mock_reply dpkg-query 0 --stdout $'installed\t1\n'
+    mp_run list --installed
+    assert_status 0
+    assert_eq $'ID    NAME  CATEGORY\nhtop  htop  tui' "$RUN_STDOUT"
+    assert_eq "[WARN] [gone] is recorded as installed but is not in the catalog; 'mp remove gone' removes it" "$RUN_STDERR"
+}
+
 run_tests

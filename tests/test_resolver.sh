@@ -194,6 +194,23 @@ test_recorded_ids_resolve_before_aliases() {
     assert_contains "$RUN_STDERR" "module not found: ../gone"
 }
 
+test_leftover_folder_is_not_found_and_does_not_hide_an_alias() {
+    __setup
+    local -a ids
+    local -a bad
+
+    mkdir -p -- "$MP_MODULES/leftover" "$MP_MODULES/code"
+
+    run_cmd resolve_targets ids bad code
+    assert_status 0
+    assert_eq vscode "${ids[*]}"
+    assert_eq 0 "${#bad[@]}"
+
+    run_cmd resolve_targets ids bad leftover
+    assert_status 2
+    assert_contains "$RUN_STDERR" "[ERR ] module not found: leftover"
+}
+
 test_recorded_ids_do_not_resolve_without_the_option() {
     __setup
     local -a ids

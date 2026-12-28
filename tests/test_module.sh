@@ -37,8 +37,12 @@ __assert_invalid() {
 test_ids_list_valid_folders_in_byte_order() {
     __setup
     local -a ids
+    local id
 
-    mkdir -p -- "$MP_MODULES"/{vscode,a-b,9x,Bad,bad_id,.hidden}
+    for id in vscode a-b 9x Bad bad_id .hidden; do
+        __valid_module "$id"
+    done
+
     ln -s -- "$MP_MODULES/vscode" "$MP_MODULES/link"
     printf 'x\n' > "$MP_MODULES/README.md"
 
@@ -46,6 +50,22 @@ test_ids_list_valid_folders_in_byte_order() {
 
     assert_status 0
     assert_eq "9x a-b vscode" "${ids[*]}"
+}
+
+test_ids_leave_out_folders_without_module_conf() {
+    __setup
+    local -a ids
+
+    __valid_module htop
+    mkdir -p -- "$MP_MODULES"/{leftover,linked,folder/module.conf}
+    printf 'x\n' > "$MP_MODULES/leftover/notes.txt"
+    ln -s -- "$MP_MODULES/htop/module.conf" "$MP_MODULES/linked/module.conf"
+
+    run_cmd module_ids ids
+
+    assert_status 0
+    assert_eq "htop" "${ids[*]}"
+    assert_eq "" "$RUN_STDERR"
 }
 
 test_ids_ignore_caller_glob_options() {
@@ -57,7 +77,8 @@ test_ids_ignore_caller_glob_options() {
     assert_eq 0 "${#ids[@]}"
 
     shopt -s nullglob dotglob
-    mkdir -p -- "$MP_MODULES"/{.hidden,htop}
+    __valid_module .hidden
+    __valid_module htop
 
     run_cmd module_ids ids
     assert_eq "htop" "${ids[*]}"
@@ -319,6 +340,23 @@ test_alias_equal_to_an_id_invalidates_the_alias_owner() {
     assert_contains "$RUN_STDERR" "[code-oss] alias vscode is also the ID of module vscode"
     assert_contains "$RUN_STDERR" "[other] alias broken is also the ID of module broken"
     assert_eq "" "${MODULE_NAME[code-oss]+set}"
+}
+
+test_alias_may_be_the_id_of_a_folder_that_was_left_behind() {
+    __setup
+    local -a ids
+    local -a errors
+
+    # The module code was renamed to vscode, and Git left its folder behind.
+    __valid_module vscode $'ALIAS=code\n'
+    mkdir -p -- "$MP_MODULES/code"
+
+    run_cmd module_load_all ids errors
+
+    assert_status 0
+    assert_eq "vscode" "${ids[*]}"
+    assert_eq 0 "${#errors[@]}"
+    assert_eq "" "$RUN_STDERR"
 }
 
 test_shared_alias_invalidates_every_owner() {
