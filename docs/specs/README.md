@@ -20,13 +20,14 @@ that cut across phases; a spec details only its own phase. These are contributor
 | 2g | `02g-install.md` | `mp install` for the `package` strategy; variables between hooks | Implemented |
 | 2h | `02h-remove.md` | `mp remove`, `--purge` | Implemented |
 | 2i | `02i-answers-arrays.md` | Refactoring: `answers.sh` owns the answers of every module | Implemented |
-| 3a | `03a-outdated.md` | Versions, `mp outdated` | Draft |
+| 3a | `03a-outdated.md` | Versions, `mp outdated` for APT sources | Implemented |
 | 3b | `03b-upgrade.md` | `mp upgrade` for the `package` strategy; sudo only when needed | Draft |
-| 3c | `03c-releases.md` | `github`, `gitlab` sources | Draft |
-| 3d | `03d-deb.md` | Downloads, checksums; `deb` strategy | Draft |
-| 3e | `03e-binary.md` | Install folders with undo, links; `binary` strategy | Draft |
-| 3f | `03f-archive.md` | Desktop entries; `archive` strategy | Draft |
-| 3g | `03g-global.md` | `mp install --global` | Draft |
+| 3c | `03c-hold.md` | `mp hold`, `mp unhold` | Draft |
+| 3d | `03d-releases.md` | `github`, `gitlab` sources; tokens; parallel lookups | Draft |
+| 3e | `03e-deb.md` | Downloads, checksums; `deb` strategy | Draft |
+| 3f | `03f-binary.md` | Install folders with undo, links; `binary` strategy | Draft |
+| 3g | `03g-archive.md` | Desktop entries; `archive` strategy | Draft |
+| 3h | `03h-global.md` | `mp install --global` | Draft |
 | 4a | `04a-external.md` | `external` with `resolve.sh`, jetbrains and hashicorp resolvers | Draft |
 | 4b | `04b-script.md` | Hook records; `script` strategy | Draft |
 | 4c | `04c-pipx.md` | `pypi` source; `pipx` strategy | Draft |
