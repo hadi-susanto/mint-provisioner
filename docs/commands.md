@@ -124,6 +124,39 @@ The last line is the installed state:
 `--porcelain` ends with the row `INSTALLED` (`1` or `0`). For an installed module, `INSTALLED_VERSION` (now),
 `RECORDED_VERSION` (at the last install by `mp`) and `INSTALLED_AT` follow when they are known.
 
+## `mp outdated`
+
+```
+mp outdated [<id|alias>...] [--porcelain]
+```
+
+Shows the installed and the latest version of the given modules, or of every module that was installed with `mp`. It
+never asks, needs no `sudo` and changes nothing.
+
+```
+ID      INSTALLED           LATEST              STATE
+docker  28.1.1              29.0.0              held
+htop    3.3.0-4build1       3.3.0-4build1       up-to-date
+vscode  1.106.0-1764000000  1.107.0-1765000000  outdated
+```
+
+| State | Meaning |
+|---|---|
+| `up-to-date` | There is no newer version |
+| `outdated` | There is a newer version |
+| `held` | There is a newer version, but the package is on hold (`apt-mark hold`), and APT refuses to upgrade it. A message names the command that ends the hold |
+| `error` | The check failed; the message says why. The other modules are still checked |
+
+- The latest version comes from the package lists that APT has on disk. When they are more than 7 days old, a warning
+  says so; `sudo apt-get update` updates them.
+- For a module with several packages, the versions are those of the first outdated one.
+- A module that is not installed is left out with a warning. So is, without arguments, one that left the catalog.
+- When the catalog now installs a module with another `STRATEGY`, its state is `error`: remove it and install it again.
+
+`--porcelain` prints one tab-separated row per `outdated` module, without a header: `id`, `installed` and `latest`.
+
+The exit status is 0 also when modules are outdated, and 1 when a check failed.
+
 ## `mp plan`
 
 ```

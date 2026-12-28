@@ -68,6 +68,9 @@ main() {
         list)
             exec bash "$MP_CMD/list.sh" "${args[@]}"
             ;;
+        outdated)
+            exec bash "$MP_CMD/outdated.sh" "${args[@]}"
+            ;;
         plan)
             exec bash "$MP_CMD/plan.sh" "${args[@]}"
             ;;
