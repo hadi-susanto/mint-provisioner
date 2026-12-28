@@ -98,6 +98,16 @@ test_stray_module_entries_fail() {
     assert_contains "$RUN_STDERR" "contract: modules/link is not"
 }
 
+test_module_folder_without_module_conf_fails() {
+    __make_catalog
+    mkdir -- "$SANDBOX/catalog/modules/empty"
+    __assert_only_fails contract_entries "contract: modules/empty has no module.conf"
+
+    # A symlink is refused as module.conf, so mp would skip the module.
+    ln -s -- ../bat/module.conf "$SANDBOX/catalog/modules/empty/module.conf"
+    __assert_only_fails contract_entries "contract: modules/empty has no module.conf"
+}
+
 test_stray_category_entries_fail() {
     __make_catalog
     printf 'x\n' > "$SANDBOX/catalog/categories/Web.conf"
