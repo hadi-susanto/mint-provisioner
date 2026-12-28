@@ -18,6 +18,9 @@ modules/
     lib.sh               optional helpers used only by this module's hooks
 ```
 
+A folder without a `module.conf` is not a module, and `mp` ignores it. Git leaves such a folder behind when an update
+deletes a module whose folder holds untracked files.
+
 `module.conf` is parsed as data (never sourced). Its keys depend on `SOURCE` and `STRATEGY`; the full list is in
 `docs/v2-design.md`. Most modules need no hook at all.
 

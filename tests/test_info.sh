@@ -120,6 +120,22 @@ test_unknown_module_prints_nothing_and_exits_2() {
     assert_contains "$RUN_STDERR" "module not found: nope"
 }
 
+test_folder_without_module_conf_is_not_found() {
+    __copy_catalog
+    mkdir -- "$MP_MODULES/gone" "$MP_MODULES/code"
+
+    mp_run info htop gone
+    assert_status 2
+    assert_eq "" "$RUN_STDOUT"
+    assert_eq "[ERR ] module not found: gone" "$RUN_STDERR"
+
+    # An alias still works when a folder with its name was left behind.
+    mp_run info code
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "vscode"
+    assert_eq "" "$RUN_STDERR"
+}
+
 test_usage_errors_exit_2() {
     use_catalog basic
 
