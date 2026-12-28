@@ -120,25 +120,10 @@ __fetch_choices() {
     done <<< "${QUESTION_NAMES[$module_id]}"
 }
 
-# Removes each answer that choices.sh does not list any more, so no frontend preselects it (D69).
-__drop_unlisted() {
-    local module_id="$1"
-    local -n answers_ref="$2"
-
-    local _name
-
-    for _name in "${!answers_ref[@]}"; do
-        if ! answers_is_listed "$module_id" "$_name" "${answers_ref[$_name]}"; then
-            unset 'answers_ref[$_name]'
-        fi
-    done
-}
-
-# Adds one table row per question of a module.
+# Adds one table row per question of a module: __add_rows <id> <rows_name>.
 __add_rows() {
     local module_id="$1"
-    local -n answers_ref="$2"
-    local -n rows_ref="$3"
+    local -n rows_ref="$2"
 
     local _name
     local _default
@@ -150,7 +135,7 @@ __add_rows() {
 
     while IFS= read -r _name; do
         # A tab would shift the columns.
-        _default="${answers_ref[$_name]:-}"
+        _default="${ANSWERS_VALUE[$module_id.$_name]:-}"
         _default="${_default//[[:cntrl:]]/ }"
         printf -v _row '%s\t%s\t%s\t%s\t%s' \
             "$module_id" "$_name" "${QUESTION_TYPE[$module_id.$_name]}" "${_default:--}" \
@@ -162,50 +147,47 @@ __add_rows() {
 # Prints "choices" and "default" records for __print_entry: kind, question name and value, each NUL-terminated.
 __print_records() {
     local module_id="$1"
-    local -n answers_ref="$2"
 
-    local _name
+    local name
 
     if [[ -z "${QUESTION_NAMES[$module_id]}" ]]; then
         return 0
     fi
 
-    while IFS= read -r _name; do
-        if [[ -n "${QUESTION_CHOICES[$module_id.$_name]+set}" ]]; then
-            printf '%s\0' choices "$_name" "${QUESTION_CHOICES[$module_id.$_name]}"
+    while IFS= read -r name; do
+        if [[ -n "${QUESTION_CHOICES[$module_id.$name]+set}" ]]; then
+            printf '%s\0' choices "$name" "${QUESTION_CHOICES[$module_id.$name]}"
         fi
 
-        if [[ -n "${answers_ref[$_name]+set}" ]]; then
-            printf '%s\0' default "$_name" "${answers_ref[$_name]}"
+        if [[ -n "${ANSWERS_VALUE[$module_id.$name]+set}" ]]; then
+            printf '%s\0' default "$name" "${ANSWERS_VALUE[$module_id.$name]}"
         fi
     done <<< "${QUESTION_NAMES[$module_id]}"
 }
 
 ##
-# __print_entry <id> <answers_name>
+# __print_entry <id>
 #
 # Prints the --json entry of one module on one line: its questions as written in questions.json (D71), with the choices
 # from choices.sh and the current defaults.
 #
 # Parameters:
-#   id              Module ID, loaded with questions_load.
-#   answers_name    Associative array filled by answers_resolve.
+#   id    Module ID, after answers_resolve.
 #
 # Returns:
 #   The status of jq when it fails.
 #
 __print_entry() {
     local module_id="$1"
-    local _answers_name="$2"
 
-    local -a _files=()
+    local -a files=()
 
     if [[ -n "${QUESTION_NAMES[$module_id]}" ]]; then
-        _files=("$MP_MODULES/$module_id/questions.json")
+        files=("$MP_MODULES/$module_id/questions.json")
     fi
 
-    jq -L "$MP_LIB/jq" -nc --arg id "$module_id" --rawfile records <(__print_records "$module_id" "$_answers_name") \
-        -f "$MP_LIB/jq/questions-entry.jq" "${_files[@]}" </dev/null
+    jq -L "$MP_LIB/jq" -nc --arg id "$module_id" --rawfile records <(__print_records "$module_id") \
+        -f "$MP_LIB/jq/questions-entry.jq" "${files[@]}" </dev/null
 }
 
 # shellcheck disable=SC2034 # the arrays are filled and read through namerefs
@@ -217,9 +199,6 @@ main() {
     local -a ids
     local -a invalid
     local -a loaded
-    local -A given=()
-    local -A answers
-    local -a missing
     local -a entries=()
     local -a rows=($'ID\tQUESTION\tTYPE\tDEFAULT\tPROMPT')
     local entry
@@ -248,11 +227,11 @@ main() {
 
     # One answers file can serve many commands, so it may hold a target that did not load. A --set may not (D70).
     if [[ -n "${options[FILE]}" ]]; then
-        answers_read_file "${options[FILE]}" loaded given || return $?
+        answers_read_file "${options[FILE]}" loaded || return $?
     fi
 
     for set_text in "${sets[@]}"; do
-        answers_read_set "$set_text" ids given || return $?
+        answers_read_set "$set_text" ids || return $?
     done
 
     for module_id in "${loaded[@]}"; do
@@ -262,19 +241,19 @@ main() {
             continue
         fi
 
-        if ! answers_resolve "$module_id" given answers missing; then
+        if ! answers_resolve "$module_id"; then
             status=1
             continue
         fi
 
         if (( ! options[JSON] )); then
-            __add_rows "$module_id" answers rows
+            __add_rows "$module_id" rows
             continue
         fi
 
-        __drop_unlisted "$module_id" answers
+        answers_drop_unlisted "$module_id"
 
-        if ! entry="$(__print_entry "$module_id" answers)"; then
+        if ! entry="$(__print_entry "$module_id")"; then
             log_error "[$module_id] questions.json: cannot read"
             status=1
             continue

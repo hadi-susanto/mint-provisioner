@@ -134,6 +134,11 @@ instead of taking one nameref parameter per array. One or two outputs still use 
 * Reset every array at the start of each call that fills them, so callers never see a previous result.
 * Document each array in the filling function's comment block. Callers read them and must not modify them.
 
+The same applies to data that a library keeps for each module during the whole run, whatever the number of arrays, such
+as `QUESTION_*` and `ANSWERS_*`. Key it by `<id>` or `<id>.<NAME>`. A call that fills it replaces the entries of its
+module and keeps those of the others. Input that several calls collect is private to the library (`__ANSWERS_GIVEN`)
+and is not reset.
+
 ### Nameref Shadowing
 
 A nameref resolves the caller's variable name inside the called function's scope. When that function (or anything it

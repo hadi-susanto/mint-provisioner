@@ -101,14 +101,14 @@ parameters and return values.
   |                    |                    |
   |    each checks its answers, and runs choices.sh when a question needs it
   v                    v                    v
-given
+__ANSWERS_GIVEN
   |
   |  answers_resolve [--ask]
   |    per question, in file order: does `when` ask it?
   |      yes: given, else the prompt with --ask, else recorded, else default, else missing
   |      no:  default, else no answer
   v
-answers, missing
+ANSWERS_VALUE, ANSWERS_MISSING
   |
   +--> answers_substitute   {NAME} in module.conf
   +--> answers_env          ANSWER_<NAME> for the hooks
@@ -116,34 +116,40 @@ answers, missing
 ```
 
 Only `answers_resolve --ask` prompts, through `prompt.sh`. The read-only commands show a missing answer as
-missing (D61).
+missing (D61). `mp remove` uses `answers_load_recorded` instead, which takes the recorded answers alone (D111).
 
 ### Arrays
 
-The command owns these arrays and passes their names:
+The library owns these arrays and keeps the answers of every module of the command in them (D109). Commands read the
+first two and never change them:
 
-| Array | Type | Key | Example |
-|---|---|---|---|
-| `targets` | indexed | | `mysql` |
-| `given` | associative | `<id>.<NAME>` | `[mysql.PORT]=3307` |
-| `answers` | associative, for one module | `<NAME>` | `[PORT]=3307` |
-| `missing` | indexed, for one module | | `ROOT_PASSWORD` |
+| Array | Key | Example |
+|---|---|---|
+| `ANSWERS_VALUE` | `<id>.<NAME>` | `[mysql.PORT]=3307` |
+| `ANSWERS_MISSING` | `<id>`; the names are newline-joined | `[mysql]=ROOT_PASSWORD` |
+| `__ANSWERS_GIVEN` (private) | `<id>.<NAME>` | `[mysql.PORT]=3307` |
 
 Answers are text everywhere: a `multi` is comma-joined and a `confirm` is `1` or `0`. A question without an answer is
-absent from `answers`.
+absent from `ANSWERS_VALUE`. A module without an entry in `ANSWERS_MISSING` was not resolved, and using its answers is an
+error (D112).
+
+The prefix is `ANSWERS_` because hooks get `ANSWER_<NAME>`: a global array of that name would hide the variable from the
+hook.
 
 ### Functions
 
 | Function | Purpose |
 |---|---|
-| `answers_read_file <file> <targets_name> <given_name>` | Adds the answers of an `--answers` file |
-| `answers_read_set <text> <targets_name> <given_name>` | Adds one `--set`; called after the file, so it wins |
-| `answers_read_secret <text> <targets_name> <given_name>` | Adds one `--set-file` |
-| `answers_resolve <id> <given_name> <answers_name> <missing_name> [--ask]` | Finds the answer to each question of one module |
-| `answers_is_listed <id> <NAME> <value>` | Checks a recorded answer or a default against the choices listed now |
-| `answers_substitute <id> <config_name> <answers_name>` | Replaces `{NAME}` in a loaded `module.conf` |
-| `answers_env <id> <answers_name> <env_name>` | Adds `ANSWER_<NAME>` to a hook environment |
-| `answers_record <id> <answers_name> <recorded_name>` | Selects the answers to store in the registry |
+| `answers_read_file <file> <targets_name>` | Adds the answers of an `--answers` file |
+| `answers_read_set <text> <targets_name>` | Adds one `--set`; called after the file, so it wins |
+| `answers_read_secret <text> <targets_name>` | Adds one `--set-file` |
+| `answers_has_given <id>` | Whether any answer was given for a module |
+| `answers_resolve <id> [--ask]` | Finds the answer to each question of one module |
+| `answers_load_recorded <id>` | Takes the answers of one module from the registry alone |
+| `answers_drop_unlisted <id>` | Deletes the answers that `choices.sh` does not list now |
+| `answers_substitute <id> <config_name> [--only <key>]` | Replaces `{NAME}` in a loaded `module.conf` |
+| `answers_env <id> <env_name>` | Adds `ANSWER_<NAME>` to a hook environment |
+| `answers_record <id> <recorded_name>` | Selects the answers to store in the registry |
 
 The modules must be loaded with `questions_load` first. The `answers_read_*` functions return 2 for a wrong answer,
 which is a usage error, and 1 when an answer cannot be checked, for example because `choices.sh` failed.
@@ -152,16 +158,14 @@ Finding the answers:
 
 ```bash
 targets=(mysql)
-declare -A given=() answers=()
-missing=()
 
 questions_load mysql
-answers_read_set mysql.custom_port=yes targets given
-answers_read_set mysql.port=3307 targets given
-answers_resolve mysql given answers missing
+answers_read_set mysql.custom_port=yes targets
+answers_read_set mysql.port=3307 targets
+answers_resolve mysql
 
-printf '%s\n' "${answers[PORT]}"    # 3307
-printf '%s\n' "${missing[@]}"       # ROOT_PASSWORD
+printf '%s\n' "${ANSWERS_VALUE[mysql.PORT]}"    # 3307
+printf '%s\n' "${ANSWERS_MISSING[mysql]}"       # ROOT_PASSWORD
 ```
 
 Using them:
@@ -173,9 +177,9 @@ declare -A config=(
 )
 declare -A env=() recorded=()
 
-answers_substitute mysql config answers
-answers_env mysql answers env
-answers_record mysql answers recorded
+answers_substitute mysql config
+answers_env mysql env
+answers_record mysql recorded
 
 printf '%s\n' "${config[PACKAGE]}"               # mysql-lts
 printf '%s\n' "${config[PURGE_PATH]}"            # .mysql/lts

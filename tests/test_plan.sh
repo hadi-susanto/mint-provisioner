@@ -194,6 +194,11 @@ test_answers_given_for_a_skipped_module_are_a_warning() {
     assert_eq "[WARN] [vscode] is already installed, so the answers given for it are not used; --force installs it again" \
         "$RUN_STDERR"
 
+    # A skipped module was not resolved, which the table must accept too.
+    mp_run plan vscode
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "vscode  skip    native  package   -"
+
     mp_run plan vscode mysql-server --set mysql-server.port=4000
     assert_not_contains "$RUN_STDERR" "[vscode]"
 
@@ -309,14 +314,13 @@ source "$MP_LIB/core/resolver.sh"
 source "$MP_LIB/core/answers.sh"
 source "$MP_LIB/dispatch/plan.sh"
 trap hook_cleanup EXIT
-declare -A given=()
 resolve_targets ids invalid "${@:2}"
 resolve_load ids invalid loaded
 if [[ -n "$1" ]]; then
-    answers_read_set "$1" ids given
+    answers_read_set "$1" ids
 fi
 status=0
-plan_build loaded given --ask || status=$?
+plan_build loaded --ask || status=$?
 printf 'status=%s\n' "$status"
 plan_print
 EOF

@@ -183,8 +183,6 @@ __plan_module() {
     local purge="$3"
 
     local -A config=()
-    # shellcheck disable=SC2034 # filled and read through namerefs
-    local -A answers
     local -a paths
     local hooks=""
     local hook
@@ -192,7 +190,7 @@ __plan_module() {
     local path
 
     if (( in_catalog )); then
-        registry_answers "$module_id" answers || return 1
+        answers_load_recorded "$module_id" || return 1
 
         for hook in pre-remove.sh post-remove.sh; do
             if hook_exists "$module_id" "$hook"; then
@@ -218,7 +216,7 @@ __plan_module() {
     # The catalog first, so a corrected path also applies to earlier installs (D65).
     if (( in_catalog )); then
         module_load "$module_id" config || return 1
-        answers_substitute "$module_id" config answers --only PURGE_PATH || return 1
+        answers_substitute "$module_id" config --only PURGE_PATH || return 1
     else
         registry_load "$module_id" config || return 1
     fi
@@ -401,7 +399,6 @@ __remove_steps() {
     local -n detail_ref="$4"
 
     local -A steps_registry
-    local -A steps_answers
     local -A steps_env
     local -a steps_paths=()
     local -a _args=()
@@ -416,9 +413,9 @@ __remove_steps() {
     registry_load "$module_id" steps_registry || return 1
 
     if (( _in_catalog )); then
-        registry_answers "$module_id" steps_answers || return 1
+        answers_load_recorded "$module_id" || return 1
         hook_env "$module_id" remove steps_env "${_args[@]}" || return 1
-        answers_env "$module_id" steps_answers steps_env
+        answers_env "$module_id" steps_env || return 1
 
         detail_ref="pre-remove.sh"
         hook_run_step "$module_id" pre-remove.sh steps_env || return 1
