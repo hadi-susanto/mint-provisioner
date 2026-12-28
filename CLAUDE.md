@@ -73,7 +73,7 @@ lib/integrate/          desktop entries, symlinks, PATH, fonts
 lib/strategy/           package, deb, archive, binary, pipx, git, script
 lib/vendor/             shared resolvers (jetbrains, hashicorp)
 lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it
-                        installed), plan (install plan)
+                        installed), source (installed and latest version), plan (install plan)
 categories/             one <category-id>.conf per category: NAME, DESCRIPTION, ICON
 modules/<id>/           module.conf and optional hooks
 ui/mp-ui                whiptail frontend over mp

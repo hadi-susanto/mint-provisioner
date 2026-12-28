@@ -12,7 +12,7 @@ change shell options, have a `__MP_<AREA>_<NAME>_LOADED` guard and no side effec
 | `integrate/` | Desktop entries, symlinks, PATH entries, fonts |
 | `strategy/` | One file per `STRATEGY` (`package`, `deb`, `archive`, `binary`, `pipx`, `git`, `script`): install, upgrade, removal and detection |
 | `vendor/` | Shared `RESOLVER`s for `SOURCE=external` (`jetbrains`, `hashicorp`) |
-| `dispatch/` | Libraries that pick the strategy or source of a module: `strategy.sh` calls the functions of its `STRATEGY`, `detect.sh` tells whether it is installed, and `plan.sh` plans an install |
+| `dispatch/` | Libraries that pick the strategy or source of a module: `strategy.sh` calls the functions of its `STRATEGY`, `detect.sh` tells whether it is installed, `source.sh` finds its installed and latest version, and `plan.sh` plans an install |
 
 Dependency direction: `core` ← `fetch`, `pkg`, `integrate` ← `strategy`, `vendor` ← `dispatch`. A library never sources
 one from a later group, and `fetch`, `pkg` and `integrate` do not source each other.
