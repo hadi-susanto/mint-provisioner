@@ -230,4 +230,52 @@ test_missing_command_names_its_package() {
     assert_eq "[ERR ] [vscode] gpg is not installed; install it with: sudo apt-get install gpg" "$RUN_STDERR"
 }
 
+test_age_of_the_lists() {
+    use_lib pkg/apt.sh
+
+    run_cmd apt_lists_old
+    assert_status 0
+
+    __lists_from "8 days ago"
+    run_cmd apt_lists_old
+    assert_status 0
+
+    __lists_from "6 days ago"
+    run_cmd apt_lists_old
+    assert_status 1
+}
+
+test_candidates_come_from_one_call() {
+    local -A found=([old]=1)
+    local output
+
+    use_lib pkg/apt.sh
+    printf -v output '%s\n' "htop:" "  Installed: 3.3" "  Candidate: 3.4" "  Version table:" \
+        "     3.4 500" "        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages" \
+        "blocked:" "  Installed: 1" "  Candidate: (none)" "  Version table:" \
+        "wine:i386:" "  Installed: (none)" "  Candidate: 9.0~repack-4build3" "  Version table:"
+    mock_reply apt-cache 0 --stdout "$output"
+
+    apt_candidates found htop unknown blocked wine:i386
+
+    assert_mock_log "apt-cache policy -- htop unknown blocked wine:i386"
+    assert_eq 2 "${#found[@]}"
+    assert_eq 3.4 "${found[htop]}"
+    assert_eq "9.0~repack-4build3" "${found[wine:i386]}"
+}
+
+# shellcheck disable=SC2034 # filled through a nameref
+test_candidates_of_nothing_and_a_failure() {
+    local -A found
+
+    use_lib pkg/apt.sh
+    apt_candidates found
+    assert_mock_log ""
+
+    mock_reply apt-cache 100
+    run_cmd apt_candidates found htop
+    assert_status 1
+    assert_eq "[ERR ] apt-cache policy failed" "$RUN_STDERR"
+}
+
 run_tests
