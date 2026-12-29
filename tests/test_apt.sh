@@ -299,4 +299,22 @@ test_candidates_of_nothing_and_a_failure() {
     assert_eq "[ERR ] apt-cache policy failed" "$RUN_STDERR"
 }
 
+test_hold_and_unhold() {
+    use_lib pkg/apt.sh
+    mock_reply apt-mark 0
+
+    apt_hold vscode code code-extra
+    apt_unhold vscode code
+    apt_hold vscode
+    assert_mock_log "sudo apt-mark hold -- code code-extra
+apt-mark hold -- code code-extra
+sudo apt-mark unhold -- code
+apt-mark unhold -- code"
+
+    mock_reply apt-mark 100
+    run_cmd apt_hold vscode code
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] [vscode] apt-mark hold failed: code"
+}
+
 run_tests

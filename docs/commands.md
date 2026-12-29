@@ -49,6 +49,9 @@ vscode  OK       1.107.0-1765000000
   skipped: remove it and install it again (D98).
 - **A reinstall can choose another package.** `mp` does not remove the old one, and keeps it in its record while it is
   installed.
+- **A module on hold is refused**, also with `--force`, unless it is skipped: end the hold with
+  [`mp unhold`](#mp-hold-and-mp-unhold) first (D119). So is a package that was put on hold without `mp`, when APT would
+  have to change it; the message names the `apt-mark` command.
 - `sudo` is asked for once, after the confirmation. Do not run `mp` itself with `sudo`. A second `mp install` at the
   same time is refused.
 
@@ -62,6 +65,38 @@ Packages are downloaded with `apt-fast` when it is installed, else with `apt-get
 is already running although it is not, delete the lock file that it names.
 
 Only modules with `STRATEGY=package` can be installed so far.
+
+## `mp hold` and `mp unhold`
+
+```
+mp hold <id|alias>...
+mp unhold <id|alias>...
+```
+
+`mp hold` keeps modules that were installed with `mp` at their version. `mp unhold` ends that. Both start at once,
+without a confirmation.
+
+```
+ID      RESULT  DETAIL
+vscode  OK      on hold
+```
+
+| Command | A module on hold |
+|---|---|
+| `mp outdated` | `held` when there is a newer version |
+| `mp upgrade` | Skipped |
+| `mp install`, `mp plan` | Skipped as already installed; refused with `--force`, or when it is not installed any more |
+| `mp remove` | Refused |
+| `mp info` | Shows `on hold` |
+
+- **Packages use the hold of APT** (`apt-mark hold`), so `apt upgrade` keeps them too. This needs `sudo`. A hold that
+  was set or ended with `apt-mark` counts the same (D118).
+- **One package on hold is enough:** the whole module is on hold then (D123). `mp hold` does nothing for such a module;
+  to put all its packages on hold, run `mp unhold` and then `mp hold`.
+- When two modules have the same package, a hold of one is a hold of both.
+- One problem stops everything, and nothing is changed: a module that was not installed with `mp`, or, for `mp hold`,
+  one that is not installed any more.
+- Both accept the exact ID of a module that is no longer in the catalog (D64).
 
 ## `mp list`
 
@@ -123,10 +158,11 @@ The last line is the installed state:
 | `Installed: yes (3.3.0, 2026-12-22)` | Version and day of the install |
 | `Installed: yes (3.3.0, latest 3.4.0, 2026-12-22)` | With `--latest`: the version that APT would install |
 | `Installed: yes (3.4.0, recorded 3.3.0, 2026-12-22)` | The version changed without `mp`, for example by `apt upgrade`; also a warning |
+| `Installed: yes (3.3.0, on hold, 2026-12-22)` | The module is on hold; see [`mp hold`](#mp-hold-and-mp-unhold) |
 
 `--porcelain` ends with the row `INSTALLED` (`1` or `0`). For an installed module, `INSTALLED_VERSION` (now),
 `RECORDED_VERSION` (at the last install by `mp`) and `INSTALLED_AT` follow when they are known, and `LATEST_VERSION`
-with `--latest`.
+with `--latest`. The last row is `HELD` (`1` or `0`), for a module that was installed with `mp`.
 
 `--latest` looks up the version as [`mp outdated`](#mp-outdated) does. It adds nothing for a module that is not
 installed.
@@ -151,7 +187,7 @@ vscode  1.106.0-1764000000  1.107.0-1765000000  outdated
 |---|---|
 | `up-to-date` | There is no newer version |
 | `outdated` | There is a newer version |
-| `held` | There is a newer version, but the package is on hold (`apt-mark hold`), and APT refuses to upgrade it. A message names the command that ends the hold |
+| `held` | There is a newer version, but the module is on [hold](#mp-hold-and-mp-unhold). A message names the command that ends the hold |
 | `error` | The check failed; the message says why. The other modules are still checked |
 
 - The latest version comes from the package lists that APT has on disk. When they are more than 7 days old, a warning
@@ -285,8 +321,8 @@ mysql   OK      removed
 | `--non-interactive` | Do not ask anything. Needs `-y` |
 | `--purge` | Also delete the configuration and data of the software. Asks for the word `PURGE` instead of yes or no |
 
-- **Before the confirmation, one problem stops everything** (D90): a broken module or registry entry, or packages that
-  APT cannot remove. Fix it or leave the module out.
+- **Before the confirmation, one problem stops everything** (D90): a broken module or registry entry, packages that
+  APT cannot remove, or a module on hold (D119). Fix it or leave the module out.
 - **After it, a module that fails does not stop the others.** It stays recorded, and the last column names the step that
   failed. Run the same command again to finish; what is already done is no problem. The same goes after Ctrl-C, which
   ends the whole run with status 130.
@@ -343,7 +379,7 @@ vscode  OK       1.107.0-1765000000
   that it is not installed.
 - **After it, a module that fails does not stop the others.** The last column names the step that failed. When it is
   `post-install.sh`, the new version is installed already, so only `mp install --force` runs the hook again.
-- A module on hold is skipped; a message names the command that ends the hold.
+- A module on [hold](#mp-hold-and-mp-unhold) is skipped; a message names the command that ends the hold.
 - It upgrades the packages that are installed, from the repository that is configured. When the catalog has another
   package or repository now, `mp install --force` installs it.
 - When the recorded version is not the installed one, such as after `apt upgrade`, `mp upgrade` corrects it (D122).
@@ -362,11 +398,11 @@ The exit status is 0 when nothing is outdated, and 1 when a module failed or the
 | 1 | A module of the catalog is invalid or `--installed` cannot check one (the others are still listed), or a catalog folder is wrong | A module asked for is invalid (the others are still shown), its category file is broken, its installed state cannot be found out, or a catalog folder is wrong | A module asked for has an error (the others are still shown), an answer cannot be checked (nothing is shown), `jq` is missing, or a catalog folder is wrong |
 | 2 | Usage error or unknown category | Usage error, or a module that is not found (nothing is shown) | Usage error, a wrong answer, or a module that is not found (nothing is shown) |
 
-`mp install`, `mp upgrade` and `mp remove` have their own:
+The commands that change something have their own:
 
-| Status | `mp install`, `mp upgrade`, `mp remove` |
+| Status | `mp install`, `mp upgrade`, `mp remove`, `mp hold`, `mp unhold` |
 |---|---|
-| 0 | Every module was installed, upgraded or removed, or there was nothing to do |
+| 0 | Every module was changed as asked, or there was nothing to do |
 | 1 | A module failed, before or after the confirmation; the confirmation was refused or a prompt cancelled; `mp` runs as root, another run is in progress, or `sudo` was refused |
 | 2 | Usage error, a wrong or missing answer, a module that is not found, or a confirmation without a terminal and without `-y` |
 | 130 | Ctrl-C |

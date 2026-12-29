@@ -172,7 +172,8 @@ plan_print() {
 # Detects a module and sets its PLAN_ACTION.
 #
 # Returns:
-#   1 when that fails, or the module would be installed over a record of another strategy (logged).
+#   1 when that fails, or the module would be installed over a record of another strategy or of a module on hold
+#     (logged).
 #
 __plan_find_action() {
     local module_id="$1"
@@ -198,10 +199,11 @@ __plan_find_action() {
         return 0
     fi
 
-    # Also without --force: a recorded module may not be detected any more (D98).
+    # Also without --force: a recorded module may not be detected any more (D98), and its HOLD would get lost (D119).
     if registry_exists "$module_id"; then
         registry_load "$module_id" plan_recorded || return 1
         strategy_check_change "$module_id" plan_recorded || return 1
+        strategy_check_held "$module_id" plan_recorded || return 1
     fi
 
     if (( status == 1 )); then
@@ -214,8 +216,8 @@ __plan_find_action() {
 ##
 # __plan_find_answers <id> [--ask]
 #
-# Resolves the answers of a module. When none is missing, it also checks that every required key of module.conf has a
-# value left, which would otherwise fail only during the install.
+# Resolves the answers of a module. When none is missing, it also checks what would otherwise fail only during the
+# install: that every required key of module.conf has a value left, and that no package to install is on hold.
 #
 # Returns:
 #   1 when the module failed (logged), or the user cancelled a prompt.
@@ -229,10 +231,17 @@ __plan_find_answers() {
 
     answers_resolve "$module_id" "$@" || return 1
 
-    if [[ -n "${QUESTION_NAMES[$module_id]:-}" && -z "${ANSWERS_MISSING[$module_id]}" ]]; then
-        module_load "$module_id" config || return 1
+    if [[ -n "${ANSWERS_MISSING[$module_id]:-}" ]]; then
+        return 0
+    fi
+
+    module_load "$module_id" config || return 1
+
+    if [[ -n "${QUESTION_NAMES[$module_id]:-}" ]]; then
         answers_substitute "$module_id" config || return 1
     fi
+
+    strategy_check_install "$module_id" config
 }
 
 # Warns when an answer was given for a module that is skipped (D73).

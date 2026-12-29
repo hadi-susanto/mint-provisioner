@@ -72,8 +72,8 @@ source_check() {
 # Results (library-owned, reset first, keyed by module ID; callers must not modify them):
 #   SOURCE_STATE        up-to-date
 #                       outdated     There is a newer version.
-#                       held         There is one, but a package that has it is on hold (D116, logged with the command
-#                                    that ends the hold).
+#                       held         There is one, but the module is on hold (D123, logged with the command that ends
+#                                    the hold).
 #                       missing      Not recorded, or not installed any more.
 #                       error        The registry entry is broken, the strategy changed (D98), or a version cannot be
 #                                    found (logged).
@@ -124,6 +124,12 @@ source_find_states() {
     done
 
     __source_compare_apt "${_apt[@]}"
+
+    for module_id in "${_recorded[@]}"; do
+        if [[ "${SOURCE_STATE[$module_id]}" == "outdated" ]]; then
+            __source_check_hold "$module_id" || SOURCE_STATE[$module_id]=error
+        fi
+    done
 
     # What is installed later must not be answered from here.
     dpkg_forget
@@ -256,6 +262,21 @@ __source_detect() {
     fi
 }
 
+# Gives an outdated module that is on hold the state "held" (D123). Returns 1 when its entry cannot be read (logged).
+# shellcheck disable=SC2034 # record is filled and read through namerefs, and callers read SOURCE_STATE
+__source_check_hold() {
+    local module_id="$1"
+
+    local -A record
+
+    registry_load "$module_id" record || return 1
+
+    if strategy_held record; then
+        SOURCE_STATE[$module_id]=held
+        log_info "[$module_id] is on hold, so it is not upgraded; end the hold with: mp unhold $module_id"
+    fi
+}
+
 # Fills the results of installed modules with an APT source, with one lookup for all: __source_compare_apt <id>...
 # shellcheck disable=SC2034 # candidates is filled and read through namerefs, and callers read SOURCE_STATE
 __source_compare_apt() {
@@ -298,8 +319,8 @@ __source_compare_apt() {
 # __source_compare_packages <id> <candidates_name>
 #
 # Compares the recorded packages of a module with their candidates. The versions of the first package are the result,
-# unless another one has a newer candidate: then those of the first one on hold, else of the first outdated one. A
-# package that is not installed is ignored; only installed.sh can find a module without it.
+# unless another one has a newer candidate: then those of the first outdated one. A package that is not installed is
+# ignored; only installed.sh can find a module without it.
 #
 # Returns:
 #   1 when a version cannot be found, or no package is installed (logged).
@@ -343,18 +364,11 @@ __source_compare_packages() {
 
         dpkg_newer "$_latest" "$source_version" || continue
 
-        if [[ "$_state" != "held" ]] && dpkg_held "$_package"; then
-            _state=held
-            log_info "[$module_id] package $_package is on hold, so it is not upgraded; end the hold with:" \
-                "sudo apt-mark unhold $_package"
-        elif [[ "$_state" == "up-to-date" ]]; then
+        if [[ "$_state" == "up-to-date" ]]; then
             _state=outdated
-        else
-            continue
+            SOURCE_INSTALLED[$module_id]="$source_version"
+            SOURCE_LATEST[$module_id]="$_latest"
         fi
-
-        SOURCE_INSTALLED[$module_id]="$source_version"
-        SOURCE_LATEST[$module_id]="$_latest"
     done
 
     if [[ -z "$_state" ]]; then

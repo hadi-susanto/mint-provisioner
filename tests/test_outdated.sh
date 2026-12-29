@@ -68,7 +68,7 @@ test_held_module_is_in_the_table_only() {
     mp_run outdated
     assert_status 0
     assert_contains "$RUN_STDOUT" "vscode  1          2       held"
-    assert_contains "$RUN_STDERR" "sudo apt-mark unhold code"
+    assert_contains "$RUN_STDERR" "mp unhold vscode"
 
     mp_run outdated --porcelain
     assert_status 0

@@ -275,8 +275,17 @@ __install_steps() {
     local -n detail_ref="$4"
 
     local -A steps_config
+    local -A steps_registry
     local -A steps_recorded
 
+    # Checked again, now that no other run can change it (D119).
+    if registry_exists "$module_id"; then
+        detail_ref="registry"
+        registry_load "$module_id" steps_registry || return 1
+        strategy_check_held "$module_id" steps_registry || return 1
+    fi
+
+    detail_ref="preparation"
     module_load "$module_id" steps_config || return 1
     answers_substitute "$module_id" steps_config || return 1
     answers_env "$module_id" "$_env_name" || return 1

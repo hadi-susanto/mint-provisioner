@@ -23,9 +23,10 @@ source "$MP_LIB/core/paths.sh"
 
 # Every key of <id>.conf, in the order they are written. PACKAGE, APT_SOURCE and APT_KEY are what mp created (D15);
 # PURGE_PATH is a copy from module.conf (D65). A module has one repository or PPA (D83) with one source file (D20) and
-# one key, so APT_SOURCE and APT_KEY do not repeat.
+# one key, so APT_SOURCE and APT_KEY do not repeat. HOLD=1 keeps a module at its version; for packages APT knows it
+# instead (D118).
 declare -gra __REGISTRY_KEYS=(
-    VERSION INSTALLED_AT SOURCE STRATEGY PACKAGE APT_SOURCE APT_KEY PURGE_PATH
+    VERSION INSTALLED_AT SOURCE STRATEGY HOLD PACKAGE APT_SOURCE APT_KEY PURGE_PATH
 )
 declare -gra __REGISTRY_REPEATABLE=(PACKAGE PURGE_PATH)
 declare -gra __REGISTRY_REQUIRED=(INSTALLED_AT SOURCE STRATEGY)
@@ -125,6 +126,11 @@ registry_load() {
             _failed=1
         fi
     done
+
+    if [[ "${values_ref[HOLD]:-1}" != "1" ]]; then
+        log_error "$_dir/$module_id.conf: HOLD must be 1"
+        _failed=1
+    fi
 
     if (( _failed )); then
         values_ref=()
@@ -325,6 +331,12 @@ __registry_value_problem() {
 
     if ! __registry_in "$key" "${__REGISTRY_KEYS[@]}"; then
         printf 'unknown key'
+
+        return 0
+    fi
+
+    if [[ "$key" == "HOLD" && "$value" != "1" ]]; then
+        printf 'the value must be 1'
 
         return 0
     fi

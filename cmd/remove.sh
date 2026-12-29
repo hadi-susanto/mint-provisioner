@@ -411,6 +411,7 @@ __remove_steps() {
     # Read again, now that no other run can change it.
     detail_ref="registry"
     registry_load "$module_id" steps_registry || return 1
+    strategy_check_held "$module_id" steps_registry || return 1
 
     if (( _in_catalog )); then
         answers_load_recorded "$module_id" || return 1

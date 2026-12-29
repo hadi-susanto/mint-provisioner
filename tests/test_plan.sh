@@ -11,6 +11,11 @@ __copy_catalog() {
     export MP_CATEGORIES="$SANDBOX/catalog/categories"
 }
 
+# Makes dpkg know no package, so none is on hold. For the modules that are not installed.
+__no_packages() {
+    mock_reply dpkg-query 1
+}
+
 # Records a module as installed, with the package named after it: __record <id> [strategy] [answers_json].
 __record() {
     mkdir -p -- "$MP_STATE_DIR/registry"
@@ -30,6 +35,7 @@ __installed_sh() {
 # shellcheck disable=SC2016 # expanded by the hook
 test_installed_sh_gets_no_answers_and_prints_to_stderr() {
     __copy_catalog questions
+    __no_packages
     __installed_sh vscode 'echo "action=$MP_ACTION answer=${ANSWER_CHANNEL-unset}"; exit 1'
 
     mp_run plan vscode --porcelain
@@ -67,6 +73,7 @@ test_porcelain_answers_have_the_type_of_the_question() {
     local answers
 
     use_catalog questions
+    __no_packages
     printf 'correct horse battery\n' > pw.txt
 
     mp_run plan mysql-server htop --porcelain --set mysql-server.custom_port=yes --set mysql-server.port=3307 \
@@ -92,6 +99,7 @@ test_porcelain_shows_missing_answers_as_null() {
 
 test_table_masks_secrets_and_control_characters() {
     use_catalog questions
+    __no_packages
     printf 'correct horse battery\n' > pw.txt
 
     mp_run plan mysql-server --set $'mysql-server.data_dir=/a\tb' --set-file mysql-server.root_password=pw.txt
@@ -103,6 +111,7 @@ test_table_masks_secrets_and_control_characters() {
 
 test_skipped_question_without_a_default_is_not_shown() {
     __copy_catalog questions
+    __no_packages
     printf '%s\n' '{"questions": [{"name": "MORE", "type": "confirm", "prompt": "More?", "default": false},
         {"name": "NAME", "type": "text", "prompt": "Name", "when": {"MORE": true}}]}' \
         > "$MP_MODULES/htop/questions.json"
@@ -153,6 +162,7 @@ test_answers_given_for_a_skipped_module_are_a_warning() {
 
 test_targets_that_fail_are_left_out() {
     __copy_catalog questions
+    __no_packages
     printf 'PACKAGE="{CHANEL}"\n' >> "$MP_MODULES/vscode/module.conf"
     printf 'PURGE_PATH=".config/{CHANEL}"\n' >> "$MP_MODULES/mysql-server/module.conf"
     __installed_sh nerd-font 'exit 7'
@@ -168,6 +178,7 @@ test_targets_that_fail_are_left_out() {
 
 test_unsupported_strategy_is_an_error_also_with_installed_sh() {
     __copy_catalog basic
+    __no_packages
 
     mp_run plan apache-maven htop --porcelain
     assert_status 1
@@ -182,6 +193,7 @@ test_unsupported_strategy_is_an_error_also_with_installed_sh() {
 
 test_a_changed_strategy_is_refused_unless_skipped() {
     __copy_catalog questions
+    __no_packages
     __record htop archive
 
     # Recorded, but not detected any more.
@@ -208,6 +220,7 @@ test_a_refused_module_has_no_action() {
     local -a loaded
 
     __copy_catalog questions
+    __no_packages
     __record htop archive
     __installed_sh htop 'exit 1'
     use_lib core/resolver.sh
@@ -237,6 +250,7 @@ test_broken_recorded_answers_leave_the_module_out() {
 
 test_answers_for_a_target_that_did_not_load() {
     __copy_catalog questions
+    __no_packages
     printf '{\n' > "$MP_MODULES/mysql-server/questions.json"
     printf '{"mysql-server": {"PORT": 3307}}\n' > answers.json
 
@@ -251,6 +265,7 @@ test_answers_for_a_target_that_did_not_load() {
 
 test_answer_that_cannot_be_checked_prints_nothing_and_exits_1() {
     __copy_catalog questions
+    __no_packages
     printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 3\n' > "$MP_MODULES/nerd-font/choices.sh"
 
     mp_run plan nerd-font htop --set nerd-font.family=Hack
@@ -281,13 +296,14 @@ test_usage_errors_exit_2() {
 
 test_never_prompts_and_changes_nothing() {
     use_catalog questions
+    __no_packages
 
     run_tty "" "$HARNESS_REPO_DIR/mp" plan mysql-server htop
 
     assert_status 0
     assert_contains "$RUN_STDOUT" "ROOT_PASSWORD=?"
     assert_no_file "$MP_STATE_DIR"
-    assert_mock_log ""
+    assert_eq "" "$(grep -v '^dpkg-query -W ' "$MOCK_LOG")"
 }
 
 # Builds the plan of all given modules with --ask on a pseudo-terminal: __plan_ask <steps_name> <set> <id>...
@@ -321,6 +337,7 @@ test_ask_resolves_once_and_uses_an_answer_that_a_prompt_makes_needed() {
     local -a steps=("Other port?" $'y\n')
 
     __copy_catalog questions
+    __no_packages
     printf '%s\n' '{"questions": [{"name": "MORE", "type": "confirm", "prompt": "Other port?", "default": false},
         {"name": "PORT", "type": "number", "prompt": "Port", "default": 3306, "when": {"MORE": true}}]}' \
         > "$MP_MODULES/htop/questions.json"
@@ -352,6 +369,7 @@ test_a_required_key_without_a_value_fails_the_module() {
         {"name": "NAME", "type": "text", "prompt": "Name", "when": {"MORE": true}}]}'
 
     __copy_catalog questions
+    __no_packages
     sed -i 's/^PACKAGE=.*/PACKAGE="{NAME}"/' "$MP_MODULES/htop/module.conf"
     # shellcheck disable=SC2059 # a format
     printf "$questions" ', "default": false' > "$MP_MODULES/htop/questions.json"
@@ -367,6 +385,49 @@ test_a_required_key_without_a_value_fails_the_module() {
     mp_run plan htop --porcelain
     assert_status 0
     assert_eq $'htop\tinstall\tnative\tpackage\t{"MORE":null}' "$RUN_STDOUT"
+}
+
+test_a_module_on_hold_is_refused_unless_skipped() {
+    use_catalog questions
+    __record htop
+    mock_reply dpkg-query 0 --stdout $'installed\t1\n'
+    mock_hold htop
+
+    mp_run plan htop --porcelain
+    assert_status 0
+    assert_eq $'htop\tskip\tnative\tpackage\t-' "$RUN_STDOUT"
+
+    mp_run plan htop vscode --force --porcelain
+    assert_status 1
+    assert_eq $'vscode\tinstall\tnative\tpackage\t{"CHANNEL":"code"}' "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "[htop] is on hold, so it is not changed; end the hold with: mp unhold htop"
+
+    # Not detected any more, so it would be installed without --force.
+    mock_reply dpkg-query 1 --args "*Status-Status* htop"
+    mp_run plan htop --porcelain
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "mp unhold htop"
+}
+
+test_a_package_on_hold_without_mp() {
+    use_catalog questions
+    mock_reply dpkg 1
+    mock_reply dpkg-query 0 --stdout $'installed\t1\n'
+    mock_reply apt-cache 0 --stdout $'code:\n  Candidate: 1\n'
+    mock_hold code code-insiders
+
+    # The newest version is adopted.
+    mp_run plan vscode --porcelain
+    assert_status 0
+    assert_contains "$RUN_STDOUT" $'vscode\tinstall'
+
+    # The answer decides which package it is.
+    mock_reply dpkg-query 1 --args "*Status-Status* code-insiders"
+    mp_run plan vscode --set vscode.channel=code-insiders --porcelain
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "sudo apt-mark unhold code-insiders"
 }
 
 run_tests

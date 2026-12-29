@@ -13,6 +13,7 @@ Usage: mp <command> [options]
 
 Commands:
   help       Show this overview or the help of a command
+  hold       Keep installed modules at their version
   info       Show the details of modules
   install    Install modules
   list       List the modules
@@ -20,6 +21,7 @@ Commands:
   plan       Show what installing modules would do
   questions  Show what installing modules would ask
   remove     Remove modules
+  unhold     Let modules on hold be upgraded again
   upgrade    Upgrade installed modules that have a newer version
 
 Run 'mp help <command>' or 'mp <command> --help' for the help of a command.
@@ -33,6 +35,41 @@ Usage: mp help [<command>]
 Shows the overview of mp, or the help of one command.
 
 The help of a command is also printed by 'mp <command> --help' and 'mp <command> -h'.
+EOF
+}
+
+__print_hold_help() {
+    cat <<'EOF'
+Usage: mp hold <id|alias>...
+
+Keeps modules that were installed with mp at their version: 'mp upgrade' skips them, and 'mp install --force' and
+'mp remove' refuse to change them. 'mp unhold' ends the hold. Starts without a confirmation.
+
+Options:
+  -h, --help  Show this help
+
+Packages are put on hold with 'apt-mark hold', which needs sudo, so 'apt upgrade' keeps them too. A module is on hold
+when any of its packages is, also when that was done without mp.
+
+Nothing is changed when a module has a problem, such as one that is not installed.
+
+Exit status: 1 when a module has a problem or fails, 2 on a usage error or a module that is not found, 130 after Ctrl-C.
+EOF
+}
+
+__print_unhold_help() {
+    cat <<'EOF'
+Usage: mp unhold <id|alias>...
+
+Ends the hold of modules, so that they can be upgraded, installed again and removed. Starts without a confirmation.
+
+Options:
+  -h, --help  Show this help
+
+For packages, this ends every hold of 'apt-mark hold' on them, also one that was set without mp, and needs sudo. It also
+works for a module that is not installed any more, or is no longer in the catalog.
+
+Exit status: 1 when a module has a problem or fails, 2 on a usage error or a module that is not found, 130 after Ctrl-C.
 EOF
 }
 
@@ -71,7 +108,8 @@ Options:
 
 Each question of a module adds a porcelain row with the key QUESTION and the question's name. The row INSTALLED is 1 or
 0; an installed module adds INSTALLED_VERSION, RECORDED_VERSION and INSTALLED_AT when they are known. The installed and
-the recorded version differ when the module was updated without mp. --latest adds LATEST_VERSION.
+the recorded version differ when the module was updated without mp. --latest adds LATEST_VERSION. HELD is 1 for a module
+on hold, else 0; one that was not installed with mp has no such row.
 
 Exit status: 1 when a module asked for is invalid, or its installed state or latest version cannot be found out, 2 on a
 usage error or a module that is not found.
@@ -100,7 +138,7 @@ that conflict with the new ones, and the plan cannot show them. Packages are dow
 installed.
 
 Nothing is installed when a module has a problem before the confirmation. After it, a module that fails does not stop
-the others.
+the others. A module on hold is not changed, also not with --force; 'mp unhold' ends the hold.
 
 Exit status: 1 when a module fails, the confirmation is refused or a prompt is cancelled, 2 on a usage error, a wrong or
 missing answer, a module that is not found, or no terminal to ask for the confirmation, 130 after Ctrl-C.
@@ -122,7 +160,7 @@ Options:
 States:
   up-to-date  There is no newer version
   outdated    There is a newer version
-  held        There is a newer version, but the package is on hold (apt-mark hold)
+  held        There is a newer version, but the module is on hold; 'mp unhold' ends that
   error       The check failed; the message says why
 
 A module that is not installed, or was not installed by mp, is left out with a warning.
@@ -191,7 +229,8 @@ Options:
   --purge            Also delete the configuration and data of the software; asks for the word PURGE
   -h, --help         Show this help
 
-A module that is no longer in the catalog can be removed by its exact ID.
+A module that is no longer in the catalog can be removed by its exact ID. A module on hold is not removed; 'mp unhold'
+ends the hold.
 
 APT also removes the packages that depend on the removed ones; the plan lists them. With --purge, APT deletes their
 configuration files too. --non-interactive covers only the questions of mp: APT, debconf and dpkg may still ask.
@@ -244,6 +283,9 @@ __print_command_help() {
         help)
             __print_help_help
             ;;
+        hold)
+            __print_hold_help
+            ;;
         info)
             __print_info_help
             ;;
@@ -264,6 +306,9 @@ __print_command_help() {
             ;;
         remove)
             __print_remove_help
+            ;;
+        unhold)
+            __print_unhold_help
             ;;
         upgrade)
             __print_upgrade_help

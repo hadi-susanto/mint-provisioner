@@ -303,8 +303,9 @@ core and are skipped with `-y`; without a terminal and without `-y` they exit 2.
 | `mp install <id\|alias>...` | Plan, ask, confirm, install | |
 | `mp plan <...>` | Show what `install` would do, read-only | `--porcelain` |
 | `mp remove <...> [--purge]` | Remove what the registry recorded | |
-| `mp outdated [<...>] [--jobs N]` | Compare installed and latest versions: `up-to-date`, `outdated`, `held` (D116) or `error`. APT modules with one lookup (D113), others with N parallel workers (1–9, default 6) | `--porcelain` |
+| `mp outdated [<...>] [--jobs N]` | Compare installed and latest versions: `up-to-date`, `outdated`, `held` (D116, D123) or `error`. APT modules with one lookup (D113), others with N parallel workers (1–9, default 6) | `--porcelain` |
 | `mp upgrade [<...>] [-y]` | Upgrade outdated modules | |
+| `mp hold <...>`, `mp unhold <...>` | Keep modules at their version, or end that: APT's hold for packages, `HOLD` in the registry for the rest (D118) | |
 | `mp list [--category C] [--tag T] [--vendor V] [--installed]` | List modules | `--porcelain` |
 | `mp info <...>` | Metadata, registry, questions | `--porcelain` |
 | `mp questions <...>` | Questions that `install` would ask, with current defaults | `--json` |
@@ -421,11 +422,12 @@ directory creation), and every directory comes from a function that honors an ov
 tests and local catalogs can point elsewhere. A value that is not a folder is an error. `MP_SYSTEM_ROOT` (tests only,
 empty for users) prefixes every system path `mp` writes, so no test can touch `/etc`.
 
-A registry file uses the `module.conf` format: `VERSION`, `INSTALLED_AT`, `SOURCE`, `STRATEGY`, `INSTALL_PATH`,
-`SCOPE` (`global`, or absent), `PIPX`, `APT_SOURCE`, `APT_KEY` (also for a PPA, D83), and repeatable `PACKAGE`,
-`LINK`, `DESKTOP`, `FILE`, `PURGE_PATH`. `PURGE_PATH` is a copy from `module.conf`, used only by
-`mp remove --purge` of a module that is no longer in the catalog. The non-secret answers are in `<id>.answers.json`
-beside it, one JSON object of `NAME: "text"` pairs, because they may be empty or hold any character.
+A registry file uses the `module.conf` format: `VERSION`, `INSTALLED_AT`, `SOURCE`, `STRATEGY`, `HOLD` (`1`,
+or absent; never for packages, D118), `INSTALL_PATH`, `SCOPE` (`global`, or absent), `PIPX`, `APT_SOURCE`, `APT_KEY`
+(also for a PPA, D83), and repeatable `PACKAGE`, `LINK`, `DESKTOP`, `FILE`, `PURGE_PATH`. `PURGE_PATH` is a copy from
+`module.conf`, used only by `mp remove --purge` of a module that is no longer in the catalog. The non-secret answers are
+in `<id>.answers.json` beside it, one JSON object of `NAME: "text"` pairs, because they may be empty or hold any
+character.
 
 ## Tests
 
@@ -433,8 +435,8 @@ The harness follows rclonex `tests/lib/harness.sh` rather than adding bats-core:
 
 - Each `test_*` function runs in a subshell with `set -e` and a fresh sandbox: temporary `HOME` and `MP_*_DIR`,
   and `tests/mocks/` first on `PATH`.
-- Mocks record their arguments and return canned output for `curl`, `aria2c`, `apt-get`, `apt-cache`, `dpkg`,
-  `dpkg-query`, `sudo`, `pipx`, `git`, `gpg`, `xdg-desktop-menu`. API responses live in `tests/fixtures/`.
+- Mocks record their arguments and return canned output for `curl`, `aria2c`, `apt-get`, `apt-cache`, `apt-mark`,
+  `dpkg`, `dpkg-query`, `sudo`, `pipx`, `git`, `gpg`, `xdg-desktop-menu`. API responses live in `tests/fixtures/`.
 
 Test layers:
 
@@ -465,12 +467,14 @@ hand-written module count.
 1. Resolve arguments to IDs (ID or alias); an unknown argument stops the run with exit 2. Load and validate each
    `module.conf`.
 2. Detect installed modules; skip them unless `--force`. A recorded module that is not skipped fails when the catalog
-   now uses another strategy: the user removes it first (D98).
-3. Resolve every answer and substitute placeholders. When a target failed up to here, stop: nothing is installed (D89).
+   now uses another strategy: the user removes it first (D98). It also fails when it is on hold, with or without
+   `--force` (D119).
+3. Resolve every answer and substitute placeholders. A package on hold that APT would have to change is a problem
+   (D119). When a target failed up to here, stop: nothing is installed (D89).
 4. Print the plan and confirm (`-y` skips).
 5. Take the lock (D14), then cache sudo.
-6. For each module: resolve the source, download and verify, `pre-install.sh`, strategy, `post-install.sh`, write
-   the registry. Framework cleanup always runs, also after a failure.
+6. For each module: check again that it is not on hold, resolve the source, download and verify, `pre-install.sh`,
+   strategy, `post-install.sh`, write the registry. Framework cleanup always runs, also after a failure.
 7. Print the summary; exit non-zero when any module failed.
 
 ## Upgrade flow
@@ -479,13 +483,14 @@ hand-written module count.
    module; one that left the catalog is skipped.
 2. When a target has an APT source and the package lists are more than 7 days old, take the lock, cache sudo and update
    them, so that the confirmation shows the versions that will be installed (D120).
-3. Compare the installed and latest versions. For each outdated module, resolve the recorded answers, else the defaults.
-   A recorded answer that is not valid any more is a problem (D121); a missing secret is not (D100).
+3. Compare the installed and latest versions. A module on hold is skipped (D123). For each outdated module, resolve the
+   recorded answers, else the defaults. A recorded answer that is not valid any more is a problem (D121); a missing
+   secret is not (D100).
 4. When a named target has a problem, stop: nothing is upgraded. Without arguments, it fails alone and the others go on
    (D99).
 5. Print the versions and confirm (`-y` skips). Take the lock and cache sudo, unless step 2 did.
-6. For each outdated module: read its registry entry again, `pre-install.sh`, the strategy's upgrade action,
-   `post-install.sh`, write the registry.
+6. For each outdated module: read its registry entry again and check that it is still not on hold, `pre-install.sh`, the
+   strategy's upgrade action, `post-install.sh`, write the registry.
 7. Correct the recorded version of modules that were upgraded without `mp` (D122). Print the summary; exit non-zero when
    any module failed.
 
@@ -494,12 +499,12 @@ hand-written module count.
 1. Resolve arguments to IDs; a recorded ID wins over an alias (D64). An unknown argument stops the run with exit 2. Skip
    modules that are not recorded.
 2. Load every target and build the plan: what the strategy recorded, the other packages that APT would remove, the
-   remove hooks and, with `--purge`, the matching purge paths. When a target failed up to here, stop: nothing is removed
-   (D90).
+   remove hooks and, with `--purge`, the matching purge paths. A module on hold fails (D119). When a target failed up to
+   here, stop: nothing is removed (D90).
 3. Print the plan and confirm; `--purge` asks for the word `PURGE` (`-y` skips either).
 4. Take the lock (D14), then cache sudo.
-5. For each module: `pre-remove.sh`, strategy, the purge paths that were confirmed (D93), `post-remove.sh`, delete the
-   registry files. A failed module keeps them, so a second run can finish it.
+5. For each module: check again that it is not on hold, `pre-remove.sh`, strategy, the purge paths that were confirmed
+   (D93), `post-remove.sh`, delete the registry files. A failed module keeps them, so a second run can finish it.
 6. Print the summary; exit non-zero when any module failed. No `apt-get update` follows (D97).
 
 ## Milestones

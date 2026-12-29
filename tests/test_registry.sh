@@ -237,8 +237,27 @@ test_values_that_cannot_be_read_back_are_refused() {
     __refuse PACKAGE $'one\n\ntwo' "empty value"
     __refuse PACKAGE $'one\n' "empty value"
     __refuse NAME "Htop" "unknown key"
+    __refuse HOLD 0 "the value must be 1"
+    __refuse HOLD "" "the value must be 1"
     # A PPA is recorded as APT_SOURCE and APT_KEY (D83).
     __refuse PPA "owner/name" "unknown key"
+}
+
+# shellcheck disable=SC2034 # filled and read through namerefs
+test_a_hold_is_1_or_absent() {
+    local -A record answers loaded
+
+    __use_registry
+    __fill_valid
+    record[HOLD]=1
+    registry_write htop record answers
+    registry_load htop loaded
+    assert_eq 1 "${loaded[HOLD]}"
+
+    __put htop.conf "$__VALID"$'\nHOLD=0'
+    run_cmd registry_load htop loaded
+    assert_status 1
+    assert_eq "[ERR ] $REGISTRY/htop.conf: HOLD must be 1" "$RUN_STDERR"
 }
 
 test_quotes_split_over_two_lines_are_accepted() {

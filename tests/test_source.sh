@@ -140,17 +140,24 @@ test_package_on_hold() {
     __newer 2 1
     __newer 6 5
 
-    # APT refuses the whole module, so the package on hold counts and not the first outdated one.
+    # The versions are those of the first outdated package, not of the one on hold.
     __find app
     assert_status 0
-    __assert_result app held 5 6
-    assert_eq "[INFO] [app] package second is on hold, so it is not upgraded; end the hold with: sudo apt-mark unhold second" \
+    __assert_result app held 1 2
+    assert_eq "[INFO] [app] is on hold, so it is not upgraded; end the hold with: mp unhold app" \
         "$RUN_STDERR"
 
-    # A hold does not matter without a newer version.
+    # One package on hold is enough, also without a newer version of its own (D123).
     __packages one=install:1:2 second=hold:5:5
+    : > "$MOCK_LOG"
     __find app
-    __assert_result app outdated 1 2
+    __assert_result app held 1 2
+    assert_eq 1 "$(grep -c '^dpkg-query ' "$MOCK_LOG")"
+
+    # Without any newer version, the hold does not matter.
+    __packages one=hold:1:1 second=hold:5:5
+    __find app
+    __assert_result app up-to-date 1 1
     assert_eq "" "$RUN_STDERR"
 }
 

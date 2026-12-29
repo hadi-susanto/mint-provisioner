@@ -28,7 +28,8 @@ sudo usermod -aG docker "$USER"
   hooks does not ask for the password. `installed.sh` and `choices.sh` never use it.
 - An exit status other than 0 fails the module. After a failed install hook its repository is put back and it is not
   recorded; after a failed remove hook it stays recorded. The other modules continue.
-- It cannot run `mp install`, `mp upgrade` or `mp remove`, because its own run holds the lock (D14).
+- It cannot run `mp install`, `mp upgrade`, `mp remove`, `mp hold` or `mp unhold`, because its own run holds the lock
+  (D14).
 - A program that it leaves running must close its output and descriptor 3, or `mp` waits for it:
   `my-daemon </dev/null >/dev/null 2>&1 3>&- &`.
 

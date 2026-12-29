@@ -378,7 +378,7 @@ test_refused_sudo_installs_nothing() {
     mp_run install htop vscode -y
 
     assert_status 1
-    assert_mock_log $'sudo -n true\nsudo -v'
+    assert_eq $'sudo -n true\nsudo -v' "$(grep -v '^dpkg-query' "$MOCK_LOG")"
     assert_no_file "$REGISTRY"
 }
 
@@ -462,6 +462,61 @@ test_ctrl_c_ends_a_hook() {
     assert_not_contains "$RUN_STDOUT" "RESULT"
     assert_not_contains "$(cat -- "$MOCK_LOG")" "late"
     assert_no_file "$REGISTRY"
+}
+
+test_a_module_on_hold_is_not_installed_again() {
+    local before
+
+    __setup
+    __record htop
+    before="$(cat -- "$REGISTRY/htop.conf")"
+    mock_hold htop
+
+    mp_run install htop vscode --force -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "end the hold with: mp unhold htop"
+    assert_contains "$RUN_STDERR" "nothing was installed"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+    assert_eq "$before" "$(cat -- "$REGISTRY/htop.conf")"
+
+    mp_run install htop -y
+    assert_status 0
+    assert_contains "$RUN_STDERR" "every module is already installed"
+}
+
+test_a_package_on_hold_without_mp_is_only_adopted() {
+    __setup
+    mock_hold htop
+    mock_reply dpkg 0 --args "--compare-versions 2.0 gt 1.0"
+
+    mock_reply apt-cache 0 --stdout $'htop:\n  Candidate: 2.0\n'
+    mp_run install htop -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "end the hold with: sudo apt-mark unhold htop"
+    __assert_untouched "newer version"
+
+    mock_reply apt-cache 0 --stdout $'htop:\n  Candidate: 1.0\n'
+    mp_run install htop -y
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "htop  OK      1.0"
+    assert_file "$REGISTRY/htop.conf"
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_a_hold_set_during_the_confirmation() {
+    __setup
+    __record htop
+    __hook htop pre-install.sh 'echo pre >> "$MOCK_LOG"'
+    mock_hold_at_sudo htop
+
+    mp_run install htop vscode --force -y
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "htop    FAILED  registry"
+    assert_contains "$RUN_STDOUT" "vscode  OK      1.0"
+    assert_contains "$RUN_STDERR" "mp unhold htop"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" pre
+    assert_contains "$(cat -- "$REGISTRY/htop.conf")" VERSION=0.9
 }
 
 run_tests
