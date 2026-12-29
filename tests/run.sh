@@ -93,31 +93,11 @@ __count_results() {
     printf '%s' "$count"
 }
 
-##
-# __file_failures <results_file> <file_name>
-#
-# Output:
-#   Prints how many failures the results file holds for one test file.
-#
-__file_failures() {
-    local results_file="$1"
-    local file_name="$2"
-    local count=0
-    local line
-
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ "$line" == "fail $file_name"* ]]; then
-            count=$(( count + 1 ))
-        fi
-    done < "$results_file"
-
-    printf '%s' "$count"
-}
-
 main() {
     local -a files=()
     local file
     local file_name
+    local results
     local status
     local passed
     local failed
@@ -134,11 +114,13 @@ main() {
 
     __tmp_root="$(mktemp -d "${TMPDIR:-/tmp}/mp-tests.XXXXXX")"
     export HARNESS_TMP="$__tmp_root"
-    export HARNESS_RESULTS="$__tmp_root/results"
-    : > "$HARNESS_RESULTS"
+    results="$__tmp_root/results"
+    : > "$results"
 
     for file in "${files[@]}"; do
         file_name="${file##*/}"
+        export HARNESS_RESULTS="$__tmp_root/file-results"
+        : > "$HARNESS_RESULTS"
 
         set -m
         bash "$file" </dev/null &
@@ -156,20 +138,20 @@ main() {
             return 130
         fi
 
-        if (( status == 0 )); then
-            continue
+        if (( status != 0 )); then
+            broken_files=$(( broken_files + 1 ))
+
+            if (( $(__count_results "$HARNESS_RESULTS" fail) == 0 )); then
+                printf 'FAIL %s exited with status %s without a failed test\n' "$file_name" "$status"
+                printf 'fail %s (exit %s)\n' "$file_name" "$status" >> "$HARNESS_RESULTS"
+            fi
         fi
 
-        broken_files=$(( broken_files + 1 ))
-
-        if (( $(__file_failures "$HARNESS_RESULTS" "$file_name") == 0 )); then
-            printf 'FAIL %s exited with status %s without a failed test\n' "$file_name" "$status"
-            printf 'fail %s (exit %s)\n' "$file_name" "$status" >> "$HARNESS_RESULTS"
-        fi
+        cat -- "$HARNESS_RESULTS" >> "$results"
     done
 
-    passed="$(__count_results "$HARNESS_RESULTS" pass)"
-    failed="$(__count_results "$HARNESS_RESULTS" fail)"
+    passed="$(__count_results "$results" pass)"
+    failed="$(__count_results "$results" fail)"
 
     printf '\n%s passed, %s failed\n' "$passed" "$failed"
 
@@ -180,7 +162,7 @@ main() {
             if [[ "$line" == "fail "* ]]; then
                 printf '  %s\n' "${line#fail }"
             fi
-        done < "$HARNESS_RESULTS"
+        done < "$results"
     fi
 
     __cleanup

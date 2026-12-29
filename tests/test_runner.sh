@@ -115,6 +115,15 @@ test_file_exiting_without_results_fails() {
     assert_contains "$RUN_STDOUT" "0 passed, 1 failed"
 }
 
+test_failures_of_several_files_are_listed_in_order() {
+    run_cmd "$HARNESS_TESTS_DIR/run.sh" "$(__fixture test_fail.sh)" "$(__fixture test_pass.sh)" \
+        "$(__fixture test_broken.sh)"
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "3 passed, 2 failed"
+    assert_contains "$RUN_STDOUT" $'Failed tests:\n  test_fail.sh::test_fails\n  test_broken.sh (exit 3)'
+}
+
 test_temporary_root_is_removed() {
     run_cmd "$HARNESS_TESTS_DIR/run.sh" "$(__fixture test_fail.sh)"
 
