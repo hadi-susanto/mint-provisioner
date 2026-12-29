@@ -146,14 +146,41 @@ strategy_install() {
 }
 
 ##
+# strategy_upgrade <id> <registry_name> <work_dir> <record_name>
+#
+# Upgrades a recorded module with the strategy recorded in the registry; strategy_check_change has made sure that the
+# catalog has the same one. After a failure, or when a later step of the module fails, the caller calls strategy_undo.
+#
+# Parameters:
+#   id               Module ID.
+#   registry_name    Associative array filled by registry_load.
+#   work_dir         Work directory of the module.
+#   record_name      Associative array that gets what the strategy records again, such as VERSION. It must not be the
+#                    one of registry_name.
+#
+# Returns:
+#   1 when a step fails, or the strategy is not supported yet (logged).
+#
+strategy_upgrade() {
+    local module_id="$1"
+    local -n registry_ref="$2"
+
+    strategy_check "$module_id" "${registry_ref[STRATEGY]}" || return 1
+
+    case "${registry_ref[STRATEGY]}" in
+        package) package_upgrade "$module_id" "$2" "$3" "$4" ;;
+    esac
+}
+
+##
 # strategy_undo <id> <work_dir>
 #
-# Puts back what strategy_install changed, as far as the strategy can. Does nothing for a strategy that is not supported
-# yet, because strategy_install changed nothing then.
+# Puts back what strategy_install or strategy_upgrade changed, as far as the strategy can. Does nothing for a strategy
+# that is not supported yet, because nothing was changed then.
 #
 # Parameters:
 #   id          ID of a module that module_load_all or resolve_load has loaded.
-#   work_dir    The work directory given to strategy_install.
+#   work_dir    The work directory given to strategy_install or strategy_upgrade.
 #
 # Returns:
 #   1 when something cannot be put back (logged).

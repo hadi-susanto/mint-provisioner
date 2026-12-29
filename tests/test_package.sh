@@ -56,6 +56,27 @@ test_version_is_that_of_the_first_package() {
     assert_eq "" "$version"
 }
 
+# shellcheck disable=SC2034 # read through namerefs
+test_version_skips_packages_that_are_not_installed() {
+    local -A values=([PACKAGE]=$'code\ncode-data')
+    local version
+
+    use_lib strategy/package.sh
+    mock_reply dpkg-query 0 --stdout $'installed\t2.0\n' --args "* code-data"
+    mock_reply dpkg-query 1 --args "* code"
+
+    package_version values version
+    assert_eq 2.0 "$version"
+
+    mock_reply dpkg-query 1
+    run_cmd package_version values version
+    assert_status 1
+
+    mock_reply dpkg-query 2
+    run_cmd package_version values version
+    assert_status 2
+}
+
 # Loads the library with an empty `record`, and makes every command succeed: every package is installed, version 2.0.
 # shellcheck disable=SC2034 # read through namerefs
 __setup() {
@@ -227,6 +248,48 @@ test_install_errors() {
     run_cmd package_install chrome config "$WORK" record
     assert_status 1
     assert_mock_log ""
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_upgrade_takes_the_recorded_packages_that_are_installed() {
+    local -A record
+    local -A values=([PACKAGE]=$'gone\nhtop\nhtop-data')
+
+    __setup
+    # Old lists stay: another version than the confirmed one could come with new ones (D120).
+    touch -d "8 days ago" -- "$ROOT/var/lib/apt/lists/partial"
+    mock_reply dpkg-query 1 --args "* gone"
+
+    package_upgrade htop values "$WORK" record
+
+    assert_eq "apt-get install" "$(__apt_calls)"
+    assert_contains "$(cat -- "$MOCK_LOG")" "--only-upgrade -- htop htop-data"
+    assert_eq "VERSION=2.0" "${!record[*]}=${record[*]}"
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_upgrade_errors() {
+    local -A record
+    local -A values=([PACKAGE]=htop)
+
+    __setup
+    mock_reply apt-get 100
+    run_cmd package_upgrade htop values "$WORK" record
+    assert_status 1
+    assert_contains "$RUN_STDERR" "apt-get install failed: htop"
+    assert_eq 0 "${#record[@]}"
+
+    : > "$MOCK_LOG"
+    mock_reply dpkg-query 1
+    run_cmd package_upgrade htop values "$WORK" record
+    assert_status 1
+    assert_eq "[ERR ] [htop] none of the recorded packages is installed" "$RUN_STDERR"
+    assert_eq "" "$(__apt_calls)"
+
+    mock_reply dpkg-query 2
+    run_cmd package_upgrade htop values "$WORK" record
+    assert_status 1
+    assert_eq "" "$(__apt_calls)"
 }
 
 # Records any module: __record_as <id> [line]...
