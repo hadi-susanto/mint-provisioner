@@ -35,7 +35,8 @@ user docs whenever behavior changes. Implemented specs stay as history.
 - **Flat IDs.** A module ID is its folder name under `modules/`. Category, vendor and tags are `module.conf` fields;
   nothing else (paths, registry, docs) may depend on them.
 - **Modules resolve by ID or alias only.** Any other argument, a category name included, is "module not found"
-  (exit 2) before any work starts. Only `mp remove` also accepts a recorded ID that left the catalog (not `script`).
+  (exit 2) before any work starts. Only `mp remove` (not for `script`), `mp hold` and `mp unhold` also accept a recorded
+  ID that left the catalog.
 - **Config is data.** `module.conf`, `categories/*.conf` and `registry/<id>.conf` are parsed line by line
   against an allowlist of keys. Never `source` or `eval` them. Errors are reported as `file:line`.
 - **One prompt backend.** Only `lib/core/prompt.sh` reads input, and only `mp` decides when to ask. Every answer is
@@ -97,8 +98,8 @@ The general rules are in `AGENTS.md`. Specific to this project:
 - Never run `mp install|upgrade|remove`, `install.sh` or a module hook against the real system to validate a
   change. Use `tests/run.sh`.
 - Every test runs in a sandbox: a temporary `HOME` with `XDG_*` unset, `MP_*_DIR` inside it, and mock `sudo`,
-  `apt-get`, `apt-cache`, `dpkg`, `dpkg-query`, `curl`, `aria2c`, `pipx`, `git`, `gpg` and `xdg-desktop-menu` first on
-  `PATH`.
+  `apt-get`, `apt-cache`, `apt-mark`, `dpkg`, `dpkg-query`, `curl`, `aria2c`, `pipx`, `git`, `gpg` and
+  `xdg-desktop-menu` first on `PATH`.
 
 ## Validation
 

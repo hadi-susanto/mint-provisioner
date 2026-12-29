@@ -59,6 +59,9 @@ main() {
         help)
             exec bash "$MP_CMD/help.sh" "${args[@]}"
             ;;
+        hold)
+            exec bash "$MP_CMD/hold.sh" hold "${args[@]}"
+            ;;
         info)
             exec bash "$MP_CMD/info.sh" "${args[@]}"
             ;;
@@ -79,6 +82,9 @@ main() {
             ;;
         remove)
             exec bash "$MP_CMD/remove.sh" "${args[@]}"
+            ;;
+        unhold)
+            exec bash "$MP_CMD/hold.sh" unhold "${args[@]}"
             ;;
         upgrade)
             exec bash "$MP_CMD/upgrade.sh" "${args[@]}"
