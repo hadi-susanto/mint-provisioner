@@ -496,4 +496,37 @@ test_a_hook_that_ends_with_130_ends_the_run() {
     assert_eq htop.conf,vscode.conf "$(__recorded)"
 }
 
+test_a_module_on_hold_is_not_removed() {
+    __setup
+    __record htop
+    __record nerd-font
+    mock_hold htop
+
+    mp_run remove nerd-font htop -y
+
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "[htop] is on hold, so it is not changed; end the hold with: mp unhold htop"
+    assert_contains "$RUN_STDERR" "nothing was removed"
+    __assert_untouched "on hold"
+    assert_file "$REGISTRY/nerd-font.conf"
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_a_hold_set_during_the_confirmation() {
+    __setup
+    __record htop
+    __record nerd-font
+    __hook htop pre-remove.sh 'echo hook >> "$MOCK_LOG"'
+    mock_hold_at_sudo htop
+
+    mp_run remove htop nerd-font -y
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "htop       FAILED  registry"
+    assert_contains "$RUN_STDOUT" "nerd-font  OK      removed"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" hook
+    assert_eq htop.conf "$(__recorded)"
+}
+
 run_tests
