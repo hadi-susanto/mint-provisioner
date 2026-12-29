@@ -154,7 +154,7 @@ answers_read_secret() {
 }
 
 ##
-# answers_resolve <id> [--ask]
+# answers_resolve <id> [--ask | --strict]
 #
 # Finds the answer to each question of a module, in file order: the given one, else the recorded one, else the default.
 # A question that `when` skips takes its default, or has no answer; a given answer that differs is a warning. Replaces
@@ -163,6 +163,8 @@ answers_read_secret() {
 # Parameters:
 #   id       Module ID.
 #   --ask    Asks for every answer that is not given, starting from the recorded one or the default (D63).
+#   --strict Fails when a recorded answer is not valid any more, instead of using the default with a warning. For
+#            mp upgrade, which neither asks nor shows the answers (D121).
 #
 # Results (library-owned; callers must not modify them):
 #   ANSWERS_VALUE      Keyed by <id>.<NAME>: the answers as text, secrets included. A question without an answer is
@@ -181,8 +183,9 @@ answers_read_secret() {
 #   skipped by its `when`         not asked: the default or nothing   the default or nothing
 #
 # Returns:
-#   1 when the recorded answers cannot be read, choices cannot be listed (logged), or the user cancels a prompt.
-#   2 when an option is unknown.
+#   1 when the recorded answers cannot be read or, with --strict, are not valid any more, choices cannot be listed
+#     (logged), or the user cancels a prompt.
+#   2 when an option is unknown, or both are given.
 #
 answers_resolve() {
     local module_id="$1"
@@ -198,19 +201,28 @@ answers_resolve() {
     local reply
     local asked
     local ask=0
+    local strict=0
+    local failed=0
     local missing=""
 
     __answers_forget "$module_id"
 
-    if (( $# > 0 )); then
-        if [[ "$1" != "--ask" || $# -ne 1 ]]; then
-            log_error "answers_resolve: unknown option $*"
+    if (( $# > 1 )); then
+        log_error "answers_resolve: expected one option, got $*"
+
+        return 2
+    fi
+
+    case "${1:-}" in
+        "") ;;
+        --ask) ask=1 ;;
+        --strict) strict=1 ;;
+        *)
+            log_error "answers_resolve: unknown option $1"
 
             return 2
-        fi
-
-        ask=1
-    fi
+            ;;
+    esac
 
     if [[ -z "${QUESTION_NAMES[$module_id]:-}" ]]; then
         ANSWERS_MISSING[$module_id]=""
@@ -244,6 +256,11 @@ answers_resolve() {
             if questions_check_answer "$module_id" "$name" "${recorded[$name]}" problem --recorded; then
                 value="${recorded[$name]}"
                 found=1
+            elif (( strict )); then
+                log_error "[$module_id] the recorded answer for $name is not valid any more: it $problem;" \
+                    "'mp install --force $module_id' asks again"
+                failed=1
+                continue
             else
                 log_warn "[$module_id] the recorded answer for $name is not used: it $problem"
             fi
@@ -263,6 +280,12 @@ answers_resolve() {
             missing+="${missing:+$'\n'}$name"
         fi
     done
+
+    if (( failed )); then
+        __answers_forget "$module_id"
+
+        return 1
+    fi
 
     ANSWERS_MISSING[$module_id]="$missing"
 }

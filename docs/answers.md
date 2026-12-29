@@ -82,7 +82,8 @@ with a warning. A recorded one is ignored silently.
 ### Recorded answers
 
 - Every answer is recorded, except those of `secret` questions and questions without an answer.
-- A recorded answer that is no longer valid gives a warning, and the default is used.
+- A recorded answer that is no longer valid gives a warning, and the default is used. `mp upgrade` does not upgrade the
+  module then, because it neither asks nor shows the answers (D121).
 - Choices that come from `choices.sh` are not checked again for a recorded answer or a default, so an upgrade does not
   depend on the network for them (D66).
 - A broken `<id>.answers.json` is an error. It is never read as "no answers".
@@ -103,7 +104,7 @@ parameters and return values.
   v                    v                    v
 __ANSWERS_GIVEN
   |
-  |  answers_resolve [--ask]
+  |  answers_resolve [--ask | --strict]
   |    per question, in file order: does `when` ask it?
   |      yes: given, else the prompt with --ask, else recorded, else default, else missing
   |      no:  default, else no answer
@@ -144,7 +145,7 @@ hook.
 | `answers_read_set <text> <targets_name>` | Adds one `--set`; called after the file, so it wins |
 | `answers_read_secret <text> <targets_name>` | Adds one `--set-file` |
 | `answers_has_given <id>` | Whether any answer was given for a module |
-| `answers_resolve <id> [--ask]` | Finds the answer to each question of one module |
+| `answers_resolve <id> [--ask \| --strict]` | Finds the answer to each question of one module; `--strict` refuses a recorded answer that is not valid any more, for `mp upgrade` |
 | `answers_load_recorded <id>` | Takes the answers of one module from the registry alone |
 | `answers_drop_unlisted <id>` | Deletes the answers that `choices.sh` does not list now |
 | `answers_substitute <id> <config_name> [--only <key>]` | Replaces `{NAME}` in a loaded `module.conf` |
