@@ -45,7 +45,7 @@ hook_exists() {
 #
 # Parameters:
 #   id          Module ID.
-#   action      Value of MP_ACTION: install, remove, choices or detect.
+#   action      Value of MP_ACTION: install, upgrade, remove, choices or detect.
 #   env_name    Associative array to fill, reset first. Every path in it is absolute.
 #   --purge     Sets MP_PURGE to 1.
 #

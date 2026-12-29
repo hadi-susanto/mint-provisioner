@@ -105,6 +105,7 @@ main() {
     local -a valid=()
     local -A is_invalid=()
     local module_id
+    local missing_text
     local status=0
 
     __parse_args options args "$@" || return $?
@@ -148,8 +149,14 @@ main() {
     source_find_states valid || status=1
 
     for module_id in "${valid[@]}"; do
-        if [[ "${SOURCE_STATE[$module_id]}" == "missing" ]]; then
-            log_warn "[$module_id] is not installed; 'mp install $module_id' installs it"
+        if [[ "${SOURCE_STATE[$module_id]}" != "missing" ]]; then
+            continue
+        fi
+
+        if source_explain_missing "$module_id" missing_text; then
+            log_warn "[$module_id] $missing_text"
+        else
+            status=1
         fi
     done
 

@@ -45,6 +45,8 @@ vscode  OK       1.107.0-1765000000
 - **After it, a module that fails does not stop the others.** Its repository is put back and it is not recorded;
   packages that were installed stay. The last column names the step that failed.
 - **Ctrl-C** ends the whole run with status 130 and puts the repository of the current module back.
+- **A module that the catalog now installs with another `STRATEGY` is refused** when it is recorded, unless it is
+  skipped: remove it and install it again (D98).
 - **A reinstall can choose another package.** `mp` does not remove the old one, and keeps it in its record while it is
   installed.
 - `sudo` is asked for once, after the confirmation. Do not run `mp` itself with `sudo`. A second `mp install` at the
@@ -155,7 +157,9 @@ vscode  1.106.0-1764000000  1.107.0-1765000000  outdated
 - The latest version comes from the package lists that APT has on disk. When they are more than 7 days old, a warning
   says so; `sudo apt-get update` updates them.
 - For a module with several packages, the versions are those of the first outdated one.
-- A module that is not installed is left out with a warning. So is, without arguments, one that left the catalog.
+- A module that is not installed is left out with a warning. So is one that is installed, but not by `mp`: the warning
+  names `mp install --force`, which installs it with `mp`. Without arguments, a module that left the catalog is left out
+  too.
 - When the catalog now installs a module with another `STRATEGY`, its state is `error`: remove it and install it again.
 
 `--porcelain` prints one tab-separated row per `outdated` module, without a header: `id`, `installed` and `latest`.
@@ -305,6 +309,51 @@ Three things are deleted besides:
 `--purge` works only together with the removal. After a plain `mp remove`, `mp` does not know the module any more:
 install it again, then remove it with `--purge`.
 
+## `mp upgrade`
+
+```
+mp upgrade [<id|alias>...] [-y] [--non-interactive]
+```
+
+Upgrades the given modules, or every module that was installed with `mp`, when [`mp outdated`](#mp-outdated) finds a
+newer version. It shows the versions and starts after a confirmation.
+
+```
+ID      INSTALLED           LATEST
+vscode  1.106.0-1764000000  1.107.0-1765000000
+Upgrade? [y/N] y
+...
+ID      RESULT   DETAIL
+docker  SKIPPED  on hold
+vscode  OK       1.107.0-1765000000
+```
+
+| Option | Meaning |
+|---|---|
+| `-y`, `--yes` | Do not ask for the confirmation |
+| `--non-interactive` | Do not ask anything. Needs `-y` |
+
+- **It never asks a question of a module** (D33). It uses the answers of the last install, or the default of a question
+  that was added since. When there is neither, or an answer is not valid any more, the module has a problem, and
+  `mp install --force` asks again.
+- **Old package lists are updated first**, when they are more than 7 days old (D120). `sudo` is then asked for before
+  the confirmation, otherwise after it.
+- **A problem before the confirmation** stops everything when modules are named. Without arguments, that module is
+  `FAILED` and the others are upgraded (D99). Problems are a failed check, a missing answer and, for a named module,
+  that it is not installed.
+- **After it, a module that fails does not stop the others.** The last column names the step that failed. When it is
+  `post-install.sh`, the new version is installed already, so only `mp install --force` runs the hook again.
+- A module on hold is skipped; a message names the command that ends the hold.
+- It upgrades the packages that are installed, from the repository that is configured. When the catalog has another
+  package or repository now, `mp install --force` installs it.
+- When the recorded version is not the installed one, such as after `apt upgrade`, `mp upgrade` corrects it (D122).
+- **Ctrl-C** ends the whole run with status 130. A message names `mp install --force` when `post-install.sh` of the
+  current module may have to run again.
+
+As in `mp install`, `--non-interactive` covers only the questions of `mp`: the packages may still ask (D82).
+
+The exit status is 0 when nothing is outdated, and 1 when a module failed or the confirmation is refused.
+
 ## Exit status
 
 | Status | `mp list` | `mp info` | `mp questions`, `mp plan` |
@@ -313,11 +362,11 @@ install it again, then remove it with `--purge`.
 | 1 | A module of the catalog is invalid or `--installed` cannot check one (the others are still listed), or a catalog folder is wrong | A module asked for is invalid (the others are still shown), its category file is broken, its installed state cannot be found out, or a catalog folder is wrong | A module asked for has an error (the others are still shown), an answer cannot be checked (nothing is shown), `jq` is missing, or a catalog folder is wrong |
 | 2 | Usage error or unknown category | Usage error, or a module that is not found (nothing is shown) | Usage error, a wrong answer, or a module that is not found (nothing is shown) |
 
-`mp install` and `mp remove` have their own:
+`mp install`, `mp upgrade` and `mp remove` have their own:
 
-| Status | `mp install`, `mp remove` |
+| Status | `mp install`, `mp upgrade`, `mp remove` |
 |---|---|
-| 0 | Every module was installed or removed, or there was nothing to do |
+| 0 | Every module was installed, upgraded or removed, or there was nothing to do |
 | 1 | A module failed, before or after the confirmation; the confirmation was refused or a prompt cancelled; `mp` runs as root, another run is in progress, or `sudo` was refused |
 | 2 | Usage error, a wrong or missing answer, a module that is not found, or a confirmation without a terminal and without `-y` |
 | 130 | Ctrl-C |

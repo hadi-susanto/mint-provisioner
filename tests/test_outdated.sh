@@ -100,6 +100,29 @@ test_modules_that_are_not_installed_are_left_out() {
         "$RUN_STDERR"
 }
 
+test_module_that_mp_did_not_install() {
+    __setup
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n' > "$MP_MODULES/htop/installed.sh"
+
+    mp_run outdated htop
+
+    assert_status 0
+    assert_eq "" "$RUN_STDOUT"
+    assert_eq "[WARN] [htop] was not installed by mp; 'mp install --force htop' installs it with mp" "$RUN_STDERR"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')"
+}
+
+test_failing_installed_sh_of_an_unrecorded_module() {
+    __setup
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 3\n' > "$MP_MODULES/htop/installed.sh"
+
+    mp_run outdated htop
+
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+    assert_eq "[ERR ] [htop] installed.sh failed with status 3" "$RUN_STDERR"
+}
+
 test_module_that_left_the_catalog() {
     __setup
     __record htop htop

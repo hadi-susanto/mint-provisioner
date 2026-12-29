@@ -315,6 +315,25 @@ test_invalid_recorded_answer_falls_back() {
     assert_eq code "${ANSWERS_VALUE[vscode.CHANNEL]}"
 }
 
+test_strict_refuses_an_invalid_recorded_answer() {
+    __setup
+    __record vscode CHANNEL code-exploration
+    run_cmd answers_resolve vscode --strict
+    assert_status 1
+    assert_eq "[ERR ] [vscode] the recorded answer for CHANNEL is not valid any more: it must be one of: code, code-insiders; 'mp install --force vscode' asks again" \
+        "$RUN_STDERR"
+    assert_eq unset "${ANSWERS_MISSING[vscode]-unset}" "the answers must not be used"
+
+    __record vscode CHANNEL code-insiders
+    run_cmd answers_resolve vscode --strict
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+    assert_eq code-insiders "${ANSWERS_VALUE[vscode.CHANNEL]}"
+
+    run_cmd answers_resolve vscode --strict --ask
+    assert_status 2
+}
+
 test_broken_registry_is_an_error() {
     __setup
     __record vscode CHANNEL code

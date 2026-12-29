@@ -95,6 +95,24 @@ test_install_and_undo_of_a_strategy_that_does_not_exist_yet() {
     assert_mock_log ""
 }
 
+# shellcheck disable=SC2034,SC2329 # read through namerefs; the function is called by the library
+test_upgrade_uses_the_recorded_strategy() {
+    local -A entry=([STRATEGY]=package)
+    local -A record=()
+
+    use_lib dispatch/strategy.sh
+    package_upgrade() { printf 'upgrade %s %s %s %s\n' "$1" "$2" "$3" "$4"; }
+
+    run_cmd strategy_upgrade htop entry /work record
+    assert_status 0
+    assert_eq "upgrade htop entry /work record" "$RUN_STDOUT"
+
+    entry[STRATEGY]=archive
+    run_cmd strategy_upgrade htop entry /work record
+    assert_status 1
+    assert_eq "[ERR ] [htop] strategy archive is not supported yet" "$RUN_STDERR"
+}
+
 # Records a module with a strategy: __record <id> <strategy>.
 __record() {
     mkdir -p -- "$MP_STATE_DIR/registry"

@@ -243,6 +243,38 @@ test_old_lists_are_one_warning_in_a_run() {
     assert_eq "" "$RUN_STDERR"
 }
 
+# shellcheck disable=SC2034 # the arrays are read through namerefs
+test_lists_matter_only_for_recorded_apt_modules() {
+    local -a wanted_ids=(new app)
+    local -a others=(tool new)
+    local -a none=()
+
+    __setup
+    __module app app
+    __module new new
+    __module tool tool
+    rm -- "$MP_STATE_DIR/registry/new.conf"
+    local -A MODULE_SOURCE=([app]=ppa [new]=native [tool]=github)
+
+    run_cmd source_needs_refresh wanted_ids
+    assert_status 1
+
+    touch -d "8 days ago" -- "$SANDBOX/root/var/lib/apt/lists/partial"
+    run_cmd source_needs_refresh wanted_ids
+    assert_status 0
+
+    run_cmd source_needs_refresh others
+    assert_status 1
+
+    run_cmd source_needs_refresh none
+    assert_status 1
+    assert_mock_log ""
+
+    mock_reply apt-get 0
+    source_refresh 2>/dev/null
+    assert_mock_log $'sudo apt-get update\napt-get update'
+}
+
 test_no_modules() {
     __setup
 

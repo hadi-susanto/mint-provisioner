@@ -80,6 +80,9 @@ main() {
         remove)
             exec bash "$MP_CMD/remove.sh" "${args[@]}"
             ;;
+        upgrade)
+            exec bash "$MP_CMD/upgrade.sh" "${args[@]}"
+            ;;
         *)
             log_error "Unknown command: ${options[CMD]}. Run 'mp help' for the list of commands."
 

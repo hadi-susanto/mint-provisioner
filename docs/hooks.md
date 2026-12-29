@@ -8,8 +8,8 @@ A hook is a script that a module ships next to its `module.conf`, for what a str
 |---|---|---|
 | `installed.sh` | Whenever `mp` checks whether the module is installed | Exit 0 when it is installed, 1 when it is not; replaces the default check. Gets no answers (D74) |
 | `choices.sh` | To list the choices of a question | See [`questions.md`](questions.md#choicessh) |
-| `pre-install.sh` | In `mp install`, before the PPA or repository is added | Prepare the system, such as answering a `debconf` question in advance |
-| `post-install.sh` | In `mp install`, after the packages are installed | Extra steps |
+| `pre-install.sh` | In `mp install`, before the PPA or repository is added; in `mp upgrade`, before the packages are upgraded | Prepare the system, such as answering a `debconf` question in advance |
+| `post-install.sh` | In `mp install` and `mp upgrade`, after the packages are installed or upgraded | Extra steps |
 | `pre-remove.sh` | In `mp remove`, before anything is removed | Prepare the removal, such as stopping a service |
 | `post-remove.sh` | In `mp remove`, after the packages, the repository and the purge paths are gone | Undo what `post-install.sh` did; with `--purge`, delete system data |
 
@@ -24,13 +24,30 @@ sudo usermod -aG docker "$USER"
 
 - A hook is its own Bash process and starts with `set -euo pipefail`. It cannot change `mp` or another hook.
 - It never prompts: its stdin is empty. Ask with [`questions.json`](questions.md) instead.
-- It runs as the user. `mp` holds `sudo` during an install or removal, so `sudo` in the install and remove hooks does
-  not ask for the password. `installed.sh` and `choices.sh` never use it.
+- It runs as the user. `mp` holds `sudo` during an install, upgrade or removal, so `sudo` in the install and remove
+  hooks does not ask for the password. `installed.sh` and `choices.sh` never use it.
 - An exit status other than 0 fails the module. After a failed install hook its repository is put back and it is not
   recorded; after a failed remove hook it stays recorded. The other modules continue.
-- It cannot run `mp install` or `mp remove`, because its own run holds the lock (D14).
+- It cannot run `mp install`, `mp upgrade` or `mp remove`, because its own run holds the lock (D14).
 - A program that it leaves running must close its output and descriptor 3, or `mp` waits for it:
   `my-daemon </dev/null >/dev/null 2>&1 3>&- &`.
+
+## Install hooks in an upgrade
+
+`mp upgrade` runs `pre-install.sh` and `post-install.sh` again, with `MP_ACTION=upgrade`.
+
+- **Accept that the work is already done.** They also run again in a reinstall.
+- **Secrets are empty** (D100): `mp` never records them and an upgrade never asks. A hook that needs one checks
+  `MP_ACTION`. The other answers are those of the last install, or the default of a question that was added since.
+- A `post-install.sh` that fails in an upgrade is not run again by the next `mp upgrade`, because the new version is
+  installed by then. `mp install --force` runs it.
+- They do not run when APT or the Update Manager upgrades a package without `mp`.
+
+```bash
+if [[ "$MP_ACTION" == "install" ]]; then
+    set_root_password "$ANSWER_ROOT_PASSWORD"
+fi
+```
 
 ## Remove hooks
 
@@ -60,7 +77,7 @@ Every path is absolute.
 | Variable | Value |
 |---|---|
 | `MP_ID` | Module ID |
-| `MP_ACTION` | `install` (also for a reinstall), `remove`, `detect` in `installed.sh`, `choices` in `choices.sh` |
+| `MP_ACTION` | `install` (also for a reinstall), `upgrade`, `remove`, `detect` in `installed.sh`, `choices` in `choices.sh` |
 | `MP_PURGE` | `0`; `1` only in the remove hooks, with `--purge` |
 | `MP_LIB` | The libraries of `mp` |
 | `MP_MODULE_DIR` | The module's folder, for files it ships |

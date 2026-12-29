@@ -464,7 +464,8 @@ hand-written module count.
 
 1. Resolve arguments to IDs (ID or alias); an unknown argument stops the run with exit 2. Load and validate each
    `module.conf`.
-2. Detect installed modules; skip them unless `--force`.
+2. Detect installed modules; skip them unless `--force`. A recorded module that is not skipped fails when the catalog
+   now uses another strategy: the user removes it first (D98).
 3. Resolve every answer and substitute placeholders. When a target failed up to here, stop: nothing is installed (D89).
 4. Print the plan and confirm (`-y` skips).
 5. Take the lock (D14), then cache sudo.
@@ -472,7 +473,21 @@ hand-written module count.
    the registry. Framework cleanup always runs, also after a failure.
 7. Print the summary; exit non-zero when any module failed.
 
-`mp upgrade` runs steps 5 and 6 with the strategy's upgrade action and the recorded answers.
+## Upgrade flow
+
+1. Resolve arguments to IDs; an unknown argument stops the run with exit 2. Without arguments, take every recorded
+   module; one that left the catalog is skipped.
+2. When a target has an APT source and the package lists are more than 7 days old, take the lock, cache sudo and update
+   them, so that the confirmation shows the versions that will be installed (D120).
+3. Compare the installed and latest versions. For each outdated module, resolve the recorded answers, else the defaults.
+   A recorded answer that is not valid any more is a problem (D121); a missing secret is not (D100).
+4. When a named target has a problem, stop: nothing is upgraded. Without arguments, it fails alone and the others go on
+   (D99).
+5. Print the versions and confirm (`-y` skips). Take the lock and cache sudo, unless step 2 did.
+6. For each outdated module: read its registry entry again, `pre-install.sh`, the strategy's upgrade action,
+   `post-install.sh`, write the registry.
+7. Correct the recorded version of modules that were upgraded without `mp` (D122). Print the summary; exit non-zero when
+   any module failed.
 
 ## Remove flow
 

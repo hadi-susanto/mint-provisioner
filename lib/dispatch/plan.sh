@@ -16,6 +16,8 @@ source "$MP_LIB/core/jq.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/module.sh"
 # shellcheck source=/dev/null
+source "$MP_LIB/core/registry.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/core/questions.sh"
 # shellcheck source=lib/core/answers.sh
 source "$MP_LIB/core/answers.sh"
@@ -47,7 +49,7 @@ declare -gA PLAN_ACTION=()
 #
 # Results (library-owned; callers must not modify them):
 #   PLAN_IDS       The planned modules, in the order of ids_name. A module that failed is left out.
-#   PLAN_ACTION    Keyed by ID: install, skip or reinstall.
+#   PLAN_ACTION    Keyed by ID: install, skip or reinstall. Absent for a module whose action could not be decided.
 #
 # Returns:
 #   1 when a module failed (logged), or the user cancelled a prompt.
@@ -164,11 +166,20 @@ plan_print() {
     fi
 }
 
-# Detects a module and sets its PLAN_ACTION: __plan_find_action <id> <force>. Returns 1 when that fails (logged).
+##
+# __plan_find_action <id> <force>
+#
+# Detects a module and sets its PLAN_ACTION.
+#
+# Returns:
+#   1 when that fails, or the module would be installed over a record of another strategy (logged).
+#
 __plan_find_action() {
     local module_id="$1"
     local force="$2"
 
+    # shellcheck disable=SC2034 # filled and read through namerefs
+    local -A plan_recorded
     local status=0
 
     # The strategy of the catalog, which would install the module; detect_module checks the recorded one, which can
@@ -181,12 +192,22 @@ __plan_find_action() {
         return 1
     fi
 
+    if (( status == 0 && ! force )); then
+        PLAN_ACTION[$module_id]=skip
+
+        return 0
+    fi
+
+    # Also without --force: a recorded module may not be detected any more (D98).
+    if registry_exists "$module_id"; then
+        registry_load "$module_id" plan_recorded || return 1
+        strategy_check_change "$module_id" plan_recorded || return 1
+    fi
+
     if (( status == 1 )); then
         PLAN_ACTION[$module_id]=install
-    elif (( force )); then
-        PLAN_ACTION[$module_id]=reinstall
     else
-        PLAN_ACTION[$module_id]=skip
+        PLAN_ACTION[$module_id]=reinstall
     fi
 }
 

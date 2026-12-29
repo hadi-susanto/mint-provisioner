@@ -6,6 +6,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
 
 readonly __UPDATE=$'sudo apt-get update\napt-get update'
 readonly __OPTIONS='-y -o DPkg::Lock::Timeout=120 --'
+readonly __UPGRADE_OPTIONS='-y -o DPkg::Lock::Timeout=120 --only-upgrade --'
 
 # Makes the package lists as old as `touch -d` understands: __lists_from "8 days ago".
 __lists_from() {
@@ -95,6 +96,21 @@ apt-get remove $__OPTIONS code"
 apt-get purge $__OPTIONS code"
 }
 
+test_upgrade_never_installs() {
+    use_lib pkg/apt.sh
+    mock_missing apt-fast
+    mock_reply apt-get 0
+
+    apt_upgrade vscode code code-extra
+    assert_mock_log "sudo apt-get install $__UPGRADE_OPTIONS code code-extra
+apt-get install $__UPGRADE_OPTIONS code code-extra"
+
+    mock_reply apt-get 100
+    run_cmd apt_upgrade vscode code
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] [vscode] apt-get install failed: code"
+}
+
 test_apt_fast_installs_when_the_user_has_it() {
     use_lib pkg/apt.sh
     mock_reply apt-fast 0
@@ -103,6 +119,10 @@ test_apt_fast_installs_when_the_user_has_it() {
     apt_install vscode code
     assert_mock_log "sudo env _APTMGR=apt-get apt-fast install $__OPTIONS code
 apt-fast install $__OPTIONS code"
+
+    apt_upgrade vscode code
+    assert_mock_log "sudo env _APTMGR=apt-get apt-fast install $__UPGRADE_OPTIONS code
+apt-fast install $__UPGRADE_OPTIONS code"
 
     apt_remove vscode code
     apt_mark_stale
@@ -128,6 +148,7 @@ test_nothing_runs_without_packages() {
     use_lib pkg/apt.sh
 
     apt_install vscode
+    apt_upgrade vscode
     apt_remove vscode
     apt_remove vscode --purge
 

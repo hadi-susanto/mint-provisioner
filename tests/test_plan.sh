@@ -180,6 +180,49 @@ test_unsupported_strategy_is_an_error_also_with_installed_sh() {
     assert_eq "" "$RUN_STDOUT"
 }
 
+test_a_changed_strategy_is_refused_unless_skipped() {
+    __copy_catalog questions
+    __record htop archive
+
+    # Recorded, but not detected any more.
+    __installed_sh htop 'exit 1'
+    mp_run plan htop vscode --porcelain
+    assert_status 1
+    assert_eq $'vscode\tinstall\tnative\tpackage\t{"CHANNEL":"code"}' "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "'mp remove htop', then 'mp install htop'"
+
+    __installed_sh htop 'exit 0'
+    mp_run plan htop --force --porcelain
+    assert_status 1
+    assert_contains "$RUN_STDERR" "'mp remove htop', then 'mp install htop'"
+
+    mp_run plan htop --porcelain
+    assert_status 0
+    assert_eq $'htop\tskip\tnative\tpackage\t-' "$RUN_STDOUT"
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_a_refused_module_has_no_action() {
+    local -a targets
+    local -a invalid
+    local -a loaded
+
+    __copy_catalog questions
+    __record htop archive
+    __installed_sh htop 'exit 1'
+    use_lib core/resolver.sh
+    use_lib dispatch/plan.sh
+    resolve_targets targets invalid htop vscode
+    resolve_load targets invalid loaded
+
+    run_cmd plan_build loaded
+
+    assert_status 1
+    assert_eq vscode "${PLAN_IDS[*]}"
+    assert_eq "unset install" "${PLAN_ACTION[htop]-unset} ${PLAN_ACTION[vscode]-unset}"
+    hook_cleanup
+}
+
 test_broken_recorded_answers_leave_the_module_out() {
     use_catalog questions
     __record vscode package '{'

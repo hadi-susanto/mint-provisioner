@@ -60,14 +60,15 @@ package_detect() {
 ##
 # package_version <registry_name> <result_name>
 #
-# Finds the version of a module that is installed now: that of its first recorded package, as recorded in VERSION.
+# Finds the version of a module that is installed now: that of its first recorded package that is installed. Only an
+# installed.sh can find a module without one of its packages.
 #
 # Parameters:
 #   registry_name    Associative array filled by registry_load.
-#   result_name      Variable to fill; empty when the package is not installed.
+#   result_name      Variable to fill; empty when no package is installed.
 #
 # Returns:
-#   1 when the package is not installed or none is recorded.
+#   1 when no recorded package is installed.
 #   2 when dpkg-query fails (logged).
 #
 # shellcheck disable=SC2034,SC2178 # result_ref fills the caller's variable
@@ -75,12 +76,21 @@ package_version() {
     local -n registry_ref="$1"
     local -n result_ref="$2"
 
-    local _packages="${registry_ref[PACKAGE]:-}"
+    local -a _packages
+    local _package
+    local _status
 
     result_ref=""
-    [[ -n "$_packages" ]] || return 1
+    mapfile -t _packages <<< "${registry_ref[PACKAGE]:-}"
 
-    dpkg_version "${_packages%%$'\n'*}" "$2"
+    for _package in "${_packages[@]}"; do
+        [[ -n "$_package" ]] || continue
+        _status=0
+        dpkg_version "$_package" "$2" || _status=$?
+        (( _status == 1 )) || return "$_status"
+    done
+
+    return 1
 }
 
 ##
@@ -143,6 +153,66 @@ package_install() {
 
     record_ref[PACKAGE]="${config_ref[PACKAGE]}"
     __package_keep_old package_old "$4"
+}
+
+##
+# package_upgrade <id> <registry_name> <work_dir> <record_name>
+#
+# Upgrades the recorded packages of a module that are installed, from the repository as installed. Does not update the
+# package lists: that could install another version than the one that the user confirmed (D120).
+#
+# Parameters:
+#   id               Module ID.
+#   registry_name    Associative array filled by registry_load.
+#   work_dir         Work directory of the module; not used.
+#   record_name      Associative array that gets VERSION for the registry.
+#
+# Returns:
+#   1 when a step fails (logged).
+#
+# shellcheck disable=SC2034,SC2178 # record_ref fills the caller's array
+package_upgrade() {
+    local module_id="$1"
+    local -n registry_ref="$2"
+    local -n record_ref="$4"
+
+    local -a _packages
+    local -a _installed=()
+    local _package
+    local _status
+    local package_found
+
+    mapfile -t _packages <<< "${registry_ref[PACKAGE]:-}"
+
+    for _package in "${_packages[@]}"; do
+        [[ -n "$_package" ]] || continue
+        _status=0
+        dpkg_version "$_package" package_found || _status=$?
+
+        if (( _status > 1 )); then
+            return 1
+        fi
+
+        if (( _status == 0 )); then
+            _installed+=("$_package")
+        fi
+    done
+
+    if (( ${#_installed[@]} == 0 )); then
+        log_error "[$module_id] none of the recorded packages is installed"
+
+        return 1
+    fi
+
+    apt_upgrade "$module_id" "${_installed[@]}" || return 1
+
+    if ! package_version "$2" package_found; then
+        log_error "[$module_id] APT reported success, but no recorded package is installed"
+
+        return 1
+    fi
+
+    record_ref[VERSION]="$package_found"
 }
 
 ##
