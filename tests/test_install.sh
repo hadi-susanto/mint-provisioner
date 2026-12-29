@@ -216,6 +216,24 @@ test_problems_before_the_confirmation_install_nothing() {
     __assert_untouched "required key without a value"
 }
 
+test_a_changed_strategy_is_not_installed_over() {
+    local before
+
+    __setup
+    __record htop
+    sed -i 's/package/archive/' "$REGISTRY/htop.conf"
+    __hook htop installed.sh 'exit 1'
+    before="$(cat -- "$REGISTRY/htop.conf")"
+
+    mp_run install htop -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "'mp remove htop', then 'mp install htop'"
+    assert_contains "$RUN_STDERR" "nothing was installed"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+    assert_eq "$before" "$(cat -- "$REGISTRY/htop.conf")"
+}
+
 test_missing_answers_are_named() {
     __setup
 

@@ -293,6 +293,19 @@ gone  purge    ~/.config/gone"
     assert_eq vscode.conf "$(__recorded)"
 }
 
+# The way out that mp install and mp upgrade name (D98).
+test_a_module_whose_strategy_changed_is_removed() {
+    __setup
+    __record htop
+    cp -- "$HARNESS_TESTS_DIR/fixtures/catalogs/basic/modules/apache-maven/module.conf" "$MP_MODULES/htop/module.conf"
+
+    mp_run remove htop -y
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "htop  OK"
+    assert_no_file "$REGISTRY/htop.conf"
+}
+
 test_unsafe_recorded_path_and_unsupported_strategy_are_refused() {
     __setup
     __record htop

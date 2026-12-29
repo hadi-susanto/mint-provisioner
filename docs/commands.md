@@ -45,6 +45,8 @@ vscode  OK       1.107.0-1765000000
 - **After it, a module that fails does not stop the others.** Its repository is put back and it is not recorded;
   packages that were installed stay. The last column names the step that failed.
 - **Ctrl-C** ends the whole run with status 130 and puts the repository of the current module back.
+- **A module that the catalog now installs with another `STRATEGY` is refused** when it is recorded, unless it is
+  skipped: remove it and install it again (D98).
 - **A reinstall can choose another package.** `mp` does not remove the old one, and keeps it in its record while it is
   installed.
 - `sudo` is asked for once, after the confirmation. Do not run `mp` itself with `sudo`. A second `mp install` at the
