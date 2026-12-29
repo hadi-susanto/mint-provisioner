@@ -134,6 +134,50 @@ source_find_states() {
 }
 
 ##
+# source_needs_refresh <ids_name>
+#
+# Checks whether the data on disk that source_find_states would use is too old: for APT sources, package lists of more
+# than 7 days. Changes nothing.
+#
+# Parameters:
+#   ids_name    As for source_find_states.
+#
+# Returns:
+#   1 when it is not, or no recorded module uses such data.
+#
+# shellcheck disable=SC2178 # ids_ref is a nameref
+source_needs_refresh() {
+    local -n ids_ref="$1"
+
+    local module_id
+
+    for module_id in "${ids_ref[@]}"; do
+        case "${MODULE_SOURCE[$module_id]}" in
+            native | ppa | apt) ;;
+            *) continue ;;
+        esac
+
+        if registry_exists "$module_id"; then
+            apt_lists_old
+
+            return $?
+        fi
+    done
+
+    return 1
+}
+
+##
+# source_refresh
+#
+# Updates the data that source_needs_refresh checks: the package lists of APT, with sudo. For a command that upgrades
+# modules (D120). A failure is only a warning.
+#
+source_refresh() {
+    apt_update_if_needed
+}
+
+##
 # source_explain_missing <id> <text_name>
 #
 # Describes a module with the state "missing", and names the command that installs it. An installed.sh can find a module
