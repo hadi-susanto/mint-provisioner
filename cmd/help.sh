@@ -124,7 +124,7 @@ States:
   held        There is a newer version, but the package is on hold (apt-mark hold)
   error       The check failed; the message says why
 
-A module that is not installed is left out with a warning.
+A module that is not installed, or was not installed by mp, is left out with a warning.
 
 Exit status: 1 when a check failed, 2 on a usage error or a module that is not found. Outdated modules are no failure.
 EOF

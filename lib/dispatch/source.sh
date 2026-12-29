@@ -133,6 +133,41 @@ source_find_states() {
     done
 }
 
+##
+# source_explain_missing <id> <text_name>
+#
+# Describes a module with the state "missing", and names the command that installs it. An installed.sh can find a module
+# that mp did not install; mp install skips it without --force. Call it in the shell whose EXIT trap runs hook_cleanup.
+#
+# Parameters:
+#   id           Module ID.
+#   text_name    Variable to fill, for a message that starts with [<id>].
+#
+# Returns:
+#   1 when it cannot be found out whether the module is installed (logged).
+#
+# shellcheck disable=SC2034 # text_ref fills the caller's variable
+source_explain_missing() {
+    local module_id="$1"
+    local -n text_ref="$2"
+
+    local _status=0
+
+    text_ref="is not installed; 'mp install $module_id' installs it"
+
+    # A recorded module is missing only when it was not detected.
+    if registry_exists "$module_id"; then
+        return 0
+    fi
+
+    detect_module "$module_id" || _status=$?
+    (( _status <= 1 )) || return 1
+
+    if (( _status == 0 )); then
+        text_ref="was not installed by mp; 'mp install --force $module_id' installs it with mp"
+    fi
+}
+
 # Reads the registry entry of a module into __SOURCE_PACKAGES. Returns 1 when the state is known already.
 __source_read_record() {
     local module_id="$1"

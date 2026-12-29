@@ -155,7 +155,9 @@ vscode  1.106.0-1764000000  1.107.0-1765000000  outdated
 - The latest version comes from the package lists that APT has on disk. When they are more than 7 days old, a warning
   says so; `sudo apt-get update` updates them.
 - For a module with several packages, the versions are those of the first outdated one.
-- A module that is not installed is left out with a warning. So is, without arguments, one that left the catalog.
+- A module that is not installed is left out with a warning. So is one that is installed, but not by `mp`: the warning
+  names `mp install --force`, which installs it with `mp`. Without arguments, a module that left the catalog is left out
+  too.
 - When the catalog now installs a module with another `STRATEGY`, its state is `error`: remove it and install it again.
 
 `--porcelain` prints one tab-separated row per `outdated` module, without a header: `id`, `installed` and `latest`.
