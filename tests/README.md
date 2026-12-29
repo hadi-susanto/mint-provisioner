@@ -88,6 +88,7 @@ assert_mock_log $'sudo apt-get install -y htop\napt-get install -y htop'
 | `assert_status <n>` | Checks `RUN_STATUS` and shows the captured output on failure |
 | `assert_contains`, `assert_not_contains <text> <needle> [message]` | Substring checks |
 | `mock_reply <name> <status> [--stdout <text>] [--args <glob>]` | Canned reply; `--args` matches the arguments joined with spaces; the newest match wins |
+| `mock_hold <package>...` | Makes packages on hold for `dpkg_held`; `mock_hold_at_sudo <package>` only from the first call of `sudo` on |
 | `mock_missing <name>` | Makes a command not found, also when the real system has it |
 | `assert_mock_log <expected>` | Compares the logged calls, one per line and quoted as `printf %q` does, and clears the log |
 | `assert_file <path> [--content <text>]`, `assert_no_file <path>` | File checks |

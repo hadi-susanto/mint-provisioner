@@ -173,38 +173,13 @@ package_install() {
 # shellcheck disable=SC2034,SC2178 # record_ref fills the caller's array
 package_upgrade() {
     local module_id="$1"
-    local -n registry_ref="$2"
     local -n record_ref="$4"
 
-    local -a _packages
-    local -a _installed=()
-    local _package
-    local _status
+    local -a package_names
     local package_found
 
-    mapfile -t _packages <<< "${registry_ref[PACKAGE]:-}"
-
-    for _package in "${_packages[@]}"; do
-        [[ -n "$_package" ]] || continue
-        _status=0
-        dpkg_version "$_package" package_found || _status=$?
-
-        if (( _status > 1 )); then
-            return 1
-        fi
-
-        if (( _status == 0 )); then
-            _installed+=("$_package")
-        fi
-    done
-
-    if (( ${#_installed[@]} == 0 )); then
-        log_error "[$module_id] none of the recorded packages is installed"
-
-        return 1
-    fi
-
-    apt_upgrade "$module_id" "${_installed[@]}" || return 1
+    __package_list_installed "$module_id" "$2" package_names || return 1
+    apt_upgrade "$module_id" "${package_names[@]}" || return 1
 
     if ! package_version "$2" package_found; then
         log_error "[$module_id] APT reported success, but no recorded package is installed"
@@ -213,6 +188,111 @@ package_upgrade() {
     fi
 
     record_ref[VERSION]="$package_found"
+}
+
+##
+# package_held <registry_name>
+#
+# Checks whether a module is on hold: when any of its recorded packages is (D123).
+#
+# Parameters:
+#   registry_name    Associative array filled by registry_load.
+#
+# Returns:
+#   1 when no recorded package is on hold.
+#
+package_held() {
+    local -a package_names
+
+    __package_list_held "$1" package_names
+    (( ${#package_names[@]} > 0 ))
+}
+
+##
+# package_hold <id> <registry_name>
+#
+# Puts every recorded package of a module that is installed on hold, with sudo.
+#
+# Parameters:
+#   id               Module ID, for errors.
+#   registry_name    Associative array filled by registry_load.
+#
+# Returns:
+#   1 when a step fails, or no recorded package is installed (logged).
+#
+package_hold() {
+    local module_id="$1"
+
+    local -a package_names
+
+    __package_list_installed "$module_id" "$2" package_names || return 1
+    apt_hold "$module_id" "${package_names[@]}"
+}
+
+##
+# package_unhold <id> <registry_name>
+#
+# Ends the hold of every recorded package of a module that has one, with sudo.
+#
+# Parameters:
+#   id               Module ID, for errors.
+#   registry_name    Associative array filled by registry_load.
+#
+# Returns:
+#   1 when apt-mark fails (logged).
+#
+package_unhold() {
+    local -a package_names
+
+    __package_list_held "$2" package_names
+    apt_unhold "$1" "${package_names[@]}"
+}
+
+##
+# package_check_install <id> <config_name>
+#
+# Checks that no package that package_install would have to change is on hold, because APT refuses that (D119). One that
+# has the newest version already is adopted (D22). Uses the package lists on disk.
+#
+# Parameters:
+#   id             Module ID, for errors.
+#   config_name    Associative array filled by module_load, with the placeholders replaced.
+#
+# Returns:
+#   1 when a package on hold would change, or that cannot be found out (logged).
+#
+package_check_install() {
+    local module_id="$1"
+
+    local -a package_names
+    # shellcheck disable=SC2034 # filled and read through namerefs
+    local -A package_latest
+    local package_found
+    local package
+    local status
+    local failed=0
+
+    __package_list_held "$2" package_names
+
+    if (( ${#package_names[@]} == 0 )); then
+        return 0
+    fi
+
+    apt_candidates package_latest "${package_names[@]}" || return 1
+
+    for package in "${package_names[@]}"; do
+        status=0
+        dpkg_version "$package" package_found || status=$?
+        (( status <= 1 )) || return 1
+
+        if (( status == 1 )) || dpkg_newer "${package_latest[$package]:-$package_found}" "$package_found"; then
+            log_error "[$module_id] package $package is on hold, so APT would not install it; end the hold with:" \
+                "sudo apt-mark unhold $package"
+            failed=1
+        fi
+    done
+
+    return "$failed"
 }
 
 ##
@@ -414,6 +494,60 @@ __package_plan_one() {
         1) __package_add_row "$_rows_name" "$module_id" package "$_package (not installed any more)" ;;
         *) return 1 ;;
     esac
+}
+
+##
+# __package_list_installed <id> <registry_name> <result_name>
+#
+# Fills an array with the recorded packages of a module that are installed.
+#
+# Returns:
+#   1 when there is none, or dpkg-query fails (logged).
+#
+# shellcheck disable=SC2178 # result_ref fills the caller's array
+__package_list_installed() {
+    local module_id="$1"
+    local -n registry_ref="$2"
+    local -n result_ref="$3"
+
+    local _package
+    local _status
+
+    result_ref=()
+
+    while IFS= read -r _package; do
+        [[ -n "$_package" ]] || continue
+        _status=0
+        dpkg_installed "$_package" || _status=$?
+        (( _status <= 1 )) || return 1
+
+        if (( _status == 0 )); then
+            result_ref+=("$_package")
+        fi
+    done <<< "${registry_ref[PACKAGE]:-}"
+
+    if (( ${#result_ref[@]} == 0 )); then
+        log_error "[$module_id] none of the recorded packages is installed"
+
+        return 1
+    fi
+}
+
+# Fills an array with the packages under PACKAGE that are on hold: __package_list_held <values_name> <result_name>.
+# shellcheck disable=SC2178 # result_ref fills the caller's array
+__package_list_held() {
+    local -n values_ref="$1"
+    local -n result_ref="$2"
+
+    local _package
+
+    result_ref=()
+
+    while IFS= read -r _package; do
+        if [[ -n "$_package" ]] && dpkg_held "$_package"; then
+            result_ref+=("$_package")
+        fi
+    done <<< "${values_ref[PACKAGE]:-}"
 }
 
 # Adds a plan row: __package_add_row <rows_name> <key> <item> <detail>.

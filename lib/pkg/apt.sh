@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Installs and removes packages with apt-get, and updates its package lists only when needed (D19). apt-get keeps the
+# Installs, removes and holds packages with APT, and updates its package lists only when needed (D19). apt-get keeps the
 # terminal of mp: debconf and dpkg may ask questions, also with --non-interactive (D82).
 
 if [[ -n "${__MP_PKG_APT_LOADED:-}" ]]; then
@@ -132,6 +132,39 @@ apt_remove() {
     fi
 
     __apt_change "$module_id" "$action" "$@"
+}
+
+##
+# apt_hold <id> <package>...
+#
+# Puts packages on hold with sudo, so that APT does not change them; dpkg_held finds them. Does nothing without
+# packages.
+#
+# Parameters:
+#   id         Module ID, for messages.
+#   package    Package name.
+#
+# Returns:
+#   1 when apt-mark fails (logged).
+#
+apt_hold() {
+    __apt_mark hold "$@"
+}
+
+##
+# apt_unhold <id> <package>...
+#
+# Ends the hold of packages with sudo. Does nothing without packages.
+#
+# Parameters:
+#   id         Module ID, for messages.
+#   package    Package name.
+#
+# Returns:
+#   1 when apt-mark fails (logged).
+#
+apt_unhold() {
+    __apt_mark unhold "$@"
 }
 
 ##
@@ -302,6 +335,23 @@ __apt_run() {
     fi
 
     return "$status"
+}
+
+# Runs apt-mark for the packages: __apt_mark <hold|unhold> <id> <package>... Returns 1 when it fails (logged).
+__apt_mark() {
+    local action="$1"
+    local module_id="$2"
+    shift 2
+
+    if (( $# == 0 )); then
+        return 0
+    fi
+
+    if ! __apt_run apt-mark "$action" -- "$@"; then
+        log_error "[$module_id] apt-mark $action failed: $*"
+
+        return 1
+    fi
 }
 
 # Runs apt-get <install|upgrade|remove|purge> for the packages; upgrade is that of the packages alone.

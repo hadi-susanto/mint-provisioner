@@ -497,4 +497,84 @@ test_plan_errors() {
     assert_contains "$RUN_STDERR" "[other] its registry entry is broken, so mp cannot tell which packages it uses"
 }
 
+# shellcheck disable=SC2034 # read through namerefs
+test_hold_covers_the_installed_packages_and_unhold_those_on_hold() {
+    local -A record
+    local -A values=([PACKAGE]=$'gone\nhtop\nhtop-data')
+
+    __setup
+    mock_reply apt-mark 0
+    mock_reply dpkg-query 1 --args "* gone"
+
+    run_cmd package_held values
+    assert_status 1
+
+    package_hold htop values
+    mock_hold htop-data
+    run_cmd package_held values
+    assert_status 0
+    package_unhold htop values
+    assert_eq $'sudo apt-mark hold -- htop htop-data\nsudo apt-mark unhold -- htop-data' \
+        "$(grep '^sudo' "$MOCK_LOG")"
+
+    # A hold can outlast the package.
+    mock_hold gone
+    package_unhold htop values
+    assert_contains "$(tail -n 1 "$MOCK_LOG")" "unhold -- gone htop-data"
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_hold_errors() {
+    local -A record
+    local -A values=([PACKAGE]=htop)
+
+    __setup
+    mock_reply apt-mark 100
+    run_cmd package_hold htop values
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[htop] apt-mark hold failed: htop"
+
+    mock_reply dpkg-query 1
+    run_cmd package_hold htop values
+    assert_status 1
+    assert_eq "[ERR ] [htop] none of the recorded packages is installed" "$RUN_STDERR"
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_a_package_on_hold_is_only_installed_when_nothing_changes() {
+    local -A record
+    local -A values=([PACKAGE]=$'htop\nhtop-data')
+
+    __setup
+    mock_reply dpkg 1
+
+    # Without a hold, apt-cache is not asked: it has no reply here.
+    run_cmd package_check_install htop values
+    assert_status 0
+
+    mock_hold htop-data
+    mock_reply apt-cache 0 --stdout $'htop-data:\n  Candidate: 2.0\n'
+    run_cmd package_check_install htop values
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+
+    mock_reply apt-cache 0 --stdout $'htop-data:\n  Candidate: 2.1\n'
+    mock_reply dpkg 0 --args "--compare-versions 2.1 gt 2.0"
+    run_cmd package_check_install htop values
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[htop] package htop-data is on hold"
+    assert_contains "$RUN_STDERR" "sudo apt-mark unhold htop-data"
+
+    mock_reply apt-cache 0 --stdout $'htop-data:\n  Candidate: 2.0\n'
+    mock_reply dpkg-query 1 --args "*Status-Status* htop-data"
+    run_cmd package_check_install htop values
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[htop] package htop-data is on hold"
+
+    mock_reply apt-cache 100
+    run_cmd package_check_install htop values
+    assert_status 1
+    assert_contains "$RUN_STDERR" "apt-cache policy failed"
+}
+
 run_tests

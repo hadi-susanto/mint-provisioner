@@ -19,7 +19,7 @@ readonly HARNESS_TESTS_DIR HARNESS_REPO_DIR
 
 # Executables replaced by tests/mocks/mock in every sandbox. Calling one without a mock_reply fails the test.
 readonly -a HARNESS_MOCKS=(
-    sudo apt-get apt-cache dpkg dpkg-query add-apt-repository curl aria2c wget git gpg pipx xdg-desktop-menu
+    sudo apt-get apt-cache apt-mark dpkg dpkg-query add-apt-repository curl aria2c wget git gpg pipx xdg-desktop-menu
 )
 
 # Results of the last run_cmd, mp_run or run_tty call.
@@ -185,6 +185,50 @@ mock_reply() {
     printf '%s' "$reply_stdout" > "$reply_dir/stdout"
     printf '%s' "$reply_args" > "$reply_dir/args"
     __harness_link_mock "$reply_name"
+}
+
+##
+# mock_hold <package>...
+#
+# Makes dpkg_held find packages on hold. Lookups of many packages at once (dpkg_load) keep their own reply.
+#
+# Parameters:
+#   package    Package name.
+#
+mock_hold() {
+    local hold_package
+
+    for hold_package in "$@"; do
+        mock_reply dpkg-query 0 --args "-W -f=?{db:Status-Want}* -- $hold_package" --stdout $'hold\n'
+    done
+}
+
+##
+# mock_hold_at_sudo <package>
+#
+# Like mock_hold, but only from the first call of sudo on: somebody else puts the package on hold while the confirmation
+# waits. The calls of sudo get the replies of mock_reply as before.
+#
+# Parameters:
+#   package    Package name.
+#
+mock_hold_at_sudo() {
+    local hold_replies="$MOCK_REPLIES/dpkg-query"
+
+    mock_hold "$1"
+    mkdir -- "$SANDBOX/sudo-mock"
+    mv -- "$SANDBOX/bin/sudo" "$SANDBOX/sudo-mock/sudo"
+    mv -- "$(printf '%s\n' "$hold_replies"/*/ | tail -n 1)" "$SANDBOX/sudo-mock/hold"
+
+    # The name sorts after the numbers of mock_reply, so this reply is the newest.
+    cat > "$SANDBOX/bin/sudo" <<EOF
+#!/usr/bin/env bash
+if [[ -d "$SANDBOX/sudo-mock/hold" ]]; then
+    mv -- "$SANDBOX/sudo-mock/hold" "$hold_replies/hold"
+fi
+exec "$SANDBOX/sudo-mock/sudo" "\$@"
+EOF
+    chmod +x -- "$SANDBOX/bin/sudo"
 }
 
 ##
