@@ -120,6 +120,124 @@ strategy_version() {
 }
 
 ##
+# strategy_needs_sudo <strategy>
+#
+# Checks whether a strategy changes the system with sudo. Hooks may use sudo besides.
+#
+# Parameters:
+#   strategy    Value of STRATEGY, from module.conf or the registry.
+#
+# Returns:
+#   1 when it does not.
+#
+strategy_needs_sudo() {
+    [[ "$1" == @(package|deb) ]]
+}
+
+##
+# strategy_held <registry_name>
+#
+# Checks whether a recorded module is on hold. For packages APT knows it (D118), and one of them on hold is enough
+# (D123); for every other strategy the registry does.
+#
+# Parameters:
+#   registry_name    Associative array filled by registry_load.
+#
+# Returns:
+#   1 when it is not on hold.
+#
+strategy_held() {
+    local -n registry_ref="$1"
+
+    case "${registry_ref[STRATEGY]}" in
+        package | deb) package_held "$1" ;;
+        *) [[ -n "${registry_ref[HOLD]:-}" ]] ;;
+    esac
+}
+
+##
+# strategy_check_held <id> <registry_name>
+#
+# Checks that a recorded module may be changed. mp never ends a hold on its own (D119).
+#
+# Parameters:
+#   id               Module ID.
+#   registry_name    Associative array filled by registry_load.
+#
+# Returns:
+#   1 when the module is on hold (logged with the command that ends the hold).
+#
+strategy_check_held() {
+    if strategy_held "$2"; then
+        log_error "[$1] is on hold, so it is not changed; end the hold with: mp unhold $1"
+
+        return 1
+    fi
+}
+
+##
+# strategy_check_install <id> <config_name>
+#
+# Checks what strategy_install would install, before the confirmation: nothing that it has to change may be on hold.
+#
+# Parameters:
+#   id             Module ID.
+#   config_name    Associative array filled by module_load, with the placeholders replaced.
+#
+# Returns:
+#   1 when the module cannot be installed (logged).
+#
+strategy_check_install() {
+    local -n config_ref="$2"
+
+    case "${config_ref[STRATEGY]}" in
+        package) package_check_install "$1" "$2" ;;
+    esac
+}
+
+##
+# strategy_hold <id> <registry_name>
+#
+# Puts a recorded module that is not on hold on hold: its packages with APT, any other in its registry entry.
+#
+# Parameters:
+#   id               Module ID.
+#   registry_name    Associative array filled by registry_load.
+#
+# Returns:
+#   1 when that fails (logged).
+#
+strategy_hold() {
+    local -n registry_ref="$2"
+
+    case "${registry_ref[STRATEGY]}" in
+        package | deb) package_hold "$1" "$2" ;;
+        *) __strategy_record_hold "$1" "$2" 1 ;;
+    esac
+}
+
+##
+# strategy_unhold <id> <registry_name>
+#
+# Ends the hold of a recorded module, also of one that is not installed any more (D124).
+#
+# Parameters:
+#   id               Module ID.
+#   registry_name    Associative array filled by registry_load.
+#
+# Returns:
+#   1 when that fails (logged).
+#
+strategy_unhold() {
+    local -n registry_ref="$2"
+
+    case "${registry_ref[STRATEGY]}" in
+        package | deb) package_unhold "$1" "$2" ;;
+        *) __strategy_record_hold "$1" "$2" 0 ;;
+    esac
+}
+
+##
 # strategy_install <id> <config_name> <work_dir> <record_name>
 #
 # Installs a module with the strategy of its module.conf. After a failure, or when a later step of the module fails, the
@@ -203,7 +321,7 @@ strategy_undo() {
 #   --purge      Plans strategy_remove --purge.
 #
 # Returns:
-#   1 when a module cannot be removed (logged). Every module is checked.
+#   1 when a module cannot be removed, or is on hold (logged). Every module is checked.
 #   2 when an option is unknown.
 #
 # shellcheck disable=SC2034,SC2178 # rows_ref fills the caller's array, and the others are read through namerefs
@@ -222,7 +340,8 @@ strategy_remove_plan() {
 
     for module_id in "${ids_ref[@]}"; do
         if ! registry_load "$module_id" plan_entry \
-            || ! strategy_check "$module_id" "${plan_entry[STRATEGY]}"; then
+            || ! strategy_check "$module_id" "${plan_entry[STRATEGY]}" \
+            || ! strategy_check_held "$module_id" plan_entry; then
             _failed=1
             continue
         fi
@@ -265,4 +384,36 @@ strategy_remove() {
     case "${registry_ref[STRATEGY]}" in
         package) package_remove "$module_id" "$2" "${@:3}" ;;
     esac
+}
+
+##
+# __strategy_record_hold <id> <registry_name> <hold>
+#
+# Writes the registry entry of a module again, with HOLD=1 or without HOLD. The rest and the answers stay as they are.
+#
+# Returns:
+#   1 when that fails (logged).
+#
+# shellcheck disable=SC2034 # the arrays are read through namerefs
+__strategy_record_hold() {
+    local module_id="$1"
+    local -n registry_ref="$2"
+    local _hold="$3"
+
+    local -A hold_entry=()
+    local -A hold_answers
+    local _key
+
+    for _key in "${!registry_ref[@]}"; do
+        hold_entry["$_key"]="${registry_ref[$_key]}"
+    done
+
+    unset 'hold_entry[HOLD]'
+
+    if (( _hold )); then
+        hold_entry[HOLD]=1
+    fi
+
+    registry_answers "$module_id" hold_answers || return 1
+    registry_write "$module_id" hold_entry hold_answers
 }

@@ -134,6 +134,7 @@ test_remove_uses_the_recorded_strategy() {
     local -A MODULE_STRATEGY=([htop]=archive)
     __record htop package
     __record gone package
+    mock_reply dpkg-query 0 --stdout $'install\n'
 
     run_cmd strategy_remove htop entry --purge
     assert_status 0
@@ -202,6 +203,78 @@ test_a_changed_strategy_is_refused() {
     assert_status 1
     assert_eq "[ERR ] [app] was installed with strategy package, but the catalog now uses deb; run 'mp remove app', then 'mp install app'" \
         "$RUN_STDERR"
+}
+
+test_which_strategies_need_sudo() {
+    local strategy
+
+    use_lib dispatch/strategy.sh
+
+    for strategy in package deb; do
+        run_cmd strategy_needs_sudo "$strategy"
+        assert_status 0
+    done
+
+    for strategy in archive binary pipx git script; do
+        run_cmd strategy_needs_sudo "$strategy"
+        assert_status 1
+    done
+}
+
+# shellcheck disable=SC2034,SC2329 # read through namerefs; the functions are called by the library
+test_packages_are_held_by_apt() {
+    local strategy
+    local -A entry
+
+    use_lib dispatch/strategy.sh
+    package_held() { return 1; }
+    package_hold() { printf 'hold %s %s\n' "$1" "$2"; }
+    package_unhold() { printf 'unhold %s %s\n' "$1" "$2"; }
+
+    for strategy in package deb; do
+        entry=([STRATEGY]="$strategy" [HOLD]=1)
+
+        # HOLD does not count for packages (D118).
+        run_cmd strategy_held entry
+        assert_status 1
+        run_cmd strategy_check_held app entry
+        assert_status 0
+
+        run_cmd strategy_hold app entry
+        assert_eq "hold app entry" "$RUN_STDOUT"
+        run_cmd strategy_unhold app entry
+        assert_eq "unhold app entry" "$RUN_STDOUT"
+    done
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_other_strategies_are_held_by_the_registry() {
+    local strategy
+    local -A entry
+
+    use_lib dispatch/strategy.sh
+
+    for strategy in archive binary pipx git script; do
+        __record app "$strategy"
+        printf '{"NAME":"x y"}\n' > "$MP_STATE_DIR/registry/app.answers.json"
+        registry_load app entry
+        run_cmd strategy_held entry
+        assert_status 1
+
+        strategy_hold app entry
+        registry_load app entry
+        assert_eq "1 x $strategy" "${entry[HOLD]} ${entry[PACKAGE]} ${entry[STRATEGY]}"
+        run_cmd strategy_check_held app entry
+        assert_status 1
+        assert_eq "[ERR ] [app] is on hold, so it is not changed; end the hold with: mp unhold app" "$RUN_STDERR"
+
+        strategy_unhold app entry
+        registry_load app entry
+        assert_eq unset "${entry[HOLD]-unset}"
+        assert_eq '{"NAME":"x y"}' "$(jq -c . "$MP_STATE_DIR/registry/app.answers.json")"
+    done
+
+    assert_mock_log ""
 }
 
 run_tests
