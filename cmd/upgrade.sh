@@ -343,6 +343,7 @@ __upgrade_steps() {
     detail_ref="registry"
     registry_load "$module_id" steps_registry || return 1
     strategy_check_change "$module_id" steps_registry || return 1
+    strategy_check_held "$module_id" steps_registry || return 1
 
     # What the strategy does not record again is kept.
     for _key in "${!steps_registry[@]}"; do

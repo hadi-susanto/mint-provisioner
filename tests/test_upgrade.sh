@@ -121,7 +121,7 @@ htop    OK      2
 vscode  OK      2" "$(sed -n '/RESULT/,$p' <<< "$RUN_STDOUT")"
     assert_contains "$RUN_STDERR" "[WARN] [gone] is recorded as installed but is not in the catalog"
     assert_eq 1 "$(grep -c '^apt-cache' "$MOCK_LOG")" "one lookup for all"
-    assert_eq 1 "$(grep -c 'Status-Want' "$MOCK_LOG")" "one lookup for all"
+    assert_eq 1 "$(grep -c 'Status-Want.*Status-Status' "$MOCK_LOG")" "one lookup for all"
 }
 
 test_nothing_to_upgrade() {
@@ -153,7 +153,7 @@ test_held_modules_are_skipped() {
     assert_status 0
     assert_contains "$RUN_STDOUT" "htop    SKIPPED  on hold"
     assert_contains "$RUN_STDOUT" "vscode  OK       2"
-    assert_eq 1 "$(grep -c 'apt-mark unhold htop' <<< "$RUN_STDERR")"
+    assert_eq 1 "$(grep -c 'mp unhold htop' <<< "$RUN_STDERR")"
 
     mp_run upgrade htop -y
     assert_status 0
@@ -582,6 +582,24 @@ test_usage_errors_exit_2() {
     assert_status 2
     assert_contains "$RUN_STDERR" "module not found: nope"
     __assert_untouched "unknown module"
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_a_hold_set_during_the_confirmation() {
+    __setup
+    __record htop htop
+    __record vscode code
+    __hook htop pre-install.sh 'echo pre >> "$MOCK_LOG"'
+    mock_hold_at_sudo htop
+
+    mp_run upgrade -y
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "htop    FAILED  registry"
+    assert_contains "$RUN_STDOUT" "vscode  OK      2"
+    assert_contains "$RUN_STDERR" "end the hold with: mp unhold htop"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "pre"
+    assert_contains "$(cat -- "$REGISTRY/htop.conf")" VERSION=1
 }
 
 run_tests
