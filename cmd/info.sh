@@ -121,12 +121,12 @@ __validate_options() {
 # Returns:
 #   1 when the state cannot be found out (logged); the array is empty then.
 #
-# shellcheck disable=SC2034 # state_recorded is filled and read through namerefs
+# shellcheck disable=SC2034 # state_registry is filled and read through namerefs
 __read_state() {
     local module_id="$1"
     local -n state_ref="$2"
 
-    local -A state_recorded
+    local -A state_registry
     local state_version=""
     local _detected=0
 
@@ -145,27 +145,27 @@ __read_state() {
 
     # Only installed.sh can find a module that is not recorded.
     if registry_exists "$module_id"; then
-        registry_load "$module_id" state_recorded || return 1
-        strategy_version state_recorded state_version || (( $? == 1 )) || return 1
-        state_ref[INSTALLED_AT]="${state_recorded[INSTALLED_AT]}"
+        registry_load "$module_id" state_registry || return 1
+        strategy_version state_registry state_version || (( $? == 1 )) || return 1
+        state_ref[INSTALLED_AT]="${state_registry[INSTALLED_AT]}"
         state_ref[HELD]=0
 
-        if strategy_held state_recorded; then
+        if strategy_held state_registry; then
             state_ref[HELD]=1
         fi
 
-        if [[ -n "${state_recorded[VERSION]:-}" ]]; then
-            state_ref[RECORDED_VERSION]="${state_recorded[VERSION]}"
+        if [[ -n "${state_registry[VERSION]:-}" ]]; then
+            state_ref[RECORDED_VERSION]="${state_registry[VERSION]}"
         fi
 
         if [[ -n "$state_version" ]]; then
             state_ref[INSTALLED_VERSION]="$state_version"
         fi
 
-        if [[ -n "$state_version" && -n "${state_recorded[VERSION]:-}" \
-            && "$state_version" != "${state_recorded[VERSION]}" ]]; then
+        if [[ -n "$state_version" && -n "${state_registry[VERSION]:-}" \
+            && "$state_version" != "${state_registry[VERSION]}" ]]; then
             log_warn "[$module_id] the installed version $state_version differs from the recorded" \
-                "${state_recorded[VERSION]}"
+                "${state_registry[VERSION]}"
         fi
     fi
 
