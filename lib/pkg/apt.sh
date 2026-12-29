@@ -80,6 +80,26 @@ apt_install() {
 }
 
 ##
+# apt_upgrade <id> <package>...
+#
+# Upgrades packages with sudo to the newest version of the package lists, as apt_install does. Never installs a package
+# that is not installed. Does nothing without packages.
+#
+# Parameters:
+#   id         Module ID, for messages.
+#   package    Package name.
+#
+# Returns:
+#   1 when apt-get or apt-fast fails (logged).
+#
+apt_upgrade() {
+    local module_id="$1"
+    shift
+
+    __apt_change "$module_id" upgrade "$@"
+}
+
+##
 # apt_remove <id> [--purge] <package>...
 #
 # Removes packages with sudo, and the packages that depend on them (see apt_remove_preview). Does nothing without
@@ -284,7 +304,7 @@ __apt_run() {
     return "$status"
 }
 
-# Runs apt-get <install|remove|purge> for the packages.
+# Runs apt-get <install|upgrade|remove|purge> for the packages; upgrade is that of the packages alone.
 __apt_change() {
     local module_id="$1"
     local action="$2"
@@ -292,9 +312,16 @@ __apt_change() {
 
     local program=apt-get
     local -a command=(apt-get)
+    local -a options=(-y -o DPkg::Lock::Timeout=120)
 
     if (( $# == 0 )); then
         return 0
+    fi
+
+    # "apt-get upgrade" would upgrade every package of the system.
+    if [[ "$action" == "upgrade" ]]; then
+        action=install
+        options+=(--only-upgrade)
     fi
 
     # apt-fast only downloads faster, so it is of no use for a removal. Its configuration may name another package
@@ -306,7 +333,7 @@ __apt_change() {
 
     # -y answers only APT's own question, which the confirmed plan of mp covers. Without the timeout, apt-get fails at
     # once while the Update Manager holds the lock.
-    if __apt_run "${command[@]}" "$action" -y -o DPkg::Lock::Timeout=120 -- "$@"; then
+    if __apt_run "${command[@]}" "$action" "${options[@]}" -- "$@"; then
         return 0
     fi
 
