@@ -224,7 +224,7 @@ test_installed_module_shows_its_version_and_date() {
     __record_htop 3.3
     mock_reply dpkg-query 0 --stdout $'installed\t3.3\n'
     printf -v rows 'htop\t%s\t%s\n' INSTALLED 1 INSTALLED_VERSION 3.3 RECORDED_VERSION 3.3 \
-        INSTALLED_AT 2026-12-22T10:15:00+07:00
+        INSTALLED_AT 2026-12-22T10:15:00+07:00 HELD 0
 
     mp_run info htop
     assert_status 0
@@ -310,7 +310,7 @@ test_latest_version_is_shown_on_request() {
 
     mp_run info htop --latest --porcelain
     assert_status 0
-    __assert_end $'htop\tINSTALLED_AT\t2026-12-22T10:15:00+07:00\nhtop\tLATEST_VERSION\t3.4'
+    __assert_end $'htop\tINSTALLED_AT\t2026-12-22T10:15:00+07:00\nhtop\tLATEST_VERSION\t3.4\nhtop\tHELD\t0'
 }
 
 test_latest_version_is_not_looked_up_without_the_option() {
@@ -347,6 +347,41 @@ test_failed_lookup_still_shows_the_module() {
     assert_status 1
     __assert_end "Installed:   yes (3.3, 2026-12-22)"
     assert_eq "[ERR ] [htop] APT has no version of package htop to install" "$RUN_STDERR"
+}
+
+test_a_hold_is_shown() {
+    __copy_catalog
+    __record_htop 3.3
+    __mock_latest 3.3 3.4
+    mock_hold htop
+
+    mp_run info htop
+    assert_status 0
+    __assert_end "Installed:   yes (3.3, on hold, 2026-12-22)"
+
+    mp_run info htop --latest
+    assert_status 0
+    __assert_end "Installed:   yes (3.3, latest 3.4, on hold, 2026-12-22)"
+
+    mp_run info htop --porcelain
+    __assert_end $'htop\tINSTALLED_AT\t2026-12-22T10:15:00+07:00\nhtop\tHELD\t1'
+
+    # A strategy whose hold is in the registry.
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n' > "$MP_MODULES/apache-maven/installed.sh"
+    printf '%s\n' VERSION=3.9 INSTALLED_AT=2026-12-22T10:15:00+07:00 SOURCE=github STRATEGY=archive HOLD=1 \
+        > "$MP_STATE_DIR/registry/apache-maven.conf"
+    mp_run info apache-maven
+    assert_status 0
+    __assert_end "Installed:    yes (3.9, on hold, 2026-12-22)"
+    mp_run info apache-maven --porcelain
+    __assert_end $'apache-maven\tHELD\t1'
+
+    # Not recorded, or not installed.
+    rm -- "$MP_STATE_DIR/registry/apache-maven.conf"
+    mock_reply dpkg-query 1
+    mp_run info apache-maven htop --porcelain
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" HELD
 }
 
 run_tests

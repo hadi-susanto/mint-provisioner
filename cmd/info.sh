@@ -45,7 +45,7 @@ declare -rA __INFO_LABELS=(
 )
 
 # The installed state in the order of its --porcelain rows.
-readonly -a __INFO_STATE_KEYS=(INSTALLED INSTALLED_VERSION RECORDED_VERSION INSTALLED_AT LATEST_VERSION)
+readonly -a __INFO_STATE_KEYS=(INSTALLED INSTALLED_VERSION RECORDED_VERSION INSTALLED_AT LATEST_VERSION HELD)
 
 ##
 # __parse_args <options_name> <args_name> [arg...]
@@ -115,7 +115,8 @@ __validate_options() {
 # Parameters:
 #   id            Module ID.
 #   state_name    Associative array to fill, reset first: INSTALLED (1 or 0), and for an installed module
-#                 INSTALLED_VERSION, RECORDED_VERSION and INSTALLED_AT when they are known.
+#                 INSTALLED_VERSION, RECORDED_VERSION and INSTALLED_AT when they are known. HELD (1 or 0) only for a
+#                 module that is recorded.
 #
 # Returns:
 #   1 when the state cannot be found out (logged); the array is empty then.
@@ -147,6 +148,11 @@ __read_state() {
         registry_load "$module_id" state_recorded || return 1
         strategy_version state_recorded state_version || (( $? == 1 )) || return 1
         state_ref[INSTALLED_AT]="${state_recorded[INSTALLED_AT]}"
+        state_ref[HELD]=0
+
+        if strategy_held state_recorded; then
+            state_ref[HELD]=1
+        fi
 
         if [[ -n "${state_recorded[VERSION]:-}" ]]; then
             state_ref[RECORDED_VERSION]="${state_recorded[VERSION]}"
@@ -183,7 +189,7 @@ __find_latest() {
 }
 
 # Prints the state of an installed or not installed module as one text, such as "yes (1.2, recorded 1.1, latest
-# 1.3, 2026-12-22)".
+# 1.3, on hold, 2026-12-22)".
 # shellcheck disable=SC2128,SC2178 # state_ref is a nameref
 __state_text() {
     local -n state_ref="$1"
@@ -206,6 +212,10 @@ __state_text() {
 
     if [[ -n "$_latest" ]]; then
         _text+="${_text:+, }latest $_latest"
+    fi
+
+    if (( ${state_ref[HELD]:-0} )); then
+        _text+="${_text:+, }on hold"
     fi
 
     if [[ -n "$_day" ]]; then
