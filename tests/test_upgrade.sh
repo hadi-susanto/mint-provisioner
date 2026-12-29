@@ -1,0 +1,587 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=tests/lib/harness.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
+
+readonly __UPGRADE='sudo apt-get install -y -o DPkg::Lock::Timeout=120 --only-upgrade --'
+
+# A copy of the questions catalog with fresh package lists: htop and code have the newer version 2, mysql-server-lts has
+# none. After an upgrade, every package has version 2.
+__setup() {
+    cp -r -- "$HARNESS_TESTS_DIR/fixtures/catalogs/questions" "$SANDBOX/catalog"
+    export MP_MODULES="$SANDBOX/catalog/modules"
+    export MP_CATEGORIES="$SANDBOX/catalog/categories"
+    REGISTRY="$MP_STATE_DIR/registry"
+    LISTS="$SANDBOX/root/var/lib/apt/lists/partial"
+
+    mock_missing apt-fast
+    mkdir -p -- "$LISTS" "$REGISTRY"
+    mock_reply sudo 0
+    mock_reply apt-get 0
+    mock_reply dpkg 0 --args "--compare-versions 2 gt 1"
+    mock_reply apt-cache 0 --stdout $'htop:\n  Candidate: 2\ncode:\n  Candidate: 2\nmysql-server-lts:\n  Candidate: 2\n'
+    mock_reply dpkg-query 0 --stdout $'installed\t2\n'
+    __installed $'htop\tinstall\tinstalled\t1' $'code\tinstall\tinstalled\t1' $'mysql-server-lts\tinstall\tinstalled\t2'
+}
+
+# Sets what the lookup of all packages finds: __installed <row>...
+__installed() {
+    mock_reply dpkg-query 0 --args "*Status-Want*" --stdout "$(printf '%s\n' "$@")"$'\n'
+}
+
+# Records a module with version 1: __record <id> <package> [line]...
+__record() {
+    printf '%s\n' VERSION=1 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=native STRATEGY=package "PACKAGE=$2" "${@:3}" \
+        > "$REGISTRY/$1.conf"
+}
+
+# Records the answers of a module: __answers <id> <json>.
+__answers() {
+    printf '%s\n' "$2" > "$REGISTRY/$1.answers.json"
+}
+
+# Writes a hook with strict mode: __hook <id> <hook> <body>.
+# shellcheck disable=SC2016 # expanded by the hook
+__hook() {
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nsource "$MP_LIB/core/hook-api.sh"\n%s\n' "$3" > "$MP_MODULES/$1/$2"
+}
+
+# Prints the calls and hook lines that change something or decide the order.
+__steps() {
+    grep -E '^(sudo|apt-cache|pre|post)' "$MOCK_LOG"
+}
+
+# Checks that nothing ran with sudo, nothing changed in the registry, and no lock or work directory is left:
+# __assert_untouched <message>. Call __remember first.
+__assert_untouched() {
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo "$1"
+    assert_eq "$BEFORE" "$(cat -- "$REGISTRY"/*)" "registry: $1"
+    assert_no_file "$MP_STATE_DIR/mp.lock"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories: $1"
+}
+
+__remember() {
+    BEFORE="$(cat -- "$REGISTRY"/*)"
+}
+
+# Runs mp upgrade on a pseudo-terminal: __dialog <steps_name> [arg...].
+__dialog() {
+    local dialog_name="$1"
+    shift
+
+    run_dialog "$dialog_name" "$HARNESS_REPO_DIR/mp" upgrade "$@"
+}
+
+# shellcheck disable=SC2016 # expanded by the hooks
+test_the_steps_run_in_order_and_the_module_is_recorded() {
+    __setup
+    __record vscode code APT_SOURCE=/etc/apt/sources.list.d/mp-vscode.sources PURGE_PATH=.old
+    __answers vscode '{"CHANNEL": "code"}'
+    printf 'PURGE_PATH=".config/{CHANNEL}*"\nPURGE_PATH=.vscode\n' >> "$MP_MODULES/vscode/module.conf"
+    __hook vscode pre-install.sh 'echo "pre $MP_ACTION $ANSWER_CHANNEL" >> "$MOCK_LOG"; mp_set PORT 80; echo file > f'
+    __hook vscode post-install.sh 'echo "post $HOOK_PORT $(cat f)" >> "$MOCK_LOG"'
+
+    mp_run upgrade code -y
+
+    assert_status 0
+    assert_eq "ID      INSTALLED  LATEST
+vscode  1          2
+ID      RESULT  DETAIL
+vscode  OK      2" "$RUN_STDOUT"
+    assert_eq "apt-cache policy -- code
+sudo -n true
+pre upgrade code
+$__UPGRADE code
+post 80 file" "$(__steps)"
+    assert_eq 'VERSION="2"
+SOURCE="native"
+STRATEGY="package"
+PACKAGE="code"
+APT_SOURCE="/etc/apt/sources.list.d/mp-vscode.sources"
+PURGE_PATH=".config/code*"
+PURGE_PATH=".vscode"' "$(grep -v INSTALLED_AT "$REGISTRY/vscode.conf")"
+    assert_not_contains "$(cat -- "$REGISTRY/vscode.conf")" "2026-01-01"
+    assert_eq '{"CHANNEL":"code"}' "$(jq -c . "$REGISTRY/vscode.answers.json")"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
+}
+
+test_without_arguments_every_outdated_module_is_upgraded() {
+    __setup
+    __record htop htop
+    __record vscode code
+    __record mysql-server mysql-server-lts
+    __record gone gone
+
+    mp_run upgrade -y
+
+    assert_status 0
+    assert_eq "ID      RESULT  DETAIL
+htop    OK      2
+vscode  OK      2" "$(sed -n '/RESULT/,$p' <<< "$RUN_STDOUT")"
+    assert_contains "$RUN_STDERR" "[WARN] [gone] is recorded as installed but is not in the catalog"
+    assert_eq 1 "$(grep -c '^apt-cache' "$MOCK_LOG")" "one lookup for all"
+    assert_eq 1 "$(grep -c 'Status-Want' "$MOCK_LOG")" "one lookup for all"
+}
+
+test_nothing_to_upgrade() {
+    __setup
+
+    mp_run upgrade
+    assert_status 0
+    assert_eq "[INFO] no module is installed with mp" "$RUN_STDERR"
+
+    __record mysql-server mysql-server-lts
+    sed -i 's/VERSION=1/VERSION=2/' "$REGISTRY/mysql-server.conf"
+    __remember
+
+    # Without -y, because there is nothing to confirm. DATA_DIR has no answer, which does not matter here.
+    mp_run upgrade
+    assert_status 0
+    assert_eq "" "$RUN_STDOUT"
+    assert_eq "[INFO] nothing to upgrade" "$RUN_STDERR"
+    __assert_untouched "nothing outdated"
+}
+
+test_held_modules_are_skipped() {
+    __setup
+    __record htop htop
+    __record vscode code
+    __installed $'htop\thold\tinstalled\t1' $'code\tinstall\tinstalled\t1'
+
+    mp_run upgrade htop vscode -y
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "htop    SKIPPED  on hold"
+    assert_contains "$RUN_STDOUT" "vscode  OK       2"
+    assert_eq 1 "$(grep -c 'apt-mark unhold htop' <<< "$RUN_STDERR")"
+
+    mp_run upgrade htop -y
+    assert_status 0
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "nothing to upgrade"
+}
+
+test_missing_modules() {
+    __setup
+    __record htop htop
+    __record vscode code
+    __installed $'code\tinstall\tinstalled\t1'
+    __remember
+
+    # A named one is a problem, whether it was removed or never installed.
+    mp_run upgrade vscode htop nerd-font -y
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "[ERR ] [htop] is not installed; 'mp install htop' installs it"
+    assert_contains "$RUN_STDERR" "[ERR ] [nerd-font] is not installed; 'mp install nerd-font' installs it"
+    assert_contains "$RUN_STDERR" "nothing was upgraded"
+    __assert_untouched "named"
+
+    __hook nerd-font installed.sh 'exit 0'
+    mp_run upgrade nerd-font -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] [nerd-font] was not installed by mp; 'mp install --force nerd-font'"
+    __assert_untouched "not installed by mp"
+
+    __hook nerd-font installed.sh 'exit 7'
+    mp_run upgrade nerd-font -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "installed.sh failed with status 7"
+    __assert_untouched "failed detection"
+
+    mp_run upgrade -y
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[WARN] [htop] is not installed"
+    assert_eq "ID      RESULT  DETAIL
+vscode  OK      2" "$(sed -n '/RESULT/,$p' <<< "$RUN_STDOUT")"
+}
+
+test_a_problem_stops_only_named_targets() {
+    __setup
+    __record htop htop
+    __record vscode code
+    __record nerd-font fonts
+    __record mysql-server mysql-server-lts
+    sed -i 's/package/archive/' "$REGISTRY/vscode.conf"
+    printf 'BOGUS=1\n' >> "$MP_MODULES/nerd-font/module.conf"
+    __remember
+
+    mp_run upgrade htop vscode -y
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "'mp remove vscode', then 'mp install vscode'"
+    __assert_untouched "changed strategy"
+
+    mp_run upgrade htop nerd-font -y
+    assert_status 1
+    __assert_untouched "broken module.conf"
+
+    mp_run upgrade -y
+    assert_status 1
+    assert_eq "ID         RESULT  DETAIL
+htop       OK      2
+nerd-font  FAILED  module files
+vscode     FAILED  version check" "$(sed -n '/RESULT/,$p' <<< "$RUN_STDOUT")"
+
+    # Only the problems are left, and nothing is asked.
+    __installed $'mysql-server-lts\tinstall\tinstalled\t2'
+    rm -- "$REGISTRY/htop.conf"
+    mp_run upgrade
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "nerd-font  FAILED  module files"
+}
+
+test_a_failed_module_does_not_stop_the_others() {
+    local before
+
+    __setup
+    __record htop htop
+    __record vscode code
+    before="$(cat -- "$REGISTRY/htop.conf")"
+    mock_reply apt-get 100 --args "* htop"
+
+    mp_run upgrade -y
+
+    assert_status 1
+    assert_eq "ID      RESULT  DETAIL
+htop    FAILED  package upgrade
+vscode  OK      2" "$(sed -n '/RESULT/,$p' <<< "$RUN_STDOUT")"
+    assert_eq "$before" "$(cat -- "$REGISTRY/htop.conf")"
+    assert_not_contains "$RUN_STDERR" "--force"
+}
+
+test_a_failed_hook() {
+    __setup
+    __record htop htop
+    __remember
+    __hook htop pre-install.sh 'exit 3'
+
+    mp_run upgrade htop -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "htop  FAILED  pre-install.sh"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "$__UPGRADE"
+    assert_eq "$BEFORE" "$(cat -- "$REGISTRY"/*)"
+
+    # The next mp upgrade would not run this one again.
+    rm -- "$MP_MODULES/htop/pre-install.sh"
+    __hook htop post-install.sh 'exit 3'
+    mp_run upgrade htop -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "htop  FAILED  post-install.sh"
+    assert_contains "$RUN_STDERR" "'mp install --force htop' does"
+    assert_eq "$BEFORE" "$(cat -- "$REGISTRY"/*)"
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_answers_are_never_asked() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=()
+
+    __setup
+    __installed $'mysql-server-lts\tinstall\tinstalled\t1' $'htop\tinstall\tinstalled\t1'
+    __record mysql-server mysql-server-lts
+    __record htop htop
+    __remember
+
+    # DATA_DIR has neither a recorded answer nor a default. ROOT_PASSWORD is a secret, which does not count.
+    __dialog steps mysql-server -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "[mysql-server] DATA_DIR has no recorded answer and no default; 'mp install --force mysql-server'"
+    assert_not_contains "$RUN_STDOUT" "ROOT_PASSWORD"
+    __assert_untouched "missing answer"
+
+    mp_run upgrade -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "htop          OK      2"
+    assert_contains "$RUN_STDOUT" "mysql-server  FAILED  answers"
+
+    # TOOLS and PORT, added after the install, have a default.
+    __answers mysql-server '{"CHANNEL": "lts", "DATA_DIR": "/data"}'
+    __hook mysql-server post-install.sh 'echo "post $ANSWER_DATA_DIR $ANSWER_PORT <$ANSWER_ROOT_PASSWORD>" >> "$MOCK_LOG"'
+    mp_run upgrade mysql-server -y
+    assert_status 0
+    assert_contains "$(cat -- "$MOCK_LOG")" "post /data 3306 <>"
+    assert_eq '{"CHANNEL":"lts","CUSTOM_PORT":"0","DATA_DIR":"/data","PORT":"3306","TOOLS":""}' \
+        "$(jq -cS . "$REGISTRY/mysql-server.answers.json")"
+}
+
+test_a_recorded_answer_that_is_not_valid_any_more() {
+    __setup
+    __record vscode code-old
+    __answers vscode '{"CHANNEL": "code-old"}'
+    mock_reply apt-cache 0 --stdout $'code-old:\n  Candidate: 2\n'
+    __installed $'code-old\tinstall\tinstalled\t1'
+    __remember
+
+    mp_run upgrade vscode -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "the recorded answer for CHANNEL is not valid any more"
+    assert_contains "$RUN_STDERR" "'mp install --force vscode' asks again"
+    __assert_untouched "invalid answer"
+}
+
+test_old_lists_are_updated_before_the_lookup() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("[sudo] " "" "Upgrade? [y/N] " $'y\n')
+
+    __setup
+    __record htop htop
+    __record vscode code
+    touch -d "8 days ago" -- "$LISTS"
+
+    mp_run upgrade -y
+    assert_status 0
+    assert_eq "sudo -n true
+sudo apt-get update
+apt-cache policy -- htop code
+$__UPGRADE htop
+$__UPGRADE code" "$(__steps)"
+
+    # The password comes before the confirmation.
+    : > "$MOCK_LOG"
+    mock_reply sudo 1 --args "-n true"
+    mock_reply sudo 0 --args "-v" --stdout $'[sudo] password\n'
+    __dialog steps htop
+    assert_status 0
+    assert_eq 1 "$(grep -c '^sudo -v' "$MOCK_LOG")"
+    assert_eq 1 "$(grep -c '^sudo apt-get update' "$MOCK_LOG")"
+
+    # A failure is a warning.
+    mock_reply apt-get 100 --args update
+    mp_run upgrade htop -y
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[WARN] apt-get update failed"
+}
+
+test_lists_are_not_updated_without_need() {
+    __setup
+    __record htop htop
+    __remember
+
+    mp_run upgrade -y
+    assert_status 0
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get update"
+
+    # Nobody can confirm, so nothing will be upgraded.
+    __record htop htop
+    : > "$MOCK_LOG"
+    rm -- "$MP_STATE_DIR/mp.lock"
+    touch -d "8 days ago" -- "$LISTS"
+    mp_run upgrade
+    assert_status 2
+    assert_contains "$RUN_STDERR" "more than 7 days old"
+    __assert_untouched "nobody to ask"
+}
+
+test_the_confirmation() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=()
+
+    __setup
+    __record htop htop
+    __remember
+
+    mp_run upgrade htop
+    assert_status 2
+    assert_contains "$RUN_STDOUT" "htop  1          2"
+    assert_contains "$RUN_STDERR" "cannot ask for the confirmation; use -y"
+    __assert_untouched "no terminal"
+
+    __dialog steps htop --non-interactive
+    assert_status 2
+    __assert_untouched "--non-interactive"
+
+    # shellcheck disable=SC2034 # read through a nameref
+    steps=("Upgrade? [y/N] " $'\n')
+    __dialog steps htop
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "nothing was upgraded"
+    __assert_untouched "no"
+
+    # shellcheck disable=SC2034 # read through a nameref
+    steps=("Upgrade? [y/N] " $'\x04')
+    __dialog steps htop
+    assert_status 1
+    __assert_untouched "Ctrl-D"
+
+    # shellcheck disable=SC2034 # read through a nameref
+    steps=("Upgrade? [y/N] " $'y\n')
+    __dialog steps htop
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "htop  OK      2"
+}
+
+# shellcheck disable=SC2016 # expanded by the inner bash
+test_the_versions_are_shown_when_stdout_is_a_file() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("htop  1          2" "" "Upgrade? [y/N] " $'y\n')
+
+    __setup
+    __record htop htop
+    run_dialog steps bash -c '"$1" upgrade htop > out 2> err' _ "$HARNESS_REPO_DIR/mp"
+
+    assert_status 0
+    assert_contains "$(cat out)" "htop  1          2"
+    assert_contains "$(cat out)" "htop  OK"
+}
+
+test_non_interactive_warns_once() {
+    __setup
+    __record htop htop
+    __record vscode code
+    touch -d "8 days ago" -- "$LISTS"
+
+    mp_run upgrade -y --non-interactive
+
+    assert_status 0
+    assert_eq 1 "$(grep -c 'covers only the questions of mp' <<< "$RUN_STDERR")"
+}
+
+# Another run changes the registry while the confirmation waits: sudo is started after it, before the entry is read.
+# shellcheck disable=SC2016 # expanded by the mock
+test_the_registry_is_read_again() {
+    __setup
+    __record htop htop
+    __record vscode code
+    mv -- "$SANDBOX/bin/sudo" "$SANDBOX/bin/plain-sudo"
+    printf '#!/usr/bin/env bash\n%s\n' 'if [[ "$1" == -* ]]; then
+        rm -f -- "$MP_STATE_DIR/registry/htop.conf"
+        sed -i "s/^STRATEGY=.*/STRATEGY=archive/" "$MP_STATE_DIR/registry/vscode.conf"
+        exit 0
+    fi
+    exit 9' > "$SANDBOX/bin/sudo"
+    chmod +x -- "$SANDBOX/bin/sudo"
+
+    mp_run upgrade -y
+
+    assert_status 1
+    assert_eq "ID      RESULT   DETAIL
+htop    SKIPPED  not installed any more
+vscode  FAILED   registry" "$(sed -n '/RESULT/,$p' <<< "$RUN_STDOUT")"
+    assert_contains "$RUN_STDERR" "'mp remove vscode', then 'mp install vscode'"
+    assert_no_file "$REGISTRY/htop.conf"
+}
+
+test_versions_changed_without_mp_are_corrected() {
+    __setup
+    __record mysql-server mysql-server-lts
+    __answers mysql-server '{"CHANNEL": "lts", "DATA_DIR": "/data"}'
+    __hook mysql-server post-install.sh 'exit 1'
+
+    # Without -y and without sudo.
+    mp_run upgrade
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[mysql-server] the recorded version is corrected from 1 to 2"
+    assert_eq 'VERSION="2"
+INSTALLED_AT="2026-01-01T00:00:00Z"' "$(head -n 2 "$REGISTRY/mysql-server.conf")"
+    assert_eq '{"CHANNEL":"lts","DATA_DIR":"/data"}' "$(jq -cS . "$REGISTRY/mysql-server.answers.json")"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+
+    # Beside an upgrade, and without a word when it is correct.
+    __record mysql-server mysql-server-lts
+    __record htop htop
+    mp_run upgrade -y
+    assert_status 0
+    assert_contains "$(cat -- "$REGISTRY/mysql-server.conf")" 'VERSION="2"'
+    assert_not_contains "$RUN_STDOUT" "mysql-server"
+    __installed $'htop\tinstall\tinstalled\t2' $'mysql-server-lts\tinstall\tinstalled\t2'
+    mp_run upgrade
+    assert_eq "[INFO] nothing to upgrade" "$RUN_STDERR"
+}
+
+test_a_version_that_cannot_be_corrected_is_a_warning() {
+    __setup
+    __record mysql-server mysql-server-lts
+    __answers mysql-server '{'
+
+    mp_run upgrade
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[WARN] [mysql-server] the recorded version could not be corrected"
+    assert_contains "$(cat -- "$REGISTRY/mysql-server.conf")" "VERSION=1"
+}
+
+test_root_a_second_run_and_refused_sudo() {
+    __setup
+    __record htop htop
+    __remember
+
+    mock_reply sudo 1
+    mp_run upgrade -y
+    assert_status 1
+    assert_eq "$BEFORE" "$(cat -- "$REGISTRY"/*)"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get"
+
+    : > "$MOCK_LOG"
+    exec {lock}<> "$MP_STATE_DIR/mp.lock"
+    flock -n "$lock"
+    mp_run upgrade -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "another mp run is in progress"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+
+    mock_reply id 0 --stdout $'0\n'
+    mp_run upgrade -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "do not run mp as root"
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_ctrl_c_ends_the_run() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("hook runs" $'\x03')
+
+    __setup
+    __record htop htop
+    __record vscode code
+    __remember
+    __hook htop post-install.sh 'echo "hook runs"; sleep 5; echo late >> "$MOCK_LOG"'
+
+    __dialog steps -y
+
+    assert_status 130
+    assert_contains "$RUN_STDOUT" "[htop] interrupted"
+    assert_not_contains "$RUN_STDOUT" "RESULT"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "late"
+    assert_eq "$BEFORE" "$(cat -- "$REGISTRY"/*)"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
+
+    # The next mp upgrade may find the new version and would not run the hook again.
+    assert_contains "$RUN_STDOUT" "'mp install --force htop' does"
+}
+
+# The next mp upgrade does all of it again, so there is no hint.
+test_ctrl_c_before_the_packages_are_upgraded() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("hook runs" $'\x03')
+
+    __setup
+    __record htop htop
+    __hook htop pre-install.sh 'echo "hook runs"; sleep 5'
+    __hook htop post-install.sh 'exit 0'
+
+    __dialog steps -y
+
+    assert_status 130
+    assert_contains "$RUN_STDOUT" "[htop] interrupted"
+    assert_not_contains "$RUN_STDOUT" "--force"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "$__UPGRADE"
+}
+
+test_usage_errors_exit_2() {
+    __setup
+    __record htop htop
+    __remember
+
+    mp_run upgrade --force
+    assert_status 2
+    assert_contains "$RUN_STDERR" "Unknown option: --force. Run 'mp help upgrade' for usage."
+
+    mp_run upgrade htop nope -y
+    assert_status 2
+    assert_contains "$RUN_STDERR" "module not found: nope"
+    __assert_untouched "unknown module"
+}
+
+run_tests

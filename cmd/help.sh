@@ -20,6 +20,7 @@ Commands:
   plan       Show what installing modules would do
   questions  Show what installing modules would ask
   remove     Remove modules
+  upgrade    Upgrade installed modules that have a newer version
 
 Run 'mp help <command>' or 'mp <command> --help' for the help of a command.
 EOF
@@ -205,6 +206,29 @@ terminal to ask for the confirmation, 130 after Ctrl-C.
 EOF
 }
 
+__print_upgrade_help() {
+    cat <<'EOF'
+Usage: mp upgrade [<id|alias>...] [-y] [--non-interactive]
+
+Upgrades modules that were installed with mp and have a newer version; without arguments, all of them. Shows the
+versions and starts after a confirmation. 'mp outdated' shows the versions only.
+
+Options:
+  -y, --yes          Do not ask for the confirmation
+  --non-interactive  Do not ask anything; needs -y
+  -h, --help         Show this help
+
+Uses the answers of the last install, and never asks for new ones; 'mp install --force' does. Package lists that are
+more than 7 days old are updated first, so sudo may ask for the password before the confirmation.
+
+A module on hold is skipped. When a named module has a problem before the confirmation, nothing is upgraded; without
+arguments, the others are. --non-interactive covers only the questions of mp: sudo, APT, debconf and dpkg may still ask.
+
+Exit status: 1 when a module fails or the confirmation is refused, 2 on a usage error, a module that is not found, or no
+terminal to ask for the confirmation, 130 after Ctrl-C.
+EOF
+}
+
 ##
 # __print_command_help <command>
 #
@@ -240,6 +264,9 @@ __print_command_help() {
             ;;
         remove)
             __print_remove_help
+            ;;
+        upgrade)
+            __print_upgrade_help
             ;;
         *)
             log_error "Unknown command: $command. Run 'mp help' for the list of commands."
