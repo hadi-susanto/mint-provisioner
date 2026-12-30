@@ -26,13 +26,13 @@ test_a_strategy_that_does_not_exist_yet_is_an_error() {
 
     use_lib dispatch/strategy.sh
 
-    for strategy in package deb; do
+    for strategy in package deb binary; do
         run_cmd strategy_check htop "$strategy"
         assert_status 0
         assert_eq "" "$RUN_STDERR"
     done
 
-    for strategy in archive binary pipx git script; do
+    for strategy in archive pipx git script; do
         registry=([STRATEGY]="$strategy")
 
         run_cmd strategy_check htop "$strategy"
@@ -171,7 +171,7 @@ test_remove_of_a_strategy_that_does_not_exist_yet() {
 
     use_lib dispatch/strategy.sh
 
-    for strategy in archive binary pipx git script; do
+    for strategy in archive pipx git script; do
         entry=([STRATEGY]="$strategy")
         __record app "$strategy"
 
@@ -184,6 +184,71 @@ test_remove_of_a_strategy_that_does_not_exist_yet() {
         assert_eq "[ERR ] [app] strategy $strategy is not supported yet" "$RUN_STDERR"
         assert_eq unset "${rows[app]-unset}"
     done
+}
+
+# Adds an install folder and a link to a registry entry, and creates both: __record_files <id>.
+__record_files() {
+    mkdir -p -- "$MP_INSTALL_DIR/$1" "$MP_BIN_DIR"
+    ln -s -- "$MP_INSTALL_DIR/$1/run" "$MP_BIN_DIR/$1"
+    printf '%s\n' "INSTALL_PATH=$MP_INSTALL_DIR/$1" "LINK=$MP_BIN_DIR/$1" >> "$MP_STATE_DIR/registry/$1.conf"
+}
+
+# shellcheck disable=SC2034,SC2154,SC2329 # read through namerefs; the library calls the functions
+test_recorded_files_are_removed_for_every_strategy() {
+    local strategy
+    local remove_status
+    local -A rows
+    local -A entry
+    local -a ids=(app)
+
+    use_lib dispatch/strategy.sh
+    package_remove() { return "$remove_status"; }
+    package_remove_plan() {
+        local -n rows_ref="$2"
+
+        rows_ref[app]+=$'package\tx\n'
+    }
+
+    mock_reply dpkg-query 0 --stdout $'install\n'
+
+    for strategy in package deb binary; do
+        __record app "$strategy"
+        __record_files app
+        registry_load app entry
+        strategy_remove_plan ids rows
+        assert_contains "${rows[app]}" $'link\t'"$MP_BIN_DIR/app"$'\nfolder\t'"$MP_INSTALL_DIR/app"$'\n' "$strategy"
+
+        # They stay when the strategy fails.
+        if [[ "$strategy" != "binary" ]]; then
+            assert_contains "${rows[app]}" $'package\tx\nlink' "$strategy"
+            remove_status=1
+            run_cmd strategy_remove app entry
+            assert_status 1
+            assert_eq "$MP_INSTALL_DIR/app/run" "$(readlink -- "$MP_BIN_DIR/app")"
+        fi
+
+        remove_status=0
+        strategy_remove app entry
+        assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")" "$strategy"
+        strategy_remove app entry
+    done
+}
+
+# shellcheck disable=SC2329 # called by the library
+test_a_commit_that_fails_is_only_a_warning() {
+    use_lib dispatch/strategy.sh
+
+    # Nothing was kept, as for a package.
+    run_cmd strategy_commit app "$SANDBOX"
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+
+    link_commit() { return 1; }
+    tree_commit() { printf 'tree %s %s\n' "$1" "$2"; }
+    run_cmd strategy_commit app /work
+    assert_status 0
+    assert_eq "tree app /work" "$RUN_STDOUT"
+    assert_eq "[WARN] [app] is installed, but not everything of its old version could be deleted" "$RUN_STDERR"
 }
 
 # shellcheck disable=SC2034 # read through namerefs

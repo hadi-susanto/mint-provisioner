@@ -15,6 +15,12 @@ source "$MP_LIB/core/log.sh"
 source "$MP_LIB/core/module.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/integrate/link.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/integrate/tree.sh"
+# shellcheck source=lib/strategy/binary.sh
+source "$MP_LIB/strategy/binary.sh"
 # shellcheck source=lib/strategy/deb.sh
 source "$MP_LIB/strategy/deb.sh"
 # shellcheck source=/dev/null
@@ -35,7 +41,7 @@ source "$MP_LIB/strategy/package.sh"
 #
 strategy_check() {
     case "$2" in
-        package | deb) ;;
+        package | deb | binary) ;;
         *)
             log_error "[$1] strategy $2 is not supported yet"
 
@@ -90,6 +96,7 @@ strategy_detect() {
 
     case "${registry_ref[STRATEGY]}" in
         package | deb) package_detect "$module_id" "$2" ;;
+        binary) binary_detect "$2" ;;
     esac
 }
 
@@ -180,7 +187,8 @@ strategy_check_held() {
 ##
 # strategy_check_install <id> <config_name>
 #
-# Checks what strategy_install would install, before the confirmation: nothing that it has to change may be on hold.
+# Checks what strategy_install would install, before the confirmation: nothing that it has to change may be on hold, and
+# no file that mp did not record may be in the way.
 #
 # Parameters:
 #   id             Module ID.
@@ -195,6 +203,7 @@ strategy_check_install() {
     case "${config_ref[STRATEGY]}" in
         package) package_check_install "$1" "$2" ;;
         deb) deb_check_install "$1" "$2" ;;
+        binary) binary_check_install "$1" "$2" ;;
     esac
 }
 
@@ -214,6 +223,7 @@ strategy_check_install() {
 strategy_check_file() {
     case "$2" in
         deb) deb_check_file "$1" "$3" ;;
+        binary) binary_check_file "$1" "$3" ;;
     esac
 }
 
@@ -299,6 +309,7 @@ strategy_install() {
     case "${config_ref[STRATEGY]}" in
         package) package_install "$module_id" "$2" "$3" "$4" ;;
         deb) deb_install "$module_id" "$2" "$3" "$4" ;;
+        binary) binary_install "$module_id" "$2" "$3" "$4" ;;
     esac
 }
 
@@ -332,7 +343,8 @@ strategy_upgrade() {
 # strategy_undo <id> <work_dir>
 #
 # Puts back what strategy_install or strategy_upgrade changed, as far as the strategy can. Does nothing for deb, whose
-# package stays (D22), and for a strategy that is not supported yet, because nothing was changed then.
+# package stays (D22), and for a strategy that is not supported yet, because nothing was changed then. Can run again
+# after an interruption (D132).
 #
 # Parameters:
 #   id          ID of a module that module_load_all or resolve_load has loaded.
@@ -344,7 +356,33 @@ strategy_upgrade() {
 strategy_undo() {
     case "${MODULE_STRATEGY[$1]:-}" in
         package) package_undo "$1" "$2" ;;
+        binary) __strategy_undo_files "$1" "$2" ;;
     esac
+}
+
+##
+# strategy_commit <id> <work_dir>
+#
+# Deletes what strategy_install or strategy_upgrade kept for strategy_undo. Call it once the module is recorded; after
+# that, nothing can be undone. A failure is only a warning, because the module is installed. Does nothing for package
+# and deb.
+#
+# Parameters:
+#   id          ID of a module that module_load_all or resolve_load has loaded.
+#   work_dir    The work directory given to strategy_install or strategy_upgrade.
+#
+strategy_commit() {
+    local module_id="$1"
+    local work_dir="$2"
+
+    local failed=0
+
+    link_commit "$module_id" "$work_dir" || failed=1
+    tree_commit "$module_id" "$work_dir" || failed=1
+
+    if (( failed )); then
+        log_warn "[$module_id] is installed, but not everything of its old version could be deleted"
+    fi
 }
 
 ##
@@ -359,7 +397,7 @@ strategy_undo() {
 #   --purge      Plans strategy_remove --purge.
 #
 # Returns:
-#   1 when a module cannot be removed, or is on hold (logged). Every module is checked.
+#   1 when a module cannot be removed, is on hold, or has a damaged entry (logged). Every module is checked.
 #   2 when an option is unknown.
 #
 # shellcheck disable=SC2034,SC2178 # rows_ref fills the caller's array, and the others are read through namerefs
@@ -371,6 +409,7 @@ strategy_remove_plan() {
 
     local -A plan_registry
     local -a plan_packages=()
+    local -A _file_rows=()
     local module_id
     local _failed=0
 
@@ -379,12 +418,15 @@ strategy_remove_plan() {
     for module_id in "${ids_ref[@]}"; do
         if ! registry_load "$module_id" plan_registry \
             || ! strategy_check "$module_id" "${plan_registry[STRATEGY]}" \
-            || ! strategy_check_held "$module_id" plan_registry; then
+            || ! strategy_check_held "$module_id" plan_registry \
+            || { [[ -n "${plan_registry[INSTALL_PATH]:-}" ]] \
+                && ! registry_check_path "$module_id" "${plan_registry[INSTALL_PATH]}"; }; then
             _failed=1
             continue
         fi
 
         rows_ref["$module_id"]=""
+        _file_rows[$module_id]="$(__strategy_file_rows plan_registry)"
 
         case "${plan_registry[STRATEGY]}" in
             package | deb) plan_packages+=("$module_id") ;;
@@ -395,6 +437,12 @@ strategy_remove_plan() {
         package_remove_plan plan_packages "$_rows_name" "$@" || _failed=$?
     fi
 
+    for module_id in "${!_file_rows[@]}"; do
+        if [[ -n "${_file_rows[$module_id]}" && -n "${rows_ref[$module_id]+set}" ]]; then
+            rows_ref["$module_id"]+="${_file_rows[$module_id]}"$'\n'
+        fi
+    done
+
     return "$_failed"
 }
 
@@ -402,7 +450,8 @@ strategy_remove_plan() {
 # strategy_remove <id> <registry_name> [--purge]
 #
 # Removes what the registry recorded for a module, with the strategy recorded there: the catalog may have another one by
-# now, or no such module. Work that is already done is not an error.
+# now, or no such module. The recorded links and the install folder follow, whatever the strategy. Work that is already
+# done is not an error.
 #
 # Parameters:
 #   id               Module ID.
@@ -417,11 +466,56 @@ strategy_remove() {
     local module_id="$1"
     local -n registry_ref="$2"
 
+    local -a _links=()
+    local _path="${registry_ref[INSTALL_PATH]:-}"
+    local _link
+
     strategy_check "$module_id" "${registry_ref[STRATEGY]}" || return 1
 
     case "${registry_ref[STRATEGY]}" in
-        package | deb) package_remove "$module_id" "$2" "${@:3}" ;;
+        package | deb) package_remove "$module_id" "$2" "${@:3}" || return $? ;;
     esac
+
+    mapfile -t _links <<< "${registry_ref[LINK]:-}"
+
+    # Before the folder: a link to nothing would be left when the run ends in between.
+    for _link in "${_links[@]}"; do
+        if [[ -n "$_link" ]]; then
+            link_remove "$module_id" "$_link" "$_path" || return 1
+        fi
+    done
+
+    if [[ -n "$_path" ]]; then
+        tree_remove "$module_id" "$_path" || return 1
+    fi
+}
+
+# Puts back the links and the install folder of a module: __strategy_undo_files <id> <work_dir>. Returns 1 when one
+# cannot be put back (logged).
+__strategy_undo_files() {
+    local failed=0
+
+    link_undo "$1" "$2" || failed=1
+    tree_undo "$1" "$2" || failed=1
+
+    return "$failed"
+}
+
+# Prints the rows of strategy_remove_plan for the recorded links and the install folder.
+__strategy_file_rows() {
+    local -n registry_ref="$1"
+
+    local _link
+
+    while IFS= read -r _link; do
+        if [[ -n "$_link" ]]; then
+            printf 'link\t%s\n' "$_link"
+        fi
+    done <<< "${registry_ref[LINK]:-}"
+
+    if [[ -n "${registry_ref[INSTALL_PATH]:-}" ]]; then
+        printf 'folder\t%s\n' "${registry_ref[INSTALL_PATH]}"
+    fi
 }
 
 ##
