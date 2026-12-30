@@ -8,6 +8,9 @@ fi
 
 readonly __MP_FETCH_CHECKSUM_LOADED=1
 
+# shellcheck source=lib/core/log.sh
+source "$MP_LIB/core/log.sh"
+
 ##
 # checksum_from_sums <sums_text> <asset_name> <result_name>
 #
@@ -56,4 +59,38 @@ checksum_from_sums() {
     done <<< "$_text"
 
     return 1
+}
+
+##
+# checksum_verify <file> <sha256>
+#
+# Checks a downloaded file. One with another checksum is deleted, so that the next run does not resume it.
+#
+# Parameters:
+#   file      File to check.
+#   sha256    Expected checksum in lowercase.
+#
+# Returns:
+#   1 when the checksum differs, or the file cannot be read (logged).
+#
+checksum_verify() {
+    local file="$1"
+    local expected="$2"
+
+    local actual
+
+    if ! actual="$(sha256sum < "$file")"; then
+        log_error "cannot read $file"
+
+        return 1
+    fi
+
+    actual="${actual%% *}"
+
+    if [[ "$actual" != "$expected" ]]; then
+        log_error "${file##*/} has the checksum $actual instead of $expected, so it is deleted"
+        rm -f -- "$file" "$file.aria2" || log_warn "cannot delete $file"
+
+        return 1
+    fi
 }

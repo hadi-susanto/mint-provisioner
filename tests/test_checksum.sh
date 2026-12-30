@@ -55,4 +55,28 @@ test_missing_asset_is_an_error() {
     done
 }
 
+test_a_file_with_another_checksum_is_deleted() {
+    local sum
+
+    use_lib fetch/checksum.sh
+    printf 'text\n' > app.deb
+    sum="$(sha256sum app.deb | cut -d' ' -f1)"
+
+    run_cmd checksum_verify app.deb "$sum"
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+    assert_file app.deb
+
+    : > app.deb.aria2
+    run_cmd checksum_verify "$SANDBOX/app.deb" "$__A"
+    assert_status 1
+    assert_eq "[ERR ] app.deb has the checksum $sum instead of $__A, so it is deleted" "$RUN_STDERR"
+    assert_no_file app.deb
+    assert_no_file app.deb.aria2
+
+    run_cmd checksum_verify "$SANDBOX/app.deb" "$__A"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "cannot read $SANDBOX/app.deb"
+}
+
 run_tests
