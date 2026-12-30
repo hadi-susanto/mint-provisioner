@@ -198,4 +198,53 @@ test_usage_errors_exit_2() {
     assert_contains "$RUN_STDERR" "module not found: nope"
 }
 
+# Records apache-maven, which its installed.sh finds, and publishes a release of it: __maven <recorded> <latest>
+__maven() {
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n' > "$MP_MODULES/apache-maven/installed.sh"
+    printf '%s\n' "VERSION=$1" INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=archive \
+        > "$MP_STATE_DIR/registry/apache-maven.conf"
+    mock_redirect https://github.com/apache/maven/releases/latest "https://github.com/apache/maven/releases/tag/$2"
+}
+
+test_releases_and_packages_in_one_table() {
+    __setup
+    __record vscode code
+    __maven 3.9 v3.10
+
+    mp_run outdated
+
+    assert_status 0
+    assert_eq 'ID            INSTALLED  LATEST  STATE
+apache-maven  3.9        3.10    outdated
+vscode        1          2       outdated' "$RUN_STDOUT"
+    assert_eq "" "$RUN_STDERR"
+    assert_eq "" "$(find "$TMPDIR" -mindepth 1)" "work directories are deleted"
+
+    mp_run outdated --porcelain --jobs 1 apache-maven
+    assert_status 0
+    assert_eq $'apache-maven\t3.9\t3.10' "$RUN_STDOUT"
+}
+
+test_number_of_jobs() {
+    local value
+
+    __setup
+    __maven 1 v1
+
+    for value in 1 9 16; do
+        mp_run outdated --jobs "$value"
+        assert_status 0
+        assert_contains "$RUN_STDOUT" "up-to-date"
+    done
+
+    for value in 0 17 100 -1 6x "" 08; do
+        mp_run outdated --jobs "$value"
+        assert_status 2
+        assert_eq "[ERR ] --jobs needs a number from 1 to 16. Run 'mp help outdated' for usage." "$RUN_STDERR"
+    done
+
+    mp_run outdated apache-maven --jobs
+    assert_status 2
+}
+
 run_tests
