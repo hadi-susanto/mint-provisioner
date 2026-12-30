@@ -12,6 +12,8 @@ set -euo pipefail
 # sudo runs the command it is given instead, but only another mock, or the real install, rm or env inside $SANDBOX.
 # With an option first (sudo -v) it needs a reply like any other mock.
 #
+# A reply of mock_download has a file, which aria2c copies to the folder of -d and the name of -o.
+#
 # curl also appends "<url> <content>" to $MOCK_HEADERS for every -H @<path>, because $MOCK_LOG shows only the path.
 
 ##
@@ -38,7 +40,7 @@ __log_call() {
 ##
 # __reply <name> [arg...]
 #
-# Prints the stdout of the newest reply whose glob matches the arguments.
+# Prints the stdout of the newest reply whose glob matches the arguments, and copies its file, if it has one.
 #
 # Returns:
 #   The status of the reply, or 1 when no reply matches.
@@ -62,6 +64,10 @@ __reply() {
         if [[ "$*" == $reply_glob ]]; then
             cat -- "${replies[index]}stdout"
 
+            if [[ -f "${replies[index]}file" ]]; then
+                __copy_download "${replies[index]}file" "$@"
+            fi
+
             return "$(< "${replies[index]}status")"
         fi
     done
@@ -70,6 +76,26 @@ __reply() {
     printf 'mock: %s must not run in tests\n' "$name" >&2
 
     return 1
+}
+
+# Copies a file to where aria2c would write it: __copy_download <file> [arg...]
+__copy_download() {
+    local file="$1"
+    shift
+
+    local dir=""
+    local output=""
+
+    while (( $# > 1 )); do
+        case "$1" in
+            -d) dir="$2" ;;
+            -o) output="$2" ;;
+        esac
+
+        shift
+    done
+
+    cp -- "$file" "$dir/$output"
 }
 
 # Notes the headers that curl reads from files.

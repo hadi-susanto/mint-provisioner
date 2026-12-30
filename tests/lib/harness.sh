@@ -221,6 +221,42 @@ mock_redirect() {
 }
 
 ##
+# mock_download <url> <file>
+#
+# Makes aria2c download a file.
+#
+# Parameters:
+#   url     URL, the last argument of aria2c.
+#   file    File to copy to where aria2c is told to write.
+#
+mock_download() {
+    local download_replies="$MOCK_REPLIES/aria2c"
+
+    mock_reply aria2c 0 --args "*-- $1"
+    cp -- "$2" "$(printf '%s\n' "$download_replies"/*/ | tail -n 1)file"
+}
+
+##
+# build_deb <package> <file>
+#
+# Builds a small package with the real dpkg-deb.
+#
+# Parameters:
+#   package    Package name.
+#   file       File to write.
+#
+build_deb() {
+    local deb_dir
+
+    deb_dir="$(mktemp -d -- "$SANDBOX/deb.XXXXXX")"
+    chmod 755 -- "$deb_dir"
+    mkdir -- "$deb_dir/DEBIAN"
+    printf '%s\n' "Package: $1" "Version: 1" "Architecture: all" "Maintainer: x <x@example.com>" "Description: x" \
+        > "$deb_dir/DEBIAN/control"
+    dpkg-deb --root-owner-group -b "$deb_dir" "$2" >/dev/null
+}
+
+##
 # mock_hold <package>...
 #
 # Makes dpkg_held find packages on hold. Lookups of many packages at once (dpkg_load) keep their own reply.

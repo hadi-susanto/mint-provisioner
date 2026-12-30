@@ -622,4 +622,122 @@ test_a_hold_set_during_the_confirmation() {
     assert_contains "$(cat -- "$REGISTRY/htop.conf")" VERSION=1
 }
 
+# Adds the module tool: a .deb from GitHub whose names depend on an answer, and whose release 2.0 is published. The
+# hooks log the version and the files they find.
+# shellcheck disable=SC2016 # expanded by the hooks
+__use_release() {
+    local dir="$MP_MODULES/tool"
+
+    mkdir -- "$dir"
+    printf '%s\n' NAME=Tool DESCRIPTION=x CATEGORY=dev SOURCE=github STRATEGY=deb REPOSITORY=o/tool \
+        'ASSET="{CHANNEL}_{VERSION}.deb"' 'DEB_PACKAGE="{CHANNEL}"' > "$dir/module.conf"
+    printf '%s\n' '{"questions": [{"name": "CHANNEL", "type": "text", "prompt": "Channel?", "default": "tool"}]}' \
+        > "$dir/questions.json"
+    __hook tool pre-install.sh 'echo "pre $MP_VERSION $(ls "$MP_DOWNLOAD_DIR")" >> "$MOCK_LOG"'
+    __hook tool post-install.sh 'echo "post $MP_VERSION $(ls "$MP_DOWNLOAD_DIR")" >> "$MOCK_LOG"'
+
+    build_deb tool "$SANDBOX/tool.deb"
+    mock_download https://example.com/tool_2.0.deb "$SANDBOX/tool.deb"
+    mock_reply dpkg 0 --args "--print-architecture" --stdout $'amd64\n'
+    __publish tool_2.0.deb "$(sha256sum "$SANDBOX/tool.deb" | cut -d' ' -f1)"
+}
+
+# Publishes the release v2.0 of the module tool with one asset: __publish <name> <checksum>.
+__publish() {
+    mock_redirect https://github.com/o/tool/releases/latest https://github.com/o/tool/releases/tag/v2.0
+    mock_reply curl 0 --args "*-- https://api.github.com/repos/o/tool/releases/latest" \
+        --stdout $'HTTP/2 200 \r\n\r\n'"{\"tag_name\": \"v2.0\", \"assets\": [{\"name\": \"$1\",
+            \"digest\": \"sha256:$2\", \"browser_download_url\": \"https://example.com/$1\"}]}"
+}
+
+# Records the module tool with version 1.0.
+__record_tool() {
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=deb PACKAGE=tool \
+        > "$REGISTRY/tool.conf"
+    __answers tool '{"CHANNEL": "tool"}'
+    __installed $'tool\tinstall\tinstalled\t1' $'htop\tinstall\tinstalled\t1'
+}
+
+test_a_release_is_upgraded() {
+    __setup
+    __use_release
+    __record_tool
+    # The answer is the recorded one, in every key.
+    sed -i 's/"default": "tool"/"default": "other"/' "$MP_MODULES/tool/questions.json"
+
+    mp_run upgrade tool -y
+
+    assert_status 0
+    assert_eq "ID    INSTALLED  LATEST
+tool  1.0        2.0
+ID    RESULT  DETAIL
+tool  OK      2.0" "$RUN_STDOUT"
+    assert_eq "aria2c
+pre 2.0 tool_2.0.deb
+sudo
+post 2.0 tool_2.0.deb" "$(grep -E '^(aria2c|pre|sudo apt|post)' "$MOCK_LOG" | sed -E 's/^(aria2c|sudo) .*/\1/')"
+    assert_contains "$(cat -- "$REGISTRY/tool.conf")" 'VERSION="2.0"'
+    assert_no_file "$MP_CACHE_DIR/tool"
+
+    # Up to date now, so nothing is resolved.
+    : > "$MOCK_LOG"
+    mp_run upgrade tool -y
+    assert_status 0
+    assert_not_contains "$(cat -- "$MOCK_LOG")" api.github.com
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_a_release_with_a_failed_hook_is_tried_again() {
+    __setup
+    __use_release
+    __record_tool
+    __hook tool post-install.sh 'exit 1'
+
+    mp_run upgrade tool -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[tool] the next 'mp upgrade' runs post-install.sh again"
+    assert_not_contains "$RUN_STDERR" "--force"
+    assert_file "$MP_CACHE_DIR/tool/2.0/tool_2.0.deb"
+
+    __hook tool post-install.sh 'echo again >> "$MOCK_LOG"'
+    mp_run upgrade tool -y
+    assert_status 0
+    assert_contains "$(cat -- "$MOCK_LOG")" again
+}
+
+test_ctrl_c_in_the_hook_of_a_release() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("hook runs" $'\x03')
+
+    __setup
+    __use_release
+    __record_tool
+    __hook tool post-install.sh 'echo "hook runs"; sleep 5'
+
+    __dialog steps -y
+
+    assert_status 130
+    assert_contains "$RUN_STDOUT" "[tool] interrupted"
+    assert_not_contains "$RUN_STDOUT" "--force"
+}
+
+test_release_problems_before_the_confirmation() {
+    __setup
+    __use_release
+    __record_tool
+    __record htop htop
+    __publish other.deb ""
+    __remember
+
+    mp_run upgrade tool htop -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[tool] ASSET=tool_{VERSION}.deb matches no asset"
+    __assert_untouched "no asset"
+
+    mp_run upgrade -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "tool  FAILED  release"
+    assert_contains "$RUN_STDOUT" "htop  OK      2"
+}
+
 run_tests

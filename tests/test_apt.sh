@@ -111,6 +111,16 @@ apt-get install $__UPGRADE_OPTIONS code code-extra"
     assert_contains "$RUN_STDERR" "[ERR ] [vscode] apt-get install failed: code"
 }
 
+test_a_file_is_installed_without_apt_fast() {
+    use_lib pkg/apt.sh
+    mock_reply apt-fast 0
+    mock_reply apt-get 0
+
+    apt_install_file app /cache/app.deb
+    assert_mock_log "sudo apt-get install -y -o DPkg::Lock::Timeout=120 --allow-downgrades -- /cache/app.deb
+apt-get install -y -o DPkg::Lock::Timeout=120 --allow-downgrades -- /cache/app.deb"
+}
+
 test_apt_fast_installs_when_the_user_has_it() {
     use_lib pkg/apt.sh
     mock_reply apt-fast 0

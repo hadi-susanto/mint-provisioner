@@ -430,4 +430,16 @@ test_a_package_on_hold_without_mp() {
     assert_contains "$RUN_STDERR" "sudo apt-mark unhold code-insiders"
 }
 
+test_plan_never_looks_up_a_release() {
+    __copy_catalog basic
+    __no_packages
+    sed -i 's/^STRATEGY=.*/STRATEGY=deb\nDEB_PACKAGE=maven/; /^\(ARCHIVE_ROOT\|BIN\|KEEP_PATH\|DESKTOP\)/d' \
+        "$MP_MODULES/apache-maven/module.conf"
+
+    # curl and aria2c have no reply, so a lookup would fail the test.
+    mp_run plan apache-maven --porcelain
+    assert_status 0
+    assert_eq $'apache-maven\tinstall\tgithub\tdeb\t-' "$RUN_STDOUT"
+}
+
 run_tests

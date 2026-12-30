@@ -160,11 +160,12 @@ This strategy has no keys of its own.
 
 ### `deb`
 
-Status: phase 03. Valid sources: `github`, `gitlab`, `external`. Installs the downloaded `.deb`.
+Valid sources: `github`, `gitlab`, `external`. Installs the downloaded `.deb` and its dependencies with APT. The asset
+must have a name that ends in `.deb`.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
-| `DEB_PACKAGE` | yes | | dpkg package name, used for detection and removal |
+| `DEB_PACKAGE` | yes | | dpkg package name, used for detection and removal; the file must hold this package |
 
 ### `archive`
 

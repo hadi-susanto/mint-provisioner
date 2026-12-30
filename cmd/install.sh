@@ -28,6 +28,8 @@ source "$MP_LIB/core/sudo.sh"
 source "$MP_LIB/core/report.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/dispatch/strategy.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/dispatch/source.sh"
 # shellcheck source=lib/dispatch/plan.sh
 source "$MP_LIB/dispatch/plan.sh"
 
@@ -255,6 +257,7 @@ __install_module() {
     fi
 
     __INSTALL_ID=""
+    source_delete_download "$module_id"
     detail_ref="${install_record[VERSION]:-}"
     log_success "[$module_id] installed"
 }
@@ -262,7 +265,8 @@ __install_module() {
 ##
 # __install_steps <id> <env_name> <record_name> <detail_name>
 #
-# Runs the hooks and the strategy, and writes the registry. Sets the detail to the name of each step before it starts.
+# Downloads the files, runs the hooks and the strategy, and writes the registry. Sets the detail to the name of each step
+# before it starts.
 #
 # Returns:
 #   1 when a step fails (logged).
@@ -270,6 +274,7 @@ __install_module() {
 # shellcheck disable=SC2034,SC2178 # the namerefs fill the caller's variables
 __install_steps() {
     local module_id="$1"
+    local -n env_ref="$2"
     local _env_name="$2"
     local -n record_ref="$3"
     local -n detail_ref="$4"
@@ -289,6 +294,11 @@ __install_steps() {
     module_load "$module_id" steps_config || return 1
     answers_substitute "$module_id" steps_config || return 1
     answers_env "$module_id" "$_env_name" || return 1
+
+    detail_ref="download"
+    source_download "$module_id" steps_config || return 1
+    env_ref[MP_VERSION]="${steps_config[VERSION]:-}"
+    env_ref[MP_DOWNLOAD_DIR]="${steps_config[DOWNLOAD_DIR]:-}"
 
     detail_ref="pre-install.sh"
     hook_run_step "$module_id" pre-install.sh "$_env_name" || return 1
@@ -340,7 +350,7 @@ main() {
     local -a ids
     local -a invalid
     local -a loaded
-    local -a build_args=()
+    local -a build_args=(--resolve)
     local text
     local ask=0
     local status=0
