@@ -1,0 +1,6 @@
+HTTP/2 429 
+ratelimit-limit: 500
+ratelimit-remaining: 0
+ratelimit-reset: 1798593488
+retry-after: 60
+

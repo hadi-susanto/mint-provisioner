@@ -1,0 +1,27 @@
+HTTP/2 200 
+content-type: application/json; charset=utf-8
+x-ratelimit-limit: 60
+x-ratelimit-remaining: 59
+x-ratelimit-reset: 1798597026
+
+{
+  "tag_name": "v0.69.0",
+  "name": "v0.69.0",
+  "assets": [
+    {
+      "name": "checksums.txt",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "browser_download_url": "https://github.com/jesseduffield/lazygit/releases/download/v0.69.0/checksums.txt"
+    },
+    {
+      "name": "lazygit_0.69.0_linux_arm64.tar.gz",
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "browser_download_url": "https://github.com/jesseduffield/lazygit/releases/download/v0.69.0/lazygit_0.69.0_linux_arm64.tar.gz"
+    },
+    {
+      "name": "lazygit_0.69.0_linux_x86_64.tar.gz",
+      "digest": null,
+      "browser_download_url": "https://github.com/jesseduffield/lazygit/releases/download/v0.69.0/lazygit_0.69.0_linux_x86_64.tar.gz"
+    }
+  ]
+}
