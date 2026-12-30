@@ -10,11 +10,25 @@ fi
 readonly __MP_DISPATCH_SOURCE_LOADED=1
 
 # shellcheck source=/dev/null
+source "$MP_LIB/core/color.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/lock.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/module.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/system.sh"
+# shellcheck source=lib/fetch/checksum.sh
+source "$MP_LIB/fetch/checksum.sh"
+# shellcheck source=lib/fetch/github.sh
+source "$MP_LIB/fetch/github.sh"
+# shellcheck source=lib/fetch/gitlab.sh
+source "$MP_LIB/fetch/gitlab.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/fetch/http.sh"
 # shellcheck source=lib/pkg/apt.sh
 source "$MP_LIB/pkg/apt.sh"
 # shellcheck source=/dev/null
@@ -24,6 +38,11 @@ source "$MP_LIB/dispatch/strategy.sh"
 # shellcheck source=lib/dispatch/detect.sh
 source "$MP_LIB/dispatch/detect.sh"
 
+# Most lookups that may run at the same time, and how many do by default (D32).
+# shellcheck disable=SC2034 # commands check their --jobs with it
+readonly SOURCE_MAX_JOBS=16
+readonly __SOURCE_JOBS=6
+
 # Results of source_find_states; see there.
 declare -gA SOURCE_STATE=()
 declare -gA SOURCE_INSTALLED=()
@@ -31,6 +50,16 @@ declare -gA SOURCE_LATEST=()
 
 # Recorded packages of the modules of the current source_find_states call, newline-joined, keyed by module ID.
 declare -gA __SOURCE_PACKAGES=()
+
+# Recorded version of the same modules, or empty.
+declare -gA __SOURCE_VERSIONS=()
+
+# Process IDs and work directory of the lookups that are running, for source_cleanup.
+declare -ga __SOURCE_WORKERS=()
+declare -g __SOURCE_WORK_DIR=""
+
+# 1 while the terminal shows the progress line.
+declare -g __SOURCE_PROGRESS=0
 
 # 1 when this run already warned about old package lists.
 declare -g __SOURCE_WARNED=0
@@ -50,7 +79,7 @@ declare -g __SOURCE_WARNED=0
 #
 source_check() {
     case "$2" in
-        native | ppa | apt) ;;
+        native | ppa | apt | github | gitlab) ;;
         *)
             log_error "[$1] source $2 is not supported yet"
 
@@ -60,14 +89,16 @@ source_check() {
 }
 
 ##
-# source_find_states <ids_name>
+# source_find_states <ids_name> [--jobs <n>]
 #
 # Finds out which modules have a newer version. Takes all modules in one call, so that those of one kind are looked up
-# together (D113). Changes nothing and never uses sudo; warns once when the package lists are old. Call it in the shell
-# whose EXIT trap runs hook_cleanup.
+# together (D113), and those that need the network at the same time (D32). Changes nothing and never uses sudo; warns
+# once when the package lists are old. Call it in the shell whose EXIT trap runs source_cleanup and hook_cleanup, and
+# which has an INT trap that exits.
 #
 # Parameters:
 #   ids_name    Indexed array of valid modules that module_load_all, resolve_targets or resolve_recorded has loaded.
+#   --jobs      Most network lookups at the same time, from 1 to SOURCE_MAX_JOBS.
 #
 # Results (library-owned, reset first, keyed by module ID; callers must not modify them):
 #   SOURCE_STATE        up-to-date
@@ -82,21 +113,37 @@ source_check() {
 #
 # Returns:
 #   1 when a module has the state error. Every module is checked.
+#   2 when an option is unknown or has no value.
 #
 # shellcheck disable=SC2034,SC2178 # callers read the results; ids_ref is a nameref
 source_find_states() {
     local -n ids_ref="$1"
+    shift
 
     local -a _packages=()
     local -a _found=()
     local -a _recorded=()
     local -a _apt=()
+    local -a _network=()
+    local _jobs="$__SOURCE_JOBS"
     local module_id
+
+    while (( $# > 0 )); do
+        if [[ "$1" != "--jobs" || $# -lt 2 ]]; then
+            log_error "source_find_states: unknown option or missing value: $1"
+
+            return 2
+        fi
+
+        _jobs="$2"
+        shift 2
+    done
 
     SOURCE_STATE=()
     SOURCE_INSTALLED=()
     SOURCE_LATEST=()
     __SOURCE_PACKAGES=()
+    __SOURCE_VERSIONS=()
 
     for module_id in "${ids_ref[@]}"; do
         SOURCE_INSTALLED[$module_id]=""
@@ -120,10 +167,12 @@ source_find_states() {
 
         case "${MODULE_SOURCE[$module_id]}" in
             native | ppa | apt) _apt+=("$module_id") ;;
+            *) _network+=("$module_id") ;;
         esac
     done
 
     __source_compare_apt "${_apt[@]}"
+    __source_compare_network "$_jobs" "${_network[@]}"
 
     for module_id in "${_recorded[@]}"; do
         if [[ "${SOURCE_STATE[$module_id]}" == "outdated" ]]; then
@@ -137,6 +186,137 @@ source_find_states() {
     for module_id in "${ids_ref[@]}"; do
         [[ "${SOURCE_STATE[$module_id]}" != "error" ]] || return 1
     done
+}
+
+##
+# source_latest <id> <config_name> <registry_name> <result_name>
+#
+# Finds the latest version of a module whose source needs the network. Not for native, ppa and apt:
+# source_find_states looks those up together with __source_compare_apt, because one apt-cache call for all packages is
+# much faster than one for each module (D113). It runs in a worker, so it must not call hook_env. A later source is one
+# more line here.
+#
+# Parameters:
+#   id               Module ID, for errors.
+#   config_name      Associative array filled by module_load.
+#   registry_name    Associative array filled by registry_load.
+#   result_name      Variable to fill.
+#
+# Returns:
+#   1 when the version cannot be found (logged).
+#
+# shellcheck disable=SC2034 # registry_ref is for later sources, and result_ref fills the caller's variable
+source_latest() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local -n registry_ref="$3"
+    local -n result_ref="$4"
+
+    local -A latest_release
+    local found_version=""
+    local _status=0
+
+    result_ref=""
+
+    case "${config_ref[SOURCE]}" in
+        github)
+            github_latest_version "${config_ref[REPOSITORY]}" found_version || _status=1
+            ;;
+        gitlab)
+            gitlab_latest_release "${config_ref[REPOSITORY]}" latest_release || _status=1
+            found_version="${latest_release[VERSION]:-}"
+            ;;
+        *)
+            # A source that does not exist yet. An APT source never gets here (see above).
+            source_check "$module_id" "${config_ref[SOURCE]}" || true
+            _status=1
+            ;;
+    esac
+
+    if (( _status != 0 )); then
+        log_error "[$module_id] cannot find the latest version"
+
+        return 1
+    fi
+
+    result_ref="$found_version"
+}
+
+##
+# source_resolve <id> <config_name> <release_name>
+#
+# Finds the files that installing the latest version downloads. Changes nothing. A source whose files APT downloads has
+# none.
+#
+# Parameters:
+#   id              Module ID, for errors.
+#   config_name     Associative array filled by module_load, with the placeholders replaced except {VERSION}.
+#   release_name    Associative array to fill, reset first; it stays empty for an APT source:
+#                     VERSION                                The version.
+#                     URL, FILE, SHA256                      The asset for the architecture of the system (D125), its
+#                                                            file name, and its checksum or nothing.
+#                     EXTRA_URL, EXTRA_FILE, EXTRA_SHA256    The same for further files, newline-joined in one order.
+#
+# Returns:
+#   1 when the version or a file cannot be found, or there is none for this architecture (logged).
+#
+# shellcheck disable=SC2034,SC2178 # files_ref fills the caller's array
+source_resolve() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local -n files_ref="$3"
+
+    local -A source_release
+    local resolve_asset
+    local resolve_sums
+    local _found=1
+
+    files_ref=()
+
+    case "${config_ref[SOURCE]}" in
+        native | ppa | apt) return 0 ;;
+    esac
+
+    source_check "$module_id" "${config_ref[SOURCE]}" || return 1
+    __source_find_keys "$module_id" "$2" resolve_asset resolve_sums || return 1
+
+    case "${config_ref[SOURCE]}" in
+        github) github_latest_release "${config_ref[REPOSITORY]}" source_release || _found=0 ;;
+        gitlab) gitlab_latest_release "${config_ref[REPOSITORY]}" source_release || _found=0 ;;
+    esac
+
+    if (( ! _found )); then
+        log_error "[$module_id] cannot find the latest version"
+
+        return 1
+    fi
+
+    __source_fill_files "$module_id" "$2" source_release "$resolve_asset" "$resolve_sums" "$3"
+}
+
+##
+# source_cleanup
+#
+# Stops the lookups of source_find_states and deletes their files. Never fails, so it can be called from an EXIT trap.
+# A curl that is still running ends by its time limit.
+#
+source_cleanup() {
+    __source_clear_progress
+
+    if (( ${#__SOURCE_WORKERS[@]} > 0 )); then
+        # The braces hide the message of Bash about a stopped job.
+        {
+            kill "${__SOURCE_WORKERS[@]}" || true
+            wait "${__SOURCE_WORKERS[@]}" || true
+        } 2>/dev/null
+
+        __SOURCE_WORKERS=()
+    fi
+
+    if [[ -n "$__SOURCE_WORK_DIR" ]]; then
+        rm -rf -- "${__SOURCE_WORK_DIR:?}" || log_warn "cannot delete $__SOURCE_WORK_DIR"
+        __SOURCE_WORK_DIR=""
+    fi
 }
 
 ##
@@ -218,7 +398,8 @@ source_explain_missing() {
     fi
 }
 
-# Reads the registry entry of a module into __SOURCE_PACKAGES. Returns 1 when the state is known already.
+# Reads the registry entry of a module into __SOURCE_PACKAGES and __SOURCE_VERSIONS. Returns 1 when the state is known
+# already.
 __source_read_record() {
     local module_id="$1"
 
@@ -238,6 +419,7 @@ __source_read_record() {
     fi
 
     __SOURCE_PACKAGES[$module_id]="${registry[PACKAGE]:-}"
+    __SOURCE_VERSIONS[$module_id]="${registry[VERSION]:-}"
 }
 
 # Checks that a recorded module is still installed and its source is supported. Returns 1 when that already decides its
@@ -378,4 +560,414 @@ __source_compare_packages() {
     fi
 
     SOURCE_STATE[$module_id]="$_state"
+}
+
+##
+# __source_compare_network <jobs> [<id>...]
+#
+# Fills the results of installed modules whose latest version comes from the network. A version that differs from the
+# recorded one is newer, also when it looks older (D29), and so is any version when none is recorded.
+#
+# shellcheck disable=SC2034 # callers read the results
+__source_compare_network() {
+    local jobs="$1"
+    shift
+
+    local module_id
+    local latest
+    local index=0
+
+    if (( $# == 0 )); then
+        return 0
+    fi
+
+    if ! __source_run_workers "$jobs" "$@"; then
+        for module_id in "$@"; do
+            SOURCE_STATE[$module_id]=error
+        done
+
+        source_cleanup
+
+        return 0
+    fi
+
+    # In the order of the modules, whatever finished first.
+    for module_id in "$@"; do
+        SOURCE_INSTALLED[$module_id]="${__SOURCE_VERSIONS[$module_id]}"
+        cat -- "$__SOURCE_WORK_DIR/log.$index" >&2 2>/dev/null || true
+
+        if [[ ! -s "$__SOURCE_WORK_DIR/result.$index" ]]; then
+            SOURCE_STATE[$module_id]=error
+
+            if [[ ! -s "$__SOURCE_WORK_DIR/log.$index" ]]; then
+                log_error "[$module_id] the lookup of the latest version ended without a result"
+            fi
+        else
+            latest="$(< "$__SOURCE_WORK_DIR/result.$index")"
+            SOURCE_LATEST[$module_id]="$latest"
+            SOURCE_STATE[$module_id]=outdated
+
+            if [[ "$latest" == "${__SOURCE_VERSIONS[$module_id]}" ]]; then
+                SOURCE_STATE[$module_id]=up-to-date
+            fi
+        fi
+
+        index=$(( index + 1 ))
+    done
+
+    source_cleanup
+}
+
+##
+# __source_run_workers <jobs> <id>...
+#
+# Looks up the latest versions with several processes, and waits for them. The one with the index i in the list goes to
+# result.<i> in __SOURCE_WORK_DIR, and its messages to log.<i>. Call source_cleanup afterwards.
+#
+# Returns:
+#   1 when the lookups cannot be started (logged).
+#
+__source_run_workers() {
+    local jobs="$1"
+    shift
+
+    local pipe
+    local progress
+    local finished=0
+    local index
+
+    if ! __SOURCE_WORK_DIR="$(mktemp -d -- "${TMPDIR:-/tmp}/mp-source.XXXXXX")" \
+        || ! printf '0\n' > "$__SOURCE_WORK_DIR/next" || ! mkfifo -- "$__SOURCE_WORK_DIR/progress"; then
+        log_error "cannot create a work directory for the version checks"
+
+        return 1
+    fi
+
+    # Opened for both directions first, so that no side waits for the other one.
+    exec {pipe}<> "$__SOURCE_WORK_DIR/progress"
+
+    for (( index = 0; index < jobs && index < $#; index++ )); do
+        __source_work "$pipe" "$@" </dev/null &
+        __SOURCE_WORKERS+=("$!")
+    done
+
+    # The end of this one comes when the last worker has ended, also when one of them dies.
+    exec {progress}< "$__SOURCE_WORK_DIR/progress"
+    exec {pipe}>&-
+
+    if [[ -t 2 ]]; then
+        __SOURCE_PROGRESS=1
+        printf '\rchecking versions: 0/%s' "$#" >&2
+    fi
+
+    while read -r -u "$progress" _; do
+        finished=$(( finished + 1 ))
+
+        if (( __SOURCE_PROGRESS )); then
+            printf '\rchecking versions: %s/%s' "$finished" "$#" >&2
+        fi
+    done
+
+    exec {progress}<&-
+    wait "${__SOURCE_WORKERS[@]}" || true
+    __SOURCE_WORKERS=()
+    __source_clear_progress
+}
+
+# Deletes the progress line, if there is one.
+__source_clear_progress() {
+    if (( __SOURCE_PROGRESS )); then
+        __SOURCE_PROGRESS=0
+        printf '\r\e[K' >&2 || true
+    fi
+}
+
+##
+# __source_work <pipe> <id>...
+#
+# One worker: looks up modules until none is left, and writes a line to the pipe after each one.
+#
+# shellcheck disable=SC2034 # the arrays are filled and read through namerefs
+__source_work() {
+    local pipe="$1"
+    shift
+
+    local -a ids=("$@")
+    local -A config
+    local -A registry
+    local index
+    local module_id
+    local work_latest
+
+    # A curl that outlives the run must not keep the lock of mp.
+    lock_release_child
+    exec >&"$pipe" {pipe}>&-
+
+    # The messages go to a file first, and to the terminal later.
+    if color_enabled 2; then
+        export FORCE_COLOR=1
+    fi
+
+    while true; do
+        index="$(__source_take)" || return 1
+        (( index < ${#ids[@]} )) || return 0
+        module_id="${ids[index]}"
+
+        if module_load "$module_id" config && registry_load "$module_id" registry \
+            && source_latest "$module_id" config registry work_latest; then
+            printf '%s\n' "$work_latest" > "$__SOURCE_WORK_DIR/result.$index"
+        fi 2> "$__SOURCE_WORK_DIR/log.$index"
+
+        printf '\n'
+    done
+}
+
+# Prints the index of the next module that no worker has taken. Returns 1 when that fails.
+__source_take() {
+    local queue
+    local index
+
+    exec {queue}<> "$__SOURCE_WORK_DIR/next"
+    flock "$queue" || return 1
+    read -r index < "$__SOURCE_WORK_DIR/next" || return 1
+    printf '%s\n' "$(( index + 1 ))" > "$__SOURCE_WORK_DIR/next" || return 1
+    printf '%s\n' "$index"
+}
+
+##
+# __source_find_keys <id> <config_name> <asset_name> <sums_name>
+#
+# Fills two variables with the keys of module.conf that name the asset and the sums file for the architecture of the
+# system. The second one is empty when the module has no sums file.
+#
+# Returns:
+#   1 when the module has no asset for it (logged).
+#
+# shellcheck disable=SC2034,SC2178 # config_ref is a nameref, and the others fill the caller's variables
+__source_find_keys() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local -n asset_ref="$3"
+    local -n sums_ref="$4"
+
+    local source_architecture
+    local _key
+
+    system_architecture source_architecture || return 1
+    asset_ref=""
+    sums_ref=""
+
+    case "$source_architecture" in
+        amd64) asset_ref=ASSET ;;
+        arm64) asset_ref=ASSET_ARM64 ;;
+    esac
+
+    if [[ -z "$asset_ref" || -z "${config_ref[$asset_ref]:-}" ]]; then
+        log_error "[$module_id] is not available for $source_architecture"
+
+        return 1
+    fi
+
+    # Most projects have one sums file for all architectures.
+    for _key in "SHA256_$asset_ref" SHA256_ASSET; do
+        if [[ -n "${config_ref[$_key]:-}" ]]; then
+            sums_ref="$_key"
+
+            return 0
+        fi
+    done
+}
+
+##
+# __source_fill_files <id> <config_name> <release_name> <asset_key> <sums_key> <files_name>
+#
+# Finds the assets of a release for source_resolve, and their checksums.
+#
+# Returns:
+#   1 when a file or a checksum that the module relies on cannot be found (logged).
+#
+# shellcheck disable=SC2034,SC2153,SC2178 # the namerefs read and fill the caller's arrays
+__source_fill_files() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local -n release_ref="$3"
+    local _release_name="$3"
+    local _asset_key="$4"
+    local _sums_key="$5"
+    local -n files_ref="$6"
+
+    # The asset comes first, then the extra files.
+    local -a asset_globs=("${config_ref[$_asset_key]}")
+    local -a _files=()
+    local -a _urls=()
+    local -a _sums=()
+    local -a found_asset
+    local sums_text=""
+    local found_sum
+    local _key="$_asset_key"
+    local _index
+    local _unchecked=0
+
+    if [[ -n "${config_ref[ASSET_EXTRA]:-}" ]]; then
+        mapfile -t -O 1 asset_globs <<< "${config_ref[ASSET_EXTRA]}"
+    fi
+
+    for _index in "${!asset_globs[@]}"; do
+        __source_match_asset "$module_id" "$_key" "${asset_globs[_index]}" "$_release_name" found_asset || return 1
+        _files+=("${found_asset[0]}")
+        _urls+=("${found_asset[1]}")
+        _sums+=("${found_asset[2]}")
+        _key=ASSET_EXTRA
+
+        if [[ -z "${found_asset[2]}" ]]; then
+            _unchecked=1
+        fi
+    done
+
+    # Not read when GitHub has every checksum itself.
+    if [[ -n "$_sums_key" ]] && (( _unchecked )); then
+        __source_match_asset "$module_id" "$_sums_key" "${config_ref[$_sums_key]}" "$_release_name" found_asset \
+            || return 1
+
+        if ! http_get "${found_asset[1]}" sums_text; then
+            log_error "[$module_id] cannot read the checksums in ${found_asset[0]}"
+
+            return 1
+        fi
+    fi
+
+    for _index in "${!_files[@]}"; do
+        if [[ -n "${_sums[_index]}" ]]; then
+            continue
+        fi
+
+        if checksum_from_sums "$sums_text" "${_files[_index]}" found_sum; then
+            _sums[_index]="$found_sum"
+        elif [[ -n "$_sums_key" ]] && (( _index == 0 )); then
+            log_error "[$module_id] ${found_asset[0]} has no checksum of ${_files[0]}"
+
+            return 1
+        else
+            log_warn "[$module_id] ${_files[_index]}: no checksum published"
+        fi
+    done
+
+    files_ref=(
+        [VERSION]="${release_ref[VERSION]}"
+        [URL]="${_urls[0]}"
+        [FILE]="${_files[0]}"
+        [SHA256]="${_sums[0]}"
+    )
+
+    if (( ${#_files[@]} > 1 )); then
+        local IFS=$'\n'
+        files_ref[EXTRA_URL]="${_urls[*]:1}"
+        files_ref[EXTRA_FILE]="${_files[*]:1}"
+        files_ref[EXTRA_SHA256]="${_sums[*]:1}"
+    fi
+}
+
+##
+# __source_match_asset <id> <key> <glob> <release_name> <result_name>
+#
+# Finds the one asset of a release that a glob matches (D27).
+#
+# Parameters:
+#   id              Module ID, for errors.
+#   key             Key of module.conf that has the glob, for errors.
+#   glob            Glob for the file name, which may contain {VERSION}.
+#   release_name    Associative array filled by github_latest_release or gitlab_latest_release.
+#   result_name     Indexed array to fill, reset first: file name, URL, and SHA256 checksum or nothing.
+#
+# Returns:
+#   1 when no asset or more than one matches, or its name cannot be a file name (logged).
+#
+# shellcheck disable=SC2034,SC2178 # release_ref is a nameref, and match_ref fills the caller's array
+__source_match_asset() {
+    local module_id="$1"
+    local _key="$2"
+    local _glob="$3"
+    local -n release_ref="$4"
+    local -n match_ref="$5"
+
+    local -a _all=()
+    local -a _matches=()
+    local _version="${release_ref[VERSION]}"
+    local _pattern
+    local _char
+    local _name
+    local _url
+    local _digest
+    local found_names
+
+    match_ref=()
+
+    # The version is text, not a part of the glob.
+    # shellcheck disable=SC1003 # a backslash, not an escaped quote
+    for _char in '\' '*' '?' '[' ']' '(' ')' '|'; do
+        _version="${_version//"$_char"/"\\$_char"}"
+    done
+
+    _pattern="${_glob//"{VERSION}"/"$_version"}"
+
+    while IFS=$'\t' read -r _name _url _digest; do
+        [[ -n "$_url" ]] || continue
+        _all+=("$_name")
+
+        # shellcheck disable=SC2053 # a glob
+        if [[ "$_name" == $_pattern ]]; then
+            _matches+=("$_name")
+            match_ref=("$_name" "$_url" "")
+
+            if [[ "$_digest" =~ ^sha256:([0-9a-f]{64})$ ]]; then
+                match_ref[2]="${BASH_REMATCH[1]}"
+            fi
+        fi
+    done <<< "${release_ref[ASSETS]}"
+
+    if (( ${#_matches[@]} == 0 )); then
+        match_ref=()
+        __source_join_names found_names "${_all[@]}"
+        log_error "[$module_id] $_key=$_glob matches no asset of the release ${release_ref[TAG]}, which has:" \
+            "${found_names:-none}"
+
+        return 1
+    fi
+
+    if (( ${#_matches[@]} > 1 )); then
+        match_ref=()
+        __source_join_names found_names "${_matches[@]}"
+        log_error "[$module_id] $_key=$_glob matches ${#_matches[@]} assets of the release ${release_ref[TAG]}:" \
+            "$found_names"
+
+        return 1
+    fi
+
+    # It becomes a path in the cache.
+    if [[ "${match_ref[0]}" == @(.|..) || "${match_ref[0]}" == *[/[:cntrl:]]* ]]; then
+        log_error "[$module_id] the release ${release_ref[TAG]} has an asset whose name is not a file name"
+        match_ref=()
+
+        return 1
+    fi
+}
+
+# Joins the first 20 names for a message: __source_join_names <result_name> [<name>...]
+# shellcheck disable=SC2034,SC2178 # list_ref fills the caller's variable
+__source_join_names() {
+    local -n list_ref="$1"
+    shift
+
+    local _list=""
+
+    if (( $# > 0 )); then
+        printf -v _list '%s, ' "${@:1:20}"
+        _list="${_list%, }"
+    fi
+
+    if (( $# > 20 )); then
+        _list+=" and $(( $# - 20 )) more"
+    fi
+
+    list_ref="$_list"
 }

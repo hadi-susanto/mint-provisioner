@@ -62,7 +62,8 @@ Each module has `modules/<id>/module.conf`. The format follows rclonex pair file
   replaced with the answer, literally, after all answers are known. A `secret` or `multi` cannot be a placeholder, and
   `NAME`, `DESCRIPTION` and the other keys shown without answers hold none. In `PURGE_PATH`, only a `choice` can be one:
   a typed answer such as `*` would delete too much (D92). A line whose placeholder has no answer is left out. The only
-  other placeholder is `{VERSION}`, in the asset keys. Nothing else is substituted.
+  other placeholder is `{VERSION}`, in the asset keys. Nothing else is substituted. `REPOSITORY` cannot have one: the
+  latest version is looked up without the answers.
 
 The same parser reads category files and registry files. It runs in pure Bash with no external
 process, so `mp list` can read every module without forking once per file. Only questions and answers (see Questions and
@@ -115,8 +116,8 @@ category file no module uses.
 | `native` | `PACKAGE` (repeatable) | `apt-cache policy` | APT |
 | `ppa` | `PPA`, `PACKAGE` | `apt-cache policy` | APT, after adding the PPA |
 | `apt` | `REPO_KEY_URL`, `REPO_URL`, `REPO_SUITE`, `REPO_COMPONENT` (not for a flat repository, whose suite ends in `/`), `PACKAGE` | `apt-cache policy` | APT, after adding the repository and key |
-| `github` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET`, `ASSET_EXTRA` (repeatable) | Latest release tag | The one release asset matching the glob `ASSET`, which may contain `{VERSION}` |
-| `gitlab` | `REPOSITORY`, `ASSET`, optional `SHA256_ASSET` | Latest gitlab.com release | Release asset |
+| `github` | `REPOSITORY`, `ASSET`, optional `ASSET_ARM64`, `SHA256_ASSET`, `SHA256_ASSET_ARM64`, `ASSET_EXTRA` (repeatable) | Latest release tag; without a token, from the redirect of the release page (D114) | The one release asset matching the glob `ASSET`, or `ASSET_ARM64` on arm64 (D125), which may contain `{VERSION}` |
+| `gitlab` | `REPOSITORY`, `ASSET`, optional `ASSET_ARM64`, `SHA256_ASSET`, `SHA256_ASSET_ARM64` | Latest gitlab.com release | As `github` |
 | `external` | `RESOLVER` or a `resolve.sh` hook | Printed by the resolver | URL printed by the resolver |
 | `pypi` | none (the version of the `pipx` strategy's `PIPX_PACKAGE`) | PyPI `info.version` | `pipx install` |
 | `git` | `REPOSITORY_URL`, optional `BRANCH`, `SHALLOW` (`1` default) | `git ls-remote` | Clone |
@@ -166,6 +167,15 @@ module's `PURGE_PATH` matches. A package that another recorded module has too st
   text. `mp doctor` checks both.
 - APT downloads its own packages. `mp` runs `apt-fast` instead of `apt-get` for installs and upgrades when the user has
   it (D88).
+
+`mp` reads two credentials (D115), and works without them:
+
+| Sent only to | Variables, the first that is set and not empty |
+|---|---|
+| `api.github.com` | `MP_GITHUB_TOKEN`, `GITHUB_TOKEN` |
+| `gitlab.com/api/` | `MP_GITLAB_TOKEN`, `GITLAB_TOKEN` |
+
+A token is never logged and never passed as an argument.
 
 SourceForge is not a source. A module whose file is hosted there uses `SOURCE=external` and a `resolve.sh`.
 
@@ -303,7 +313,7 @@ core and are skipped with `-y`; without a terminal and without `-y` they exit 2.
 | `mp install <id\|alias>...` | Plan, ask, confirm, install | |
 | `mp plan <...>` | Show what `install` would do, read-only | `--porcelain` |
 | `mp remove <...> [--purge]` | Remove what the registry recorded | |
-| `mp outdated [<...>] [--jobs N]` | Compare installed and latest versions: `up-to-date`, `outdated`, `held` (D116, D123) or `error`. APT modules with one lookup (D113), others with N parallel workers (1–9, default 6) | `--porcelain` |
+| `mp outdated [<...>] [--jobs N]` | Compare installed and latest versions: `up-to-date`, `outdated`, `held` (D116, D123) or `error`. APT modules with one lookup (D113), network sources with N parallel workers (1–16, default 6, D32) | `--porcelain` |
 | `mp upgrade [<...>] [-y]` | Upgrade outdated modules | |
 | `mp hold <...>`, `mp unhold <...>` | Keep modules at their version, or end that: APT's hold for packages, `HOLD` in the registry for the rest (D118) | |
 | `mp list [--category C] [--tag T] [--vendor V] [--installed]` | List modules | `--porcelain` |
@@ -522,5 +532,4 @@ Each milestone is a phase with its own spec in `docs/specs/` (see `docs/specs/RE
 ## Open questions
 
 - Dependencies between modules (`REQUIRES=`, repeatable), or none at all.
-- Architectures other than amd64: an `ASSET_ARM64` key, or an `{ARCH}` placeholder in `ASSET`.
 - Whether the answers file should also hold global options such as `-y` defaults.

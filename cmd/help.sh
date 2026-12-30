@@ -147,13 +147,14 @@ EOF
 
 __print_outdated_help() {
     cat <<'EOF'
-Usage: mp outdated [<id|alias>...] [--porcelain]
+Usage: mp outdated [<id|alias>...] [--jobs <n>] [--porcelain]
 
 Shows the installed and the latest version of modules that were installed with mp; without arguments, of all of them.
 Never asks, needs no sudo and changes nothing. Like 'apt list --upgradable', it reads the package lists that APT has;
-'sudo apt-get update' updates them.
+'sudo apt-get update' updates them. Releases are looked up on GitHub and GitLab, several at a time.
 
 Options:
+  --jobs <n>   Look up at most this many releases at the same time, 1 to 16; 6 without this option
   --porcelain  One id<TAB>installed<TAB>latest row per outdated module, for scripts
   -h, --help   Show this help
 
@@ -164,6 +165,9 @@ States:
   error       The check failed; the message says why
 
 A module that is not installed, or was not installed by mp, is left out with a warning.
+
+Environment: MP_GITHUB_TOKEN or GITHUB_TOKEN, and MP_GITLAB_TOKEN or GITLAB_TOKEN, are used for the API of GitHub and of
+gitlab.com. They are not needed, but raise the number of requests that are allowed.
 
 Exit status: 1 when a check failed, 2 on a usage error or a module that is not found. Outdated modules are no failure.
 EOF

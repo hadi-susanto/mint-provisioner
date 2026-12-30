@@ -95,24 +95,30 @@ written as a deb822 `.sources` file with its key in `/etc/apt/keyrings/`.
 
 ### `github`
 
-Status: phase 03. Latest version: the latest release tag.
+Latest version: the tag of the latest release, without a leading `v`. The asset keys may contain `{VERSION}`. A checksum
+that GitHub publishes for an asset is used first, so most modules need no `SHA256_ASSET`.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
-| `REPOSITORY` | yes | | Repository as `owner/name` |
-| `ASSET` | yes | | Glob matching exactly one release asset; may contain `{VERSION}` |
-| `SHA256_ASSET` | | | Release asset holding the SHA256 checksum |
+| `REPOSITORY` | yes | | Repository as `owner/name`; no placeholder |
+| `ASSET` | yes | | Glob matching exactly one release asset, for amd64 |
+| `ASSET_ARM64` | | | As `ASSET`, for arm64. Without it, the module cannot be installed there |
+| `SHA256_ASSET` | | | Glob of the release asset with the SHA256 checksum: a list such as `SHA256SUMS`, or a file for `ASSET` alone. When it is set, a missing checksum fails the module |
+| `SHA256_ASSET_ARM64` | | | As `SHA256_ASSET`, for arm64; only needed when `SHA256_ASSET` does not list `ASSET_ARM64` |
 | `ASSET_EXTRA` | | yes | Glob of another release asset to download with `ASSET` |
 
 ### `gitlab`
 
-Status: phase 03. Latest version: the latest gitlab.com release.
+Latest version: the tag of the latest gitlab.com release, without a leading `v`. The asset keys may contain `{VERSION}`,
+and are compared with the file name in the URL of each asset, not with its title.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
-| `REPOSITORY` | yes | | Project path on gitlab.com |
-| `ASSET` | yes | | Glob matching exactly one release asset; may contain `{VERSION}` |
-| `SHA256_ASSET` | | | Release asset holding the SHA256 checksum |
+| `REPOSITORY` | yes | | Project path on gitlab.com, as `group/project`; no placeholder |
+| `ASSET` | yes | | Glob matching exactly one release asset, for amd64 |
+| `ASSET_ARM64` | | | As `ASSET`, for arm64. Without it, the module cannot be installed there |
+| `SHA256_ASSET` | | | Glob of the release asset with the SHA256 checksum: a list such as `SHA256SUMS`, or a file for `ASSET` alone. When it is set, a missing checksum fails the module |
+| `SHA256_ASSET_ARM64` | | | As `SHA256_ASSET`, for arm64; only needed when `SHA256_ASSET` does not list `ASSET_ARM64` |
 
 ### `external`
 

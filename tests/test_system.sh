@@ -53,6 +53,36 @@ test_unknown_ubuntu_codename_is_an_error() {
     assert_no_file ran
 }
 
+test_architecture_is_asked_once() {
+    use_lib core/system.sh
+    local architecture
+
+    mock_reply dpkg 0 --stdout $'arm64\n'
+    system_architecture architecture
+    assert_eq arm64 "$architecture"
+
+    architecture=""
+    system_architecture architecture
+    assert_eq arm64 "$architecture"
+    assert_mock_log "dpkg --print-architecture"
+}
+
+test_unknown_architecture_is_an_error() {
+    use_lib core/system.sh
+    local architecture=old
+
+    mock_reply dpkg 1
+    run_cmd system_architecture architecture
+    assert_status 1
+    assert_eq "" "$architecture"
+    assert_eq "[ERR ] cannot find the architecture of the system" "$RUN_STDERR"
+
+    # A failure is not kept.
+    mock_reply dpkg 0 --stdout $'amd64\n'
+    system_architecture architecture
+    assert_eq amd64 "$architecture"
+}
+
 test_write_creates_folders_and_replaces_with_mode_644() {
     use_lib core/system.sh
     umask 077

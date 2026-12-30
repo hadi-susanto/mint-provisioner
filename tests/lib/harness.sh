@@ -188,6 +188,39 @@ mock_reply() {
 }
 
 ##
+# mock_http <url> <status> [<fixture>]
+#
+# Gives curl a reply for one URL, whatever its options are.
+#
+# Parameters:
+#   url        URL, the last argument of curl.
+#   status     Exit status of curl: 22 when the server refuses the request.
+#   fixture    File in tests/fixtures/http/ with the output of `curl -i`: the headers of each reply, then the body.
+#
+mock_http() {
+    local http_fixture=""
+
+    if [[ -n "${3:-}" ]]; then
+        http_fixture="$(cat -- "$HARNESS_TESTS_DIR/fixtures/http/$3")"
+    fi
+
+    mock_reply curl "$2" --args "*-- $1" --stdout "$http_fixture"
+}
+
+##
+# mock_redirect <url> <target>
+#
+# Makes http_redirect find a target for a URL.
+#
+# Parameters:
+#   url       URL, the last argument of curl.
+#   target    URL that it redirects to, or empty.
+#
+mock_redirect() {
+    mock_reply curl 0 --args "*-- $1" --stdout "$2"
+}
+
+##
 # mock_hold <package>...
 #
 # Makes dpkg_held find packages on hold. Lookups of many packages at once (dpkg_load) keep their own reply.
@@ -613,6 +646,7 @@ __harness_enter_sandbox() {
     unset HARNESS_TMP HARNESS_RESULTS HARNESS_TIMEOUT
     unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_RUNTIME_DIR
     unset NO_COLOR FORCE_COLOR
+    unset GITHUB_TOKEN GITLAB_TOKEN
 
     export SANDBOX="$sandbox"
     export HOME="$SANDBOX/home"
@@ -620,6 +654,7 @@ __harness_enter_sandbox() {
     export LC_ALL=C
     export MOCK_LOG="$SANDBOX/mock.log"
     export MOCK_STRAY="$SANDBOX/mock.stray"
+    export MOCK_HEADERS="$SANDBOX/mock.headers"
     export MOCK_REPLIES="$SANDBOX/replies"
     export MP_CATEGORIES="$SANDBOX/categories"
     export MP_MODULES="$SANDBOX/modules"
@@ -633,6 +668,7 @@ __harness_enter_sandbox() {
     mkdir -p -- "$HOME" "$TMPDIR" "$SANDBOX/bin" "$MOCK_REPLIES" "$MP_CATEGORIES" "$MP_MODULES"
     : > "$MOCK_LOG"
     : > "$MOCK_STRAY"
+    : > "$MOCK_HEADERS"
 
     for mock_name in "${HARNESS_MOCKS[@]}"; do
         __harness_link_mock "$mock_name"

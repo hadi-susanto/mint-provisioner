@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# System files: every path under /etc, /usr, /opt or /var that mp reads or writes itself goes through this library, so
-# tests can redirect it with MP_SYSTEM_ROOT (D13). Callers pass and record real paths; only this library adds the
-# prefix.
+# The system that mp runs on: its Ubuntu release, its architecture and its files. Every path under /etc, /usr, /opt or
+# /var that mp reads or writes itself goes through this library, so tests can redirect it with MP_SYSTEM_ROOT (D13).
+# Callers pass and record real paths; only this library adds the prefix.
 
 if [[ -n "${__MP_CORE_SYSTEM_LOADED:-}" ]]; then
     return 0
@@ -12,6 +12,9 @@ readonly __MP_CORE_SYSTEM_LOADED=1
 
 # shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
+
+# What dpkg said in this run, or empty.
+declare -g __SYSTEM_ARCHITECTURE=""
 
 ##
 # mp_system_path <path>
@@ -72,6 +75,33 @@ ubuntu_codename() {
     log_error "cannot find the Ubuntu release: /etc/os-release has no UBUNTU_CODENAME"
 
     return 1
+}
+
+##
+# system_architecture <result_name>
+#
+# Finds the architecture of the system as dpkg names it, such as amd64 or arm64. dpkg is asked once per run.
+#
+# Parameters:
+#   result_name    Variable to fill; empty when the architecture is not known.
+#
+# Returns:
+#   1 when dpkg does not tell it (logged).
+#
+# shellcheck disable=SC2034 # result_ref fills the caller's variable
+system_architecture() {
+    local -n result_ref="$1"
+
+    result_ref=""
+
+    if [[ -z "$__SYSTEM_ARCHITECTURE" ]] && ! __SYSTEM_ARCHITECTURE="$(dpkg --print-architecture)"; then
+        __SYSTEM_ARCHITECTURE=""
+        log_error "cannot find the architecture of the system"
+
+        return 1
+    fi
+
+    result_ref="$__SYSTEM_ARCHITECTURE"
 }
 
 ##

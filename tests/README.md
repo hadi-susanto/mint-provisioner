@@ -52,11 +52,11 @@ run_tests
 
 ## Sandbox
 
-Each test runs in a fresh sandbox: every `MP_*` variable unset, then `MP_CATEGORIES` and `MP_MODULES` pointing to
-empty `$SANDBOX/categories` and `$SANDBOX/modules`, and every `MP_*_DIR` and `MP_SYSTEM_ROOT` (`$SANDBOX/root`) to a
-folder in the sandbox that does not exist yet; `HOME` and `TMPDIR` inside `$SANDBOX`; `XDG_*`, `NO_COLOR` and
-`FORCE_COLOR` unset; `LC_ALL=C`, stdin `/dev/null`, cwd `$SANDBOX`. Tests never reach the network, the real system or
-the real `mp` state. `jq` and `flock` are real, so they must be installed.
+Each test runs in a fresh sandbox: every `MP_*` variable unset, then `MP_CATEGORIES` and `MP_MODULES` pointing to empty
+`$SANDBOX/categories` and `$SANDBOX/modules`, and every `MP_*_DIR` and `MP_SYSTEM_ROOT` (`$SANDBOX/root`) to a folder in
+the sandbox that does not exist yet; `HOME` and `TMPDIR` inside `$SANDBOX`; `XDG_*`, `NO_COLOR`, `FORCE_COLOR`,
+`GITHUB_TOKEN` and `GITLAB_TOKEN` unset; `LC_ALL=C`, stdin `/dev/null`, cwd `$SANDBOX`. Tests never reach the network,
+the real system or the real `mp` state. `jq` and `flock` are real, so they must be installed.
 
 ## Mocks
 
@@ -79,6 +79,8 @@ assert_mock_log $'sudo apt-get install -y htop\napt-get install -y htop'
   `env NAME=value`. It refuses any other command and any path that resolves outside `$SANDBOX`, which fails the test.
   With an option first (`sudo -v`) it needs a reply like any other mock. `sudo bash -c <program> mp <command>`, as
   `apt.sh` uses it, is checked and logged as `sudo <command>`.
+- `curl` also writes `<url> <content>` to `$MOCK_HEADERS` for every `-H @<path>`, because `$MOCK_LOG` shows only the
+  path.
 
 ## Helpers
 
@@ -93,6 +95,8 @@ assert_mock_log $'sudo apt-get install -y htop\napt-get install -y htop'
 | `assert_status <n>` | Checks `RUN_STATUS` and shows the captured output on failure |
 | `assert_contains`, `assert_not_contains <text> <needle> [message]` | Substring checks |
 | `mock_reply <name> <status> [--stdout <text>] [--args <glob>]` | Canned reply; `--args` matches the arguments joined with spaces; the newest match wins |
+| `mock_http <url> <status> [<fixture>]` | Reply of `curl` for one URL: its exit status, and a file in `fixtures/http/` with the output of `curl -i` |
+| `mock_redirect <url> <target>` | Makes `http_redirect` find a target for a URL |
 | `mock_hold <package>...` | Makes packages on hold for `dpkg_held`; `mock_hold_at_sudo <package>` only from the first call of `sudo` on |
 | `mock_missing <name>` | Makes a command not found, also when the real system has it |
 | `assert_mock_log <expected>` | Compares the logged calls, one per line and quoted as `printf %q` does, and clears the log |

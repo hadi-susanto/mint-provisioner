@@ -313,6 +313,44 @@ test_latest_version_is_shown_on_request() {
     __assert_end $'htop\tINSTALLED_AT\t2026-12-22T10:15:00+07:00\nhtop\tLATEST_VERSION\t3.4\nhtop\tHELD\t0'
 }
 
+# Records apache-maven, which its installed.sh finds.
+__record_maven() {
+    __copy_catalog
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n' > "$MP_MODULES/apache-maven/installed.sh"
+    mkdir -p -- "$MP_STATE_DIR/registry"
+    printf '%s\n' VERSION=3.9 INSTALLED_AT=2026-12-22T10:15:00+07:00 SOURCE=github STRATEGY=archive \
+        > "$MP_STATE_DIR/registry/apache-maven.conf"
+}
+
+test_latest_version_of_a_release() {
+    __record_maven
+    mock_redirect https://github.com/apache/maven/releases/latest \
+        https://github.com/apache/maven/releases/tag/maven-3.10
+
+    mp_run info apache-maven --latest
+
+    assert_status 0
+    __assert_end "Installed:    yes (3.9, latest maven-3.10, 2026-12-22)"
+    assert_eq "" "$RUN_STDERR"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
+}
+
+test_ctrl_c_during_the_lookup() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("checking versions: 0/1" $'\x03')
+
+    __record_maven
+    rm -- "$SANDBOX/bin/curl"
+    printf '#!/usr/bin/env bash\nexec sleep 5\n' > "$SANDBOX/bin/curl"
+    chmod +x -- "$SANDBOX/bin/curl"
+
+    run_dialog steps "$HARNESS_REPO_DIR/mp" info apache-maven --latest
+
+    assert_status 130
+    assert_not_contains "$RUN_STDOUT" "Installed:"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
+}
+
 test_latest_version_is_not_looked_up_without_the_option() {
     use_catalog basic
     __record_htop 3.3

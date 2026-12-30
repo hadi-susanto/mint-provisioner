@@ -20,10 +20,11 @@ source "$MP_LIB/dispatch/source.sh"
 ##
 # __parse_args <options_name> <args_name> [arg...]
 #
-# Stores the switches in options[HELP] and options[PORCELAIN] (1 or 0) and the targets in args.
+# Stores the switches in options[HELP] and options[PORCELAIN] (1 or 0), the number of lookups at the same time in
+# options[JOBS] (empty for the default), and the targets in args.
 #
 # Returns:
-#   2 on an unknown option.
+#   2 on an unknown option, or a number that is not valid.
 #
 # shellcheck disable=SC2034,SC2153 # options_ref and args_ref fill the caller's arrays
 __parse_args() {
@@ -31,32 +32,43 @@ __parse_args() {
     local -n args_ref="$2"
     shift 2
 
-    local _arg
-
     options_ref=(
         [HELP]=0
         [PORCELAIN]=0
+        [JOBS]=""
     )
 
     args_ref=()
 
-    for _arg in "$@"; do
-        case "$_arg" in
+    while (( $# > 0 )); do
+        case "$1" in
             -h | --help)
                 options_ref[HELP]=1
                 ;;
             --porcelain)
                 options_ref[PORCELAIN]=1
                 ;;
+            --jobs)
+                if [[ ! "${2:-}" =~ ^[1-9][0-9]?$ ]] || (( $2 > SOURCE_MAX_JOBS )); then
+                    log_error "--jobs needs a number from 1 to $SOURCE_MAX_JOBS. Run 'mp help outdated' for usage."
+
+                    return 2
+                fi
+
+                options_ref[JOBS]="$2"
+                shift
+                ;;
             -*)
-                log_error "Unknown option: $_arg. Run 'mp help outdated' for usage."
+                log_error "Unknown option: $1. Run 'mp help outdated' for usage."
 
                 return 2
                 ;;
             *)
-                args_ref+=("$_arg")
+                args_ref+=("$1")
                 ;;
         esac
+
+        shift
     done
 }
 
@@ -104,6 +116,7 @@ main() {
     local -a invalid
     local -a valid=()
     local -A is_invalid=()
+    local -a find_args=()
     local module_id
     local missing_text
     local status=0
@@ -129,7 +142,7 @@ main() {
         return 0
     fi
 
-    trap hook_cleanup EXIT
+    trap 'source_cleanup; hook_cleanup' EXIT
 
     # Without this trap, Bash goes on with the next module when a program turns Ctrl-C into a normal exit status.
     trap 'exit 130' INT
@@ -146,7 +159,11 @@ main() {
         fi
     done
 
-    source_find_states valid || status=1
+    if [[ -n "${options[JOBS]}" ]]; then
+        find_args=(--jobs "${options[JOBS]}")
+    fi
+
+    source_find_states valid "${find_args[@]}" || status=1
 
     for module_id in "${valid[@]}"; do
         if [[ "${SOURCE_STATE[$module_id]}" != "missing" ]]; then

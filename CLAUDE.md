@@ -50,6 +50,8 @@ user docs whenever behavior changes. Implemented specs stay as history.
 - **Generated docs.** `docs/catalog/` comes from `tools/gen-catalog`; no document holds a hand-written module count.
 - **Two download tools, no fallback.** `aria2c` downloads artifacts; `curl -fsSL` reads text (APIs, checksums, keys).
   `mp` verifies SHA256 itself. A missing tool is an error only for modules that need it. There is no SourceForge source.
+- **Tokens stay in `lib/fetch/http.sh`.** It is the only code that reads the tokens for GitHub and GitLab, and sends
+  each only to the API of its own host, never as an argument or into a log (D115).
 - **`install.sh` is standalone.** It sources no `lib/`, clones to `--dir`/`MP_DIR`/`~/.local/share/mint-provisioner`,
   links `mp` and `mp-ui` into `~/.local/bin` without sudo, never edits rc files, and uses sudo only to install its
   missing dependencies. `mp self-update` fast-forwards the clone.

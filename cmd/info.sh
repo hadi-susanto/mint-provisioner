@@ -377,7 +377,10 @@ main() {
     # Listing the categories first makes a bad MP_CATEGORIES one error, not one per module.
     category_ids categories || return $?
     resolve_targets ids invalid "${args[@]}" || return $?
-    trap hook_cleanup EXIT
+    trap 'source_cleanup; hook_cleanup' EXIT
+
+    # Without this trap, Bash goes on with the next module when a program turns Ctrl-C into a normal exit status.
+    trap 'exit 130' INT
 
     for module_id in "${invalid[@]}"; do
         is_invalid[$module_id]=1

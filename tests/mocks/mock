@@ -11,6 +11,8 @@ set -euo pipefail
 #
 # sudo runs the command it is given instead, but only another mock, or the real install, rm or env inside $SANDBOX.
 # With an option first (sudo -v) it needs a reply like any other mock.
+#
+# curl also appends "<url> <content>" to $MOCK_HEADERS for every -H @<path>, because $MOCK_LOG shows only the path.
 
 ##
 # __log_call <file> <name> [arg...]
@@ -68,6 +70,19 @@ __reply() {
     printf 'mock: %s must not run in tests\n' "$name" >&2
 
     return 1
+}
+
+# Notes the headers that curl reads from files.
+__log_headers() {
+    local url="${!#}"
+
+    while (( $# > 1 )); do
+        if [[ "$1" == "-H" && "$2" == @* ]]; then
+            printf '%s %s\n' "$url" "$(cat -- "${2#@}")" >> "$MOCK_HEADERS"
+        fi
+
+        shift
+    done
 }
 
 ##
@@ -175,6 +190,10 @@ main() {
     fi
 
     __log_call "$MOCK_LOG" "$name" "$@"
+
+    if [[ "$name" == "curl" ]] && (( $# > 0 )); then
+        __log_headers "$@"
+    fi
 
     if [[ "$name" != "sudo" ]] || (( $# == 0 )) || [[ "$1" == -* ]]; then
         __reply "$name" "$@"

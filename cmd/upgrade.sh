@@ -113,6 +113,7 @@ __cleanup() {
     fi
 
     sudo_stop
+    source_cleanup
     hook_cleanup
 }
 

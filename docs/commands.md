@@ -170,7 +170,7 @@ installed.
 ## `mp outdated`
 
 ```
-mp outdated [<id|alias>...] [--porcelain]
+mp outdated [<id|alias>...] [--jobs <n>] [--porcelain]
 ```
 
 Shows the installed and the latest version of the given modules, or of every module that was installed with `mp`. It
@@ -192,6 +192,8 @@ vscode  1.106.0-1764000000  1.107.0-1765000000  outdated
 
 - The latest version comes from the package lists that APT has on disk. When they are more than 7 days old, a warning
   says so; `sudo apt-get update` updates them.
+- For a module from GitHub or GitLab, it is that of the latest release, and any version that differs from the recorded
+  one is newer (D29). `--jobs` sets how many releases are looked up at the same time: 1 to 16, by default 6.
 - For a module with several packages, the versions are those of the first outdated one.
 - A module that is not installed is left out with a warning. So is one that is installed, but not by `mp`: the warning
   names `mp install --force`, which installs it with `mp`. Without arguments, a module that left the catalog is left out
@@ -201,6 +203,18 @@ vscode  1.106.0-1764000000  1.107.0-1765000000  outdated
 `--porcelain` prints one tab-separated row per `outdated` module, without a header: `id`, `installed` and `latest`.
 
 The exit status is 0 also when modules are outdated, and 1 when a check failed.
+
+### Tokens
+
+`mp` works without a token. GitHub then allows 60 requests per hour to its API for each IP address, and gitlab.com 500
+per minute. `mp outdated` does not use the API of GitHub without a token (D114), so it does not count there.
+
+| Variables, the first that is set and not empty | Sent only to |
+|---|---|
+| `MP_GITHUB_TOKEN`, `GITHUB_TOKEN` | `api.github.com` |
+| `MP_GITLAB_TOKEN`, `GITLAB_TOKEN` | `gitlab.com/api/` |
+
+A token needs no permission for public projects. `mp` never logs or stores it (D115).
 
 ## `mp plan`
 
