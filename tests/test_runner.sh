@@ -8,20 +8,21 @@ __fixture() {
     printf '%s/fixtures/runner/%s' "$HARNESS_TESTS_DIR" "$1"
 }
 
-# Waits up to five seconds for a file to appear.
-__wait_for_file() {
-    local file="$1"
+# Waits up to five seconds until a folder has this many .pid files: __wait_for_pids <dir> <count>.
+__wait_for_pids() {
+    local dir="$1"
+    local count="$2"
     local attempt
 
     for attempt in {1..50}; do
-        if [[ -e "$file" ]]; then
+        if (( $(find "$dir" -name '*.pid' | wc -l) >= count )); then
             return 0
         fi
 
         sleep 0.1
     done
 
-    printf 'timed out waiting for %s (%s attempts)\n' "$file" "$attempt" >&2
+    printf 'timed out waiting for %s files in %s (%s attempts)\n' "$count" "$dir" "$attempt" >&2
 
     return 1
 }
@@ -53,6 +54,50 @@ EOF
     done
 
     printf 'not a test\n' > "$suite/helper.sh"
+}
+
+# Adds a test file with one test to the suite of __make_suite: __suite_file <name> <body>. The body can use
+# `note <line>`, which appends a line to $FIXTURE_LOG, and `await <line>`, which waits up to five seconds for one.
+__suite_file() {
+    cat > "$SANDBOX/suite/$1" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+
+source "$SANDBOX/suite/lib/harness.sh"
+
+note() {
+    printf '%s\n' "\$1" >> "\$FIXTURE_LOG"
+}
+
+await() {
+    local attempt
+
+    for attempt in {1..50}; do
+        if grep -qx "\$1" "\$FIXTURE_LOG"; then
+            return 0
+        fi
+
+        sleep 0.1
+    done
+
+    printf 'no "%s" after %s attempts\n' "\$1" "\$attempt"
+
+    return 1
+}
+
+test_one() {
+    $2
+}
+
+run_tests
+EOF
+}
+
+# Makes an empty suite and the log that its files share.
+__make_shared_suite() {
+    export FIXTURE_LOG="$SANDBOX/log"
+    : > "$FIXTURE_LOG"
+    __make_suite "$@"
 }
 
 test_all_passing_exits_0() {
@@ -87,6 +132,80 @@ test_without_arguments_runs_test_files_sorted() {
     assert_status 0
     assert_contains "$RUN_STDOUT" $'ok   test_a.sh::test_passes\nok   test_b.sh::test_passes'
     assert_contains "$RUN_STDOUT" "2 passed, 0 failed"
+}
+
+test_files_run_at_the_same_time() {
+    __make_shared_suite
+    __suite_file test_a.sh "note a; await b"
+    __suite_file test_b.sh "note b; await a"
+
+    run_cmd "$SANDBOX/suite/run.sh" --jobs 2
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "2 passed, 0 failed"
+}
+
+test_one_job_runs_one_file_after_another() {
+    __make_shared_suite
+    __suite_file test_a.sh "note 'start a'; sleep 0.3; note 'end a'"
+    __suite_file test_b.sh "note 'start b'"
+
+    run_cmd "$SANDBOX/suite/run.sh" --jobs 1
+
+    assert_status 0
+    assert_eq $'start a\nend a\nstart b' "$(cat -- "$FIXTURE_LOG")"
+}
+
+test_the_output_is_in_the_order_of_the_files() {
+    __make_shared_suite test_d.sh
+    # The first file ends last, and the next two fail in different ways.
+    __suite_file test_a.sh "await c; echo late; return 1"
+    printf 'echo broken\nexit 3\n' > "$SANDBOX/suite/test_b.sh"
+    __suite_file test_c.sh "note c; return 1"
+
+    run_cmd "$SANDBOX/suite/run.sh" --jobs 4
+
+    assert_status 1
+    assert_eq "FAIL test_a.sh::test_one (status 1)
+     | late
+broken
+FAIL test_b.sh exited with status 3 without a failed test
+FAIL test_c.sh::test_one (status 1)
+ok   test_d.sh::test_passes
+
+1 passed, 3 failed
+
+Failed tests:
+  test_a.sh::test_one
+  test_b.sh (exit 3)
+  test_c.sh::test_one" "$RUN_STDOUT"
+}
+
+test_a_file_that_is_killed_stops_the_run() {
+    __make_shared_suite
+    # shellcheck disable=SC2016 # expanded by the file
+    printf 'kill -KILL "$$"\n' > "$SANDBOX/suite/test_a.sh"
+    __suite_file test_b.sh "await never"
+
+    run_cmd "$SANDBOX/suite/run.sh" --jobs 2
+
+    assert_status 130
+    assert_contains "$RUN_STDERR" "test_a.sh stopped by a signal (status 137)"
+    assert_eq "" "$(ls -A -- "$TMPDIR")"
+}
+
+test_bad_options_are_usage_errors() {
+    local line
+    local -a form
+
+    for line in "--jobs" "--jobs 0" "--jobs -1" "--jobs x" "--jobs 2x" "--jobs 1000" "--bogus"; do
+        read -ra form <<< "$line"
+        run_cmd "$HARNESS_TESTS_DIR/run.sh" "$(__fixture test_pass.sh)" "${form[@]}"
+
+        assert_status 2
+        assert_eq "" "$RUN_STDOUT" "$line"
+        assert_contains "$RUN_STDERR" "${form[0]}" "$line"
+    done
 }
 
 test_missing_file_is_usage_error() {
@@ -134,7 +253,7 @@ test_temporary_root_is_removed() {
 test_interrupt_exits_130_and_stops_tests() {
     local runner_pid
     local status=0
-    local sleep_pid
+    local alive
     local attempt
 
     export FIXTURE_STATE="$SANDBOX/state"
@@ -142,11 +261,12 @@ test_interrupt_exits_130_and_stops_tests() {
 
     # Job control, so the runner does not start with SIGINT ignored, as from a terminal.
     set -m
-    "$HARNESS_TESTS_DIR/run.sh" "$(__fixture test_wait.sh)" >"$SANDBOX/run.out" 2>&1 &
+    "$HARNESS_TESTS_DIR/run.sh" --jobs 2 "$(__fixture test_wait.sh)" "$(__fixture test_wait.sh)" \
+        >"$SANDBOX/run.out" 2>&1 &
     runner_pid=$!
     set +m
 
-    __wait_for_file "$FIXTURE_STATE/started"
+    __wait_for_pids "$FIXTURE_STATE" 2
     kill -INT "$runner_pid"
     wait "$runner_pid" || status=$?
 
@@ -154,17 +274,17 @@ test_interrupt_exits_130_and_stops_tests() {
     assert_contains "$(cat -- "$SANDBOX/run.out")" "Interrupted"
     assert_eq "" "$(ls -A -- "$TMPDIR")"
 
-    sleep_pid="$(cat -- "$FIXTURE_STATE/sleep.pid")"
-
     for attempt in {1..20}; do
-        if ! kill -0 "$sleep_pid" 2>/dev/null; then
+        alive="$(cat -- "$FIXTURE_STATE"/*.pid | xargs ps -o pid= -p 2>/dev/null || true)"
+
+        if [[ -z "$alive" ]]; then
             return 0
         fi
 
         sleep 0.1
     done
 
-    assert_eq "gone" "still running after $attempt checks" "the test's sleep survived the interrupt"
+    assert_eq "gone" "still running after $attempt checks" "a sleep of the tests survived the interrupt"
 }
 
 run_tests
