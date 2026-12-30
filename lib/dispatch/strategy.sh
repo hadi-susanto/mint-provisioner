@@ -15,7 +15,9 @@ source "$MP_LIB/core/log.sh"
 source "$MP_LIB/core/module.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
-# shellcheck source=lib/strategy/package.sh
+# shellcheck source=lib/strategy/deb.sh
+source "$MP_LIB/strategy/deb.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/strategy/package.sh"
 
 ##
@@ -33,7 +35,7 @@ source "$MP_LIB/strategy/package.sh"
 #
 strategy_check() {
     case "$2" in
-        package) ;;
+        package | deb) ;;
         *)
             log_error "[$1] strategy $2 is not supported yet"
 
@@ -87,7 +89,7 @@ strategy_detect() {
     strategy_check "$module_id" "${registry_ref[STRATEGY]}" || return 2
 
     case "${registry_ref[STRATEGY]}" in
-        package) package_detect "$module_id" "$2" ;;
+        package | deb) package_detect "$module_id" "$2" ;;
     esac
 }
 
@@ -192,7 +194,43 @@ strategy_check_install() {
 
     case "${config_ref[STRATEGY]}" in
         package) package_check_install "$1" "$2" ;;
+        deb) deb_check_install "$1" "$2" ;;
     esac
+}
+
+##
+# strategy_check_file <id> <strategy> <name>
+#
+# Checks before the download that a strategy can install a file with this name.
+#
+# Parameters:
+#   id          Module ID, for errors.
+#   strategy    Value of STRATEGY in module.conf.
+#   name        File name of the asset.
+#
+# Returns:
+#   1 when it cannot (logged).
+#
+strategy_check_file() {
+    case "$2" in
+        deb) deb_check_file "$1" "$3" ;;
+    esac
+}
+
+##
+# strategy_records_version <strategy>
+#
+# Checks whether the installed version of a module is the recorded one. An upgrade that fails after the strategy then
+# leaves the module outdated, so the next mp upgrade runs all of it again, post-install.sh included.
+#
+# Parameters:
+#   strategy    Value of STRATEGY.
+#
+# Returns:
+#   1 when the version comes from the system, which has the new one already.
+#
+strategy_records_version() {
+    [[ "$1" != "package" ]]
 }
 
 ##
@@ -260,41 +298,41 @@ strategy_install() {
 
     case "${config_ref[STRATEGY]}" in
         package) package_install "$module_id" "$2" "$3" "$4" ;;
+        deb) deb_install "$module_id" "$2" "$3" "$4" ;;
     esac
 }
 
 ##
-# strategy_upgrade <id> <registry_name> <work_dir> <record_name>
+# strategy_upgrade <id> <config_name> <work_dir> <record_name>
 #
-# Upgrades a recorded module with the strategy recorded in the registry; strategy_check_change has made sure that the
-# catalog has the same one. After a failure, or when a later step of the module fails, the caller calls strategy_undo.
+# Upgrades a recorded module. That is an install, unless the strategy needs another action for it (D126).
+# strategy_check_change has made sure that the catalog has the recorded strategy. After a failure, or when a later step
+# of the module fails, the caller calls strategy_undo.
 #
 # Parameters:
-#   id               Module ID.
-#   registry_name    Associative array filled by registry_load.
-#   work_dir         Work directory of the module.
-#   record_name      Associative array that gets what the strategy records again, such as VERSION. It must not be the
-#                    one of registry_name.
+#   id             Module ID.
+#   config_name    As for strategy_install. For a source without files, only PURGE_PATH needs its placeholders replaced.
+#   work_dir       Work directory of the module.
+#   record_name    Associative array that gets what the strategy records again, such as VERSION. It may hold the old
+#                  entry.
 #
 # Returns:
 #   1 when a step fails, or the strategy is not supported yet (logged).
 #
 strategy_upgrade() {
-    local module_id="$1"
-    local -n registry_ref="$2"
+    local -n config_ref="$2"
 
-    strategy_check "$module_id" "${registry_ref[STRATEGY]}" || return 1
-
-    case "${registry_ref[STRATEGY]}" in
-        package) package_upgrade "$module_id" "$2" "$3" "$4" ;;
+    case "${config_ref[STRATEGY]}" in
+        package) package_upgrade "$1" "$2" "$3" "$4" ;;
+        *) strategy_install "$1" "$2" "$3" "$4" ;;
     esac
 }
 
 ##
 # strategy_undo <id> <work_dir>
 #
-# Puts back what strategy_install or strategy_upgrade changed, as far as the strategy can. Does nothing for a strategy
-# that is not supported yet, because nothing was changed then.
+# Puts back what strategy_install or strategy_upgrade changed, as far as the strategy can. Does nothing for deb, whose
+# package stays (D22), and for a strategy that is not supported yet, because nothing was changed then.
 #
 # Parameters:
 #   id          ID of a module that module_load_all or resolve_load has loaded.
@@ -349,7 +387,7 @@ strategy_remove_plan() {
         rows_ref["$module_id"]=""
 
         case "${plan_registry[STRATEGY]}" in
-            package) plan_packages+=("$module_id") ;;
+            package | deb) plan_packages+=("$module_id") ;;
         esac
     done
 
@@ -382,7 +420,7 @@ strategy_remove() {
     strategy_check "$module_id" "${registry_ref[STRATEGY]}" || return 1
 
     case "${registry_ref[STRATEGY]}" in
-        package) package_remove "$module_id" "$2" "${@:3}" ;;
+        package | deb) package_remove "$module_id" "$2" "${@:3}" ;;
     esac
 }
 

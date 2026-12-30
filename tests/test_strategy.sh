@@ -25,11 +25,14 @@ test_a_strategy_that_does_not_exist_yet_is_an_error() {
     local -A registry
 
     use_lib dispatch/strategy.sh
-    run_cmd strategy_check htop package
-    assert_status 0
-    assert_eq "" "$RUN_STDERR"
 
-    for strategy in deb archive binary pipx git script; do
+    for strategy in package deb; do
+        run_cmd strategy_check htop "$strategy"
+        assert_status 0
+        assert_eq "" "$RUN_STDERR"
+    done
+
+    for strategy in archive binary pipx git script; do
         registry=([STRATEGY]="$strategy")
 
         run_cmd strategy_check htop "$strategy"
@@ -95,22 +98,36 @@ test_install_and_undo_of_a_strategy_that_does_not_exist_yet() {
     assert_mock_log ""
 }
 
-# shellcheck disable=SC2034,SC2329 # read through namerefs; the function is called by the library
-test_upgrade_uses_the_recorded_strategy() {
-    local -A entry=([STRATEGY]=package)
+# shellcheck disable=SC2034,SC2329 # read through namerefs; the functions are called by the library
+test_an_upgrade_is_an_install_except_for_packages() {
+    local -A config=([STRATEGY]=package)
     local -A record=()
 
     use_lib dispatch/strategy.sh
     package_upgrade() { printf 'upgrade %s %s %s %s\n' "$1" "$2" "$3" "$4"; }
+    deb_install() { printf 'install %s %s %s %s\n' "$1" "$2" "$3" "$4"; }
 
-    run_cmd strategy_upgrade htop entry /work record
+    run_cmd strategy_upgrade htop config /work record
     assert_status 0
-    assert_eq "upgrade htop entry /work record" "$RUN_STDOUT"
+    assert_eq "upgrade htop config /work record" "$RUN_STDOUT"
 
-    entry[STRATEGY]=archive
-    run_cmd strategy_upgrade htop entry /work record
+    config[STRATEGY]=deb
+    run_cmd strategy_upgrade htop config /work record
+    assert_status 0
+    assert_eq "install htop config /work record" "$RUN_STDOUT"
+
+    config[STRATEGY]=archive
+    run_cmd strategy_upgrade htop config /work record
     assert_status 1
     assert_eq "[ERR ] [htop] strategy archive is not supported yet" "$RUN_STDERR"
+}
+
+test_which_strategies_record_the_version() {
+    use_lib dispatch/strategy.sh
+    run_cmd strategy_records_version package
+    assert_status 1
+    run_cmd strategy_records_version deb
+    assert_status 0
 }
 
 # Records a module with a strategy: __record <id> <strategy>.
@@ -154,7 +171,7 @@ test_remove_of_a_strategy_that_does_not_exist_yet() {
 
     use_lib dispatch/strategy.sh
 
-    for strategy in deb archive binary pipx git script; do
+    for strategy in archive binary pipx git script; do
         entry=([STRATEGY]="$strategy")
         __record app "$strategy"
 

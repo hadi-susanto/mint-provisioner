@@ -253,14 +253,15 @@ test_install_errors() {
 # shellcheck disable=SC2034 # read through namerefs
 test_upgrade_takes_the_recorded_packages_that_are_installed() {
     local -A record
-    local -A values=([PACKAGE]=$'gone\nhtop\nhtop-data')
+    local -A config=([PACKAGE]=new-name)
 
     __setup
+    __record_as htop PACKAGE=gone PACKAGE=htop PACKAGE=htop-data
     # Old lists stay: another version than the confirmed one could come with new ones (D120).
     touch -d "8 days ago" -- "$ROOT/var/lib/apt/lists/partial"
     mock_reply dpkg-query 1 --args "* gone"
 
-    package_upgrade htop values "$WORK" record
+    package_upgrade htop config "$WORK" record
 
     assert_eq "apt-get install" "$(__apt_calls)"
     assert_contains "$(cat -- "$MOCK_LOG")" "--only-upgrade -- htop htop-data"
@@ -270,26 +271,37 @@ test_upgrade_takes_the_recorded_packages_that_are_installed() {
 # shellcheck disable=SC2034 # read through namerefs
 test_upgrade_errors() {
     local -A record
-    local -A values=([PACKAGE]=htop)
+    local -A config=([PACKAGE]=htop)
 
     __setup
+    __record_as htop PACKAGE=htop
     mock_reply apt-get 100
-    run_cmd package_upgrade htop values "$WORK" record
+    run_cmd package_upgrade htop config "$WORK" record
     assert_status 1
     assert_contains "$RUN_STDERR" "apt-get install failed: htop"
     assert_eq 0 "${#record[@]}"
 
     : > "$MOCK_LOG"
     mock_reply dpkg-query 1
-    run_cmd package_upgrade htop values "$WORK" record
+    run_cmd package_upgrade htop config "$WORK" record
     assert_status 1
     assert_eq "[ERR ] [htop] none of the recorded packages is installed" "$RUN_STDERR"
     assert_eq "" "$(__apt_calls)"
 
     mock_reply dpkg-query 2
-    run_cmd package_upgrade htop values "$WORK" record
+    run_cmd package_upgrade htop config "$WORK" record
     assert_status 1
     assert_eq "" "$(__apt_calls)"
+
+    : > "$MOCK_LOG"
+    __record_as htop BOGUS=1
+    run_cmd package_upgrade htop config "$WORK" record
+    assert_status 1
+    assert_contains "$RUN_STDERR" "htop.conf"
+    run_cmd package_upgrade gone config "$WORK" record
+    assert_status 1
+    assert_eq "[ERR ] [gone] not in the registry" "$RUN_STDERR"
+    assert_mock_log ""
 }
 
 # Records any module: __record_as <id> [line]...

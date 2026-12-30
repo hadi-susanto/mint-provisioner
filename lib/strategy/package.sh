@@ -152,36 +152,90 @@ package_install() {
     done
 
     record_ref[PACKAGE]="${config_ref[PACKAGE]}"
-    __package_keep_old package_old "$4"
+    package_keep_old package_old "$4"
 }
 
 ##
-# package_upgrade <id> <registry_name> <work_dir> <record_name>
+# package_keep_old <old_name> <record_name>
+#
+# Adds what an earlier install recorded and still exists: the packages, after the new ones, and the source file, when
+# the new record has none.
+#
+# Parameters:
+#   old_name       Associative array filled by registry_load before the install, or empty.
+#   record_name    Associative array of the new record, with PACKAGE; added to.
+#
+# Returns:
+#   1 when dpkg-query fails (logged).
+#
+# shellcheck disable=SC2178 # record_ref fills the caller's array
+package_keep_old() {
+    local -n old_ref="$1"
+    local -n record_ref="$2"
+
+    local _package
+    local _status
+    local _source="${old_ref[APT_SOURCE]:-}"
+    local _file
+
+    while IFS= read -r _package; do
+        if [[ -z "$_package" || $'\n'"${record_ref[PACKAGE]}"$'\n' == *$'\n'"$_package"$'\n'* ]]; then
+            continue
+        fi
+
+        _status=0
+        dpkg_installed "$_package" || _status=$?
+
+        if (( _status > 1 )); then
+            return 1
+        fi
+
+        if (( _status == 0 )); then
+            record_ref[PACKAGE]+=$'\n'"$_package"
+        fi
+    done <<< "${old_ref[PACKAGE]:-}"
+
+    if [[ -z "$_source" || -n "${record_ref[APT_SOURCE]:-}" ]]; then
+        return 0
+    fi
+
+    _file="$(mp_system_path "$_source")" || return 1
+
+    if [[ -e "$_file" ]]; then
+        record_ref[APT_SOURCE]="$_source"
+        record_ref[APT_KEY]="${old_ref[APT_KEY]:-}"
+    fi
+}
+
+##
+# package_upgrade <id> <config_name> <work_dir> <record_name>
 #
 # Upgrades the recorded packages of a module that are installed, from the repository as installed. Does not update the
 # package lists: that could install another version than the one that the user confirmed (D120).
 #
 # Parameters:
-#   id               Module ID.
-#   registry_name    Associative array filled by registry_load.
-#   work_dir         Work directory of the module; not used.
-#   record_name      Associative array that gets VERSION for the registry.
+#   id             ID of a recorded module.
+#   config_name    Not used: the registry entry decides, not module.conf.
+#   work_dir       Work directory of the module; not used.
+#   record_name    Associative array that gets VERSION for the registry.
 #
 # Returns:
-#   1 when a step fails (logged).
+#   1 when a step fails, or the registry entry cannot be read (logged).
 #
 # shellcheck disable=SC2034,SC2178 # record_ref fills the caller's array
 package_upgrade() {
     local module_id="$1"
     local -n record_ref="$4"
 
+    local -A package_entry
     local -a package_names
     local package_found
 
-    __package_list_installed "$module_id" "$2" package_names || return 1
+    registry_load "$module_id" package_entry || return 1
+    __package_list_installed "$module_id" package_entry package_names || return 1
     apt_upgrade "$module_id" "${package_names[@]}" || return 1
 
-    if ! package_version "$2" package_found; then
+    if ! package_version package_entry package_found; then
         log_error "[$module_id] APT reported success, but no recorded package is installed"
 
         return 1
@@ -630,53 +684,5 @@ __package_hint_autoremove() {
     if (( ! __PACKAGE_HINTED )); then
         __PACKAGE_HINTED=1
         log_info "APT keeps dependencies that nothing needs any more; remove them with: sudo apt-get autoremove"
-    fi
-}
-
-##
-# __package_keep_old <old_name> <record_name>
-#
-# Adds what an earlier install recorded and still exists: the packages, after the new ones, and the source file, when
-# the new record has none.
-#
-# Returns:
-#   1 when dpkg-query fails (logged).
-#
-# shellcheck disable=SC2178 # record_ref fills the caller's array
-__package_keep_old() {
-    local -n old_ref="$1"
-    local -n record_ref="$2"
-
-    local _package
-    local _status
-    local _source="${old_ref[APT_SOURCE]:-}"
-    local _file
-
-    while IFS= read -r _package; do
-        if [[ -z "$_package" || $'\n'"${record_ref[PACKAGE]}"$'\n' == *$'\n'"$_package"$'\n'* ]]; then
-            continue
-        fi
-
-        _status=0
-        dpkg_installed "$_package" || _status=$?
-
-        if (( _status > 1 )); then
-            return 1
-        fi
-
-        if (( _status == 0 )); then
-            record_ref[PACKAGE]+=$'\n'"$_package"
-        fi
-    done <<< "${old_ref[PACKAGE]:-}"
-
-    if [[ -z "$_source" || -n "${record_ref[APT_SOURCE]:-}" ]]; then
-        return 0
-    fi
-
-    _file="$(mp_system_path "$_source")" || return 1
-
-    if [[ -e "$_file" ]]; then
-        record_ref[APT_SOURCE]="$_source"
-        record_ref[APT_KEY]="${old_ref[APT_KEY]:-}"
     fi
 }
