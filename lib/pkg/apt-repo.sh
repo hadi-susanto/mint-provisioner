@@ -494,13 +494,9 @@ __apt_repo_print_source() {
     local -n config_ref="$1"
     local _key="$2"
 
-    local _architecture
+    local repo_architecture
 
-    if ! _architecture="$(dpkg --print-architecture)"; then
-        log_error "cannot find the architecture of the system"
-
-        return 1
-    fi
+    system_architecture repo_architecture || return 1
 
     printf 'Types: deb\n'
     printf 'URIs: %s\n' "${config_ref[REPO_URL]}"
@@ -510,7 +506,7 @@ __apt_repo_print_source() {
         printf 'Components: %s\n' "${config_ref[REPO_COMPONENT]}"
     fi
 
-    printf 'Architectures: %s\n' "$_architecture"
+    printf 'Architectures: %s\n' "$repo_architecture"
     printf 'Signed-By: %s\n' "$_key"
 }
 
