@@ -44,9 +44,14 @@ vscode  OK       1.107.0-1765000000
   a release without a file for this machine. Fix it or leave the module out.
 - **Releases are looked up after the last question** and downloaded after the confirmation (D101). A download is deleted
   after the install. After a failure it stays in `~/.cache/mint-provisioner` for the next run.
-- **After it, a module that fails does not stop the others.** Its repository is put back and it is not recorded;
-  packages that were installed stay. The last column names the step that failed.
-- **Ctrl-C** ends the whole run with status 130 and puts the repository of the current module back.
+- **After it, a module that fails does not stop the others.** Its repository is put back, and so are the old files and
+  links of a `STRATEGY=binary` module (D103). It is not recorded; packages that were installed stay. The last column
+  names the step that failed.
+- **Ctrl-C** ends the whole run with status 130 and puts the same things of the current module back.
+- **Files that `mp` did not record are never replaced.** When the install folder or the link of a `STRATEGY=binary`
+  module is taken, the error names the path. Delete it when you do not need it.
+- **A `STRATEGY=binary` module stays in the folder where it was installed** (D130), also in `mp upgrade`. A warning
+  tells when `MP_INSTALL_DIR` names another one. To move the module, run `mp remove` and `mp install`.
 - **A module that the catalog now installs with another `STRATEGY` is refused** when it is recorded, unless it is
   skipped: remove it and install it again (D98).
 - **A reinstall can choose another package.** `mp` does not remove the old one, and keeps it in its record while it is
@@ -57,8 +62,8 @@ vscode  OK       1.107.0-1765000000
 - **A module on hold is refused**, also with `--force`, unless it is skipped: end the hold with
   [`mp unhold`](#mp-hold-and-mp-unhold) first (D119). So is a package that was put on hold without `mp`, when APT would
   have to change it; the message names the `apt-mark` command.
-- `sudo` is asked for once, after the confirmation. Do not run `mp` itself with `sudo`. A second `mp install` at the
-  same time is refused.
+- `sudo` is asked for once, after the confirmation, and only when a module uses APT or has an install hook (D102). Do
+  not run `mp` itself with `sudo`. A second `mp install` at the same time is refused.
 
 > **APT may remove packages.** When a new package conflicts with installed ones, APT removes those without asking:
 > `mariadb-server` removes `mysql-community-server`. The plan cannot show it. APT lists them in its output.
@@ -71,7 +76,7 @@ is already running although it is not, delete the lock file that it names.
 
 Files of a release are downloaded with `aria2c` (package `aria2`), which only these modules need.
 
-Only modules with `STRATEGY=package` or `STRATEGY=deb` can be installed so far.
+Only modules with `STRATEGY=package`, `STRATEGY=deb` or `STRATEGY=binary` can be installed so far.
 
 ## `mp hold` and `mp unhold`
 
@@ -257,7 +262,7 @@ in `mp questions --json`; a missing answer is `null` and a secret is `"***"`:
 
 A release is not looked up, so a missing file or a missing `aria2c` is found only by `mp install`.
 
-Only modules with `STRATEGY=package` or `STRATEGY=deb` can be planned so far.
+Only modules with `STRATEGY=package`, `STRATEGY=deb` or `STRATEGY=binary` can be planned so far.
 
 ## `mp questions`
 
@@ -319,8 +324,8 @@ choices that `choices.sh` prints and the current default in its JSON type:
 mp remove <id|alias>... [-y] [--non-interactive] [--purge]
 ```
 
-Removes what `mp install` recorded: the packages, and the repository that `mp` added. Software that was not installed
-with `mp` is skipped with a warning.
+Removes what `mp install` recorded: the packages, the repository that `mp` added, and the install folder and links.
+Software that was not installed with `mp` is skipped with a warning.
 
 ```
 ID      ITEM          DETAIL
@@ -351,7 +356,9 @@ mysql   OK      removed
   ends the whole run with status 130.
 - **Shared packages** stay until the last module that recorded them is removed.
 - **A module that is no longer in the catalog** can be removed by its exact ID (D64). Its hooks are not available then.
-- `sudo` is asked for once, after the confirmation. Do not run `mp` itself with `sudo`.
+- **A recorded link that points somewhere else by now** is not from `mp`, so it stays, with a warning.
+- `sudo` is asked for once, after the confirmation, and only when a module uses APT or has a remove hook (D102). Do not
+  run `mp` itself with `sudo`.
 
 > **APT also removes packages that depend on the removed ones.** The plan lists them as `also removed`. Dependencies
 > that nothing needs any more stay; `sudo apt-get autoremove` removes them (D96).
@@ -396,13 +403,14 @@ vscode  OK       1.107.0-1765000000
   that was added since. When there is neither, or an answer is not valid any more, the module has a problem, and
   `mp install --force` asks again.
 - **Old package lists are updated first**, when they are more than 7 days old (D120). `sudo` is then asked for before
-  the confirmation, otherwise after it.
+  the confirmation, otherwise after it, and only when a module uses APT or has an install hook (D102).
 - **A problem before the confirmation** stops everything when modules are named. Without arguments, that module is
   `FAILED` and the others are upgraded (D99). Problems are a failed check, a missing answer and, for a named module,
   that it is not installed.
 - **After it, a module that fails does not stop the others.** The last column names the step that failed. When it is
   `post-install.sh`, the message says how to run the hook again: `mp install --force` for `STRATEGY=package`, whose new
-  version is installed already, else the next `mp upgrade`.
+  version is installed already, else the next `mp upgrade`. A `STRATEGY=binary` module has its old version back then.
+- **A running program does not stop the upgrade** of a `STRATEGY=binary` module. The next start uses the new version.
 - A module on [hold](#mp-hold-and-mp-unhold) is skipped; a message names the command that ends the hold.
 - It upgrades the packages that are installed, from the repository that is configured. When the catalog has another
   package or repository now, `mp install --force` installs it.

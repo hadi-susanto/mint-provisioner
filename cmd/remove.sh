@@ -445,6 +445,48 @@ __remove_steps() {
 }
 
 ##
+# __start <recorded_name> <silent>
+#
+# Takes the lock, and starts sudo when a module needs it: for its recorded strategy, or because it has a remove hook,
+# which may use it (D102).
+#
+# Returns:
+#   1 when one is refused (logged).
+#
+# shellcheck disable=SC2034,SC2119,SC2178 # start_registry is filled through a nameref; sudo_start needs no arguments
+__start() {
+    local -n recorded_ref="$1"
+    local _silent="$2"
+
+    local -A start_registry
+    local module_id
+    local _uses_apt=0
+    local _needs_sudo=0
+
+    lock_acquire || return $?
+
+    for module_id in "${recorded_ref[@]}"; do
+        # A broken entry is reported when the module is removed.
+        if registry_load "$module_id" start_registry 2>/dev/null \
+            && strategy_needs_sudo "${start_registry[STRATEGY]}"; then
+            _uses_apt=1
+            _needs_sudo=1
+        elif module_exists "$module_id" \
+            && { hook_exists "$module_id" pre-remove.sh || hook_exists "$module_id" post-remove.sh; }; then
+            _needs_sudo=1
+        fi
+    done
+
+    if (( _needs_sudo )); then
+        sudo_start || return $?
+    fi
+
+    if (( _silent && _uses_apt )); then
+        log_warn "--non-interactive covers only the questions of mp: APT, debconf and dpkg may still ask"
+    fi
+}
+
+##
 # __remove_all <ids_name> <recorded_name> <loaded_name> <purge>
 #
 # Removes the recorded modules in the order of the arguments and prints the summary of all of them.
@@ -485,7 +527,7 @@ __remove_all() {
     report_print
 }
 
-# shellcheck disable=SC2034,SC2119 # the arrays are filled and read through namerefs, and sudo_start needs no arguments
+# shellcheck disable=SC2034 # the arrays are filled and read through namerefs
 main() {
     local -A options
     local -a args
@@ -540,13 +582,7 @@ main() {
         __confirm recorded "$ask" "${options[PURGE]}" || return $?
     fi
 
-    lock_acquire || return $?
-    sudo_start || return $?
-
-    if (( options[SILENT] )); then
-        log_warn "--non-interactive covers only the questions of mp: APT, debconf and dpkg may still ask"
-    fi
-
+    __start recorded "${options[SILENT]}" || return $?
     __remove_all ids recorded loaded "${options[PURGE]}"
 }
 
