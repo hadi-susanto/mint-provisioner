@@ -529,4 +529,137 @@ test_a_hold_set_during_the_confirmation() {
     assert_eq htop.conf "$(__recorded)"
 }
 
+# Installs and records version 1.0 of yq: __record_binary [line]...
+__record_binary() {
+    mkdir -p -- "$MP_INSTALL_DIR/yq" "$MP_BIN_DIR"
+    printf '#!/bin/sh\necho old\n' > "$MP_INSTALL_DIR/yq/yq"
+    chmod +x -- "$MP_INSTALL_DIR/yq/yq"
+    ln -s -- "$MP_INSTALL_DIR/yq/yq" "$MP_BIN_DIR/yq"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=binary \
+        "INSTALL_PATH=$MP_INSTALL_DIR/yq" "LINK=$MP_BIN_DIR/yq" "$@" > "$REGISTRY/yq.conf"
+}
+
+# Puts yq on hold at the first call of sudo, which a hook causes, as another run would during the confirmation:
+# __hold_binary_at_sudo <hook>.
+# shellcheck disable=SC2016 # expanded by the hook
+__hold_binary_at_sudo() {
+    __hook yq "$1" 'echo hook >> "$MOCK_LOG"'
+    rm -- "$SANDBOX/bin/sudo"
+    printf '#!/usr/bin/env bash\necho HOLD=1 >> %q\n' "$REGISTRY/yq.conf" > "$SANDBOX/bin/sudo"
+    chmod +x -- "$SANDBOX/bin/sudo"
+}
+
+# Adds the module yq to the catalog.
+__use_binary() {
+    mkdir -- "$MP_MODULES/yq"
+    printf '%s\n' NAME=yq DESCRIPTION=x CATEGORY=dev SOURCE=github STRATEGY=binary REPOSITORY=o/yq ASSET=yq_amd64 \
+        BIN_NAME=yq > "$MP_MODULES/yq/module.conf"
+}
+
+test_a_binary_is_removed_as_the_user() {
+    __setup
+    __use_binary
+    __record_binary
+    mkdir -- "$MP_INSTALL_DIR/.yq.old"
+
+    mp_run remove yq -y --non-interactive
+
+    assert_status 0
+    assert_eq "ID  ITEM    DETAIL
+yq  link    $MP_BIN_DIR/yq
+yq  folder  $MP_INSTALL_DIR/yq
+ID  RESULT  DETAIL
+yq  OK      removed" "$RUN_STDOUT"
+    assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")"
+    assert_eq "" "$(__recorded)"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+    assert_not_contains "$RUN_STDERR" APT
+}
+
+test_sudo_for_a_hook_or_a_package_beside_a_binary() {
+    __setup
+    __use_binary
+    __record_binary
+
+    # This hook does not run now.
+    __hook yq post-install.sh true
+    mp_run remove yq -y
+    assert_status 0
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+
+    __record_binary
+    __hook yq post-remove.sh true
+    mp_run remove yq -y
+    assert_status 0
+    assert_contains "$(cat -- "$MOCK_LOG")" "sudo -n true"
+
+    : > "$MOCK_LOG"
+    rm -- "$MP_MODULES/yq/post-remove.sh"
+    __record_binary
+    __record htop
+    mp_run remove yq htop -y
+    assert_status 0
+    assert_contains "$(cat -- "$MOCK_LOG")" "sudo -n true"
+
+    # A hook that does not run, because the module left the catalog.
+    : > "$MOCK_LOG"
+    __hook yq post-remove.sh true
+    rm -- "$MP_MODULES/yq/module.conf"
+    __record_binary
+    mp_run remove yq -y
+    assert_status 0
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+    assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")"
+}
+
+test_a_damaged_install_path_removes_nothing() {
+    __setup
+    __use_binary
+    __record_binary
+    __record htop
+    sed -i "s|^INSTALL_PATH=.*|INSTALL_PATH=$MP_INSTALL_DIR|" "$REGISTRY/yq.conf"
+
+    mp_run remove yq htop -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[yq] the recorded INSTALL_PATH is not a folder of this module: $MP_INSTALL_DIR"
+    assert_eq old "$("$MP_BIN_DIR/yq")"
+    __assert_untouched "damaged path"
+}
+
+test_a_binary_on_hold() {
+    __setup
+    __use_binary
+    __record_binary HOLD=1
+
+    mp_run remove yq -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "end the hold with: mp unhold yq"
+    assert_contains "$RUN_STDERR" "nothing was removed"
+
+    # The entry is enough for both commands (D124).
+    rm -r -- "$MP_INSTALL_DIR/yq"
+    mp_run unhold yq
+    assert_status 0
+    mp_run remove yq -y
+    assert_status 0
+    assert_eq "" "$(ls -A -- "$MP_BIN_DIR")"
+    assert_eq "" "$(__recorded)"
+}
+
+test_a_hold_of_a_binary_during_the_confirmation() {
+    __setup
+    __use_binary
+    __record_binary
+    __hold_binary_at_sudo pre-remove.sh
+
+    mp_run remove yq -y
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "yq  FAILED  registry"
+    assert_contains "$RUN_STDERR" "end the hold with: mp unhold yq"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" hook
+    assert_eq old "$("$MP_BIN_DIR/yq")"
+}
+
 run_tests

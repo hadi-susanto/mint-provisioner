@@ -90,6 +90,11 @@ declare -grA __SCHEMA_STRATEGY_REPEATABLE=(
     [script]=""
 )
 
+# Keys of a source that a strategy cannot use. The only download of a binary is the program itself (D131).
+declare -grA __SCHEMA_STRATEGY_REFUSED=(
+    [binary]="ASSET_EXTRA"
+)
+
 # Result of the last schema_keys call: the keys one module may use, may repeat and must set, in display order
 # (common keys, then source keys, then strategy keys).
 declare -ga SCHEMA_ALLOWED=()
@@ -145,6 +150,7 @@ schema_keys() {
     local source="$1"
     local strategy="$2"
     local -a words
+    local key
 
     SCHEMA_ALLOWED=()
     SCHEMA_REPEATABLE=()
@@ -174,6 +180,33 @@ schema_keys() {
     read -r -a words <<< \
         "${__SCHEMA_SOURCE_REQUIRED[$source]} ${__SCHEMA_STRATEGY_REQUIRED[$strategy]}"
     SCHEMA_REQUIRED+=("${words[@]}")
+
+    read -r -a words <<< "${__SCHEMA_STRATEGY_REFUSED[$strategy]:-}"
+
+    for key in "${words[@]}"; do
+        __schema_drop SCHEMA_ALLOWED "$key"
+        __schema_drop SCHEMA_REPEATABLE "$key"
+    done
+}
+
+##
+# schema_bin_name_problem <name>
+#
+# Checks BIN_NAME, which becomes a file in the install folder and a link in the bin folder: a path would put them
+# somewhere else.
+#
+# Parameters:
+#   name    BIN_NAME value, with the placeholders replaced.
+#
+# Output:
+#   Prints the problem, or nothing when the name is valid.
+#
+schema_bin_name_problem() {
+    local LC_ALL=C
+
+    if [[ ! "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+        printf 'must be a file name (letters, digits, ".", "_", "+" and "-", starting with a letter or digit)'
+    fi
 }
 
 ##
@@ -278,8 +311,24 @@ __schema_contains() {
     return 1
 }
 
+# Removes a key from the array named by $1.
+# shellcheck disable=SC2178 # list_ref is a nameref
+__schema_drop() {
+    local -n list_ref="$1"
+
+    local _index
+
+    for _index in "${!list_ref[@]}"; do
+        if [[ "${list_ref[_index]}" == "$2" ]]; then
+            unset 'list_ref[_index]'
+        fi
+    done
+
+    list_ref=("${list_ref[@]}")
+}
+
 # Appends a key to the array named by $1 unless the set named by $2 already holds it.
-# shellcheck disable=SC2034 # the namerefs fill the caller's arrays
+# shellcheck disable=SC2034,SC2178 # the namerefs fill the caller's arrays
 __schema_add_once() {
     local -n list_ref="$1"
     local -n set_ref="$2"

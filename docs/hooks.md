@@ -24,10 +24,10 @@ sudo usermod -aG docker "$USER"
 
 - A hook is its own Bash process and starts with `set -euo pipefail`. It cannot change `mp` or another hook.
 - It never prompts: its stdin is empty. Ask with [`questions.json`](questions.md) instead.
-- It runs as the user. `mp` holds `sudo` during an install, upgrade or removal, so `sudo` in the install and remove
-  hooks does not ask for the password. `installed.sh` and `choices.sh` never use it.
-- An exit status other than 0 fails the module. After a failed install hook its repository is put back and it is not
-  recorded; after a failed remove hook it stays recorded. The other modules continue.
+- It runs as the user. `sudo` in the install and remove hooks does not ask for the password: a module with such a hook
+  makes `mp` start `sudo` before the first change (D102). `installed.sh` and `choices.sh` never use it.
+- An exit status other than 0 fails the module. After a failed install hook its repository, or its old files and links,
+  are put back and it is not recorded; after a failed remove hook it stays recorded. The other modules continue.
 - It cannot run `mp install`, `mp upgrade`, `mp remove`, `mp hold` or `mp unhold`, because its own run holds the lock
   (D14).
 - A program that it leaves running must close its output and descriptor 3, or `mp` waits for it:
@@ -86,7 +86,7 @@ Every path is absolute.
 | `MP_LIB` | The libraries of `mp` |
 | `MP_MODULE_DIR` | The module's folder, for files it ships |
 | `MP_WORK_DIR` | A private temporary folder and the current directory of the hook; `mp` deletes it at the end |
-| `MP_INSTALL_DIR`, `MP_BIN_DIR` | Where programs and links go, `~/.local/opt` and `~/.local/bin` by default |
+| `MP_INSTALL_DIR`, `MP_BIN_DIR` | Where programs and links go, `~/.local/opt` and `~/.local/bin` by default. The files of the module are in `MP_INSTALL_DIR/<id>`: for an installed module, `MP_INSTALL_DIR` is the folder where it was installed (D130) |
 | `MP_SYSTEM_ROOT` | Empty; in tests, the prefix of every system path |
 | `ANSWER_<NAME>` | In the install hooks, the answer to each question as text; empty without an answer. In the remove hooks, the recorded answer; always empty for a `secret`, which is never recorded |
 | `HOOK_<NAME>` | A variable that an earlier hook sent with `mp_set` |

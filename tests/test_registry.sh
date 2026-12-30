@@ -451,6 +451,49 @@ test_invalid_id_never_becomes_a_path() {
     assert_file "$MP_STATE_DIR/x.conf"
 }
 
+test_files_of_a_module_are_recorded() {
+    __use_registry
+    local -A record
+    local -A answers
+    local -A loaded
+
+    __fill_valid
+    record[INSTALL_PATH]=/opt/yq
+    record[LINK]=$'/bin/yq\n/bin/yq2'
+    registry_write yq record answers
+
+    assert_eq 'INSTALL_PATH="/opt/yq"
+LINK="/bin/yq"
+LINK="/bin/yq2"' "$(grep -E 'PATH|LINK' "$REGISTRY/yq.conf")"
+    registry_load yq loaded
+    assert_eq $'/bin/yq\n/bin/yq2' "${loaded[LINK]}"
+}
+
+test_the_install_folder_is_the_recorded_one() {
+    __use_registry
+    local folder=""
+    local path
+
+    registry_install_dir yq folder
+    assert_eq "$MP_INSTALL_DIR" "$folder" "not recorded"
+
+    # Such as a package.
+    __put yq.conf "$__VALID"
+    registry_install_dir yq folder
+    assert_eq "$MP_INSTALL_DIR" "$folder" "without a folder"
+
+    __put yq.conf "$__VALID"$'\nINSTALL_PATH="/data/my apps/yq"'
+    registry_install_dir yq folder
+    assert_eq "/data/my apps" "$folder" "recorded"
+
+    for path in /data/other data/yq /data/../yq /yq/; do
+        __put yq.conf "$__VALID"$'\n'"INSTALL_PATH=$path"
+        run_cmd registry_install_dir yq folder
+        assert_status 1
+        assert_eq "[ERR ] [yq] the recorded INSTALL_PATH is not a folder of this module: $path" "$RUN_STDERR"
+    done
+}
+
 test_missing_state_directory_setting_is_an_error() {
     use_lib core/registry.sh
     unset HOME MP_STATE_DIR

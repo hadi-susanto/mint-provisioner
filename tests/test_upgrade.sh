@@ -740,4 +740,213 @@ test_release_problems_before_the_confirmation() {
     assert_contains "$RUN_STDOUT" "htop  OK      2"
 }
 
+# Adds the module yq: a program from GitHub whose release 2.0 is published.
+__use_binary() {
+    mkdir -- "$MP_MODULES/yq"
+    printf '%s\n' NAME=yq DESCRIPTION=x CATEGORY=dev SOURCE=github STRATEGY=binary REPOSITORY=o/yq ASSET=yq_amd64 \
+        BIN_NAME=yq > "$MP_MODULES/yq/module.conf"
+    printf '#!/bin/sh\necho new\n' > "$SANDBOX/yq_amd64"
+    mock_download https://example.com/yq_amd64 "$SANDBOX/yq_amd64"
+    mock_reply dpkg 0 --args "--print-architecture" --stdout $'amd64\n'
+    mock_redirect https://github.com/o/yq/releases/latest https://github.com/o/yq/releases/tag/v2.0
+    mock_reply curl 0 --args "*-- https://api.github.com/repos/o/yq/releases/latest" \
+        --stdout $'HTTP/2 200 \r\n\r\n'"{\"tag_name\": \"v2.0\", \"assets\": [{\"name\": \"yq_amd64\",
+            \"digest\": \"sha256:$(sha256sum "$SANDBOX/yq_amd64" | cut -d' ' -f1)\",
+            \"browser_download_url\": \"https://example.com/yq_amd64\"}]}"
+}
+
+# Installs and records version 1.0 of yq: __record_binary [line]...
+__record_binary() {
+    mkdir -p -- "$REGISTRY" "$MP_INSTALL_DIR/yq" "$MP_BIN_DIR"
+    printf '#!/bin/sh\necho old\n' > "$MP_INSTALL_DIR/yq/yq"
+    chmod +x -- "$MP_INSTALL_DIR/yq/yq"
+    ln -s -- "$MP_INSTALL_DIR/yq/yq" "$MP_BIN_DIR/yq"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=binary \
+        "INSTALL_PATH=$MP_INSTALL_DIR/yq" "LINK=$MP_BIN_DIR/yq" "$@" > "$REGISTRY/yq.conf"
+}
+
+# Checks what the command yq prints, and that nothing else is in the two folders: __assert_binary <text> [message]
+__assert_binary() {
+    assert_eq "$1" "$("$MP_BIN_DIR/yq")" "${2:-}"
+    assert_eq yq "$(ls -A -- "$MP_INSTALL_DIR")" "install folder ${2:-}"
+    assert_eq yq "$(ls -A -- "$MP_BIN_DIR")" "bin folder ${2:-}"
+}
+
+# Presses Ctrl-C while mp waits for a command: __ctrl_c_in <command> <glob>. The first call whose arguments match the glob
+# waits before it does its work.
+# shellcheck disable=SC2016 # expanded by the script
+__ctrl_c_in() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("waiting" $'\x03')
+
+    printf '#!/usr/bin/env bash\nglob=%q\nflag=%q\nreal=%q\n%s\n' "$2" "$SANDBOX/waited" "$(type -P "$1")" \
+        'if [[ "$*" == $glob && ! -e "$flag" ]]; then
+            : > "$flag"
+            echo waiting >&2
+            sleep 0.7
+        fi
+        exec "$real" "$@"' > "$SANDBOX/bin/$1"
+    chmod +x -- "$SANDBOX/bin/$1"
+
+    __dialog steps yq -y
+
+    rm -- "$SANDBOX/bin/$1"
+    hash -r
+    assert_file "$SANDBOX/waited"
+}
+
+# Puts yq on hold at the first call of sudo, which a hook causes, as another run would during the confirmation:
+# __hold_binary_at_sudo <hook>.
+# shellcheck disable=SC2016 # expanded by the hook
+__hold_binary_at_sudo() {
+    __hook yq "$1" 'echo hook >> "$MOCK_LOG"'
+    rm -- "$SANDBOX/bin/sudo"
+    printf '#!/usr/bin/env bash\necho HOLD=1 >> %q\n' "$REGISTRY/yq.conf" > "$SANDBOX/bin/sudo"
+    chmod +x -- "$SANDBOX/bin/sudo"
+}
+
+test_a_binary_is_upgraded_as_the_user() {
+    __setup
+    __use_binary
+    __record_binary
+
+    # The name changes, and so does the folder for new modules.
+    sed -i 's/^BIN_NAME=.*/BIN_NAME=yq4/' "$MP_MODULES/yq/module.conf"
+    MP_INSTALL_DIR="$SANDBOX/other" mp_run upgrade yq -y --non-interactive
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[WARN] [yq] stays in $MP_INSTALL_DIR"
+    assert_no_file "$SANDBOX/other"
+    assert_eq new "$("$MP_BIN_DIR/yq4")"
+    assert_eq yq4 "$(ls -A -- "$MP_BIN_DIR")" "the old link is gone"
+    assert_eq yq "$(ls -A -- "$MP_INSTALL_DIR")"
+    assert_eq "VERSION=\"2.0\"
+INSTALL_PATH=\"$MP_INSTALL_DIR/yq\"
+LINK=\"$MP_BIN_DIR/yq4\"" "$(grep -E '^(VERSION|INSTALL_PATH|LINK)' "$REGISTRY/yq.conf")"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+    assert_not_contains "$RUN_STDERR" "APT"
+}
+
+test_sudo_for_a_hook_or_a_package_beside_a_binary() {
+    __setup
+    __use_binary
+    __record_binary
+    __hook yq post-install.sh true
+
+    mp_run upgrade yq -y
+    assert_status 0
+    assert_contains "$(cat -- "$MOCK_LOG")" "sudo -n true"
+
+    : > "$MOCK_LOG"
+    rm -r -- "$MP_MODULES/yq/post-install.sh" "$MP_INSTALL_DIR" "$MP_BIN_DIR"
+    __record_binary
+    __record htop htop
+    mp_run upgrade -y
+    assert_status 0
+    assert_contains "$(cat -- "$MOCK_LOG")" "sudo -n true"
+    __assert_binary new
+}
+
+test_a_failed_hook_puts_the_old_binary_back() {
+    __setup
+    __use_binary
+    __record_binary
+    __hook yq post-install.sh 'exit 1'
+
+    mp_run upgrade yq -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "yq  FAILED  post-install.sh"
+    assert_contains "$RUN_STDERR" "[yq] the next 'mp upgrade' runs post-install.sh again"
+    __assert_binary old
+    assert_contains "$(cat -- "$REGISTRY/yq.conf")" VERSION=1.0
+
+    __hook yq post-install.sh true
+    mp_run upgrade yq -y
+    assert_status 0
+    __assert_binary new
+}
+
+test_a_conflict_is_a_problem_before_the_confirmation() {
+    __setup
+    __use_binary
+    __record_binary
+    __record htop htop
+    ln -sfn -- /usr/bin/true "$MP_BIN_DIR/yq"
+    __remember
+
+    mp_run upgrade yq htop -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[yq] $MP_BIN_DIR/yq exists already"
+    assert_contains "$RUN_STDERR" "nothing was upgraded"
+    __assert_untouched "conflict"
+
+    mp_run upgrade -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "yq    FAILED  check"
+    assert_contains "$RUN_STDOUT" "htop  OK      2"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" aria2c
+}
+
+test_ctrl_c_before_and_during_the_registry() {
+    __setup
+    __use_binary
+    __record_binary
+
+    # While the new folder is renamed.
+    __ctrl_c_in mv '*.yq.new */yq'
+    assert_status 130
+    assert_contains "$RUN_STDOUT" "[yq] interrupted"
+    __assert_binary old
+    assert_contains "$(cat -- "$REGISTRY/yq.conf")" VERSION=1.0
+
+    # While the entry is written, where Ctrl-C is ignored (D132).
+    rm -- "$SANDBOX/waited"
+    __ctrl_c_in mv '*/yq.conf'
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" interrupted
+    __assert_binary new
+    assert_contains "$(cat -- "$REGISTRY/yq.conf")" 'VERSION="2.0"'
+}
+
+test_ctrl_c_during_an_undo() {
+    __setup
+    __use_binary
+    __record_binary
+    __hook yq post-install.sh 'exit 1'
+
+    __ctrl_c_in mv '*.yq.old */yq'
+
+    assert_status 130
+    assert_contains "$RUN_STDOUT" "[yq] interrupted"
+    __assert_binary old
+    assert_contains "$(cat -- "$REGISTRY/yq.conf")" VERSION=1.0
+}
+
+test_a_binary_on_hold() {
+    __setup
+    __use_binary
+    __record_binary HOLD=1
+
+    mp_run upgrade yq -y
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[yq] is on hold, so it is not upgraded"
+    __assert_binary old
+}
+
+test_a_hold_of_a_binary_during_the_confirmation() {
+    __setup
+    __use_binary
+    __record_binary
+    __hold_binary_at_sudo pre-install.sh
+
+    mp_run upgrade yq -y
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "yq  FAILED  registry"
+    assert_contains "$RUN_STDERR" "end the hold with: mp unhold yq"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" hook
+    __assert_binary old
+}
+
 run_tests

@@ -127,18 +127,40 @@ __take_lock() {
     fi
 }
 
-# Takes the lock and starts sudo, unless this run has them: __start <silent>. Returns 1 when one is refused (logged).
+##
+# __start <silent> [<id>...]
+#
+# Takes the lock, unless this run has it, and starts sudo when a module needs it: for its strategy, or because it has an
+# install hook, which may use it (D102). Without modules, sudo is for the package lists.
+#
+# Returns:
+#   1 when one is refused (logged).
+#
 # shellcheck disable=SC2119 # sudo_start takes no arguments here
 __start() {
     local silent="$1"
+    shift
 
-    if (( __UPGRADE_SUDO )); then
-        return 0
-    fi
+    local module_id
+    local uses_apt=$(( $# == 0 ))
+    local needs_sudo=$(( $# == 0 ))
 
     __take_lock || return 1
 
-    if (( silent )); then
+    for module_id in "$@"; do
+        if strategy_needs_sudo "${MODULE_STRATEGY[$module_id]}"; then
+            uses_apt=1
+            needs_sudo=1
+        elif hook_exists "$module_id" pre-install.sh || hook_exists "$module_id" post-install.sh; then
+            needs_sudo=1
+        fi
+    done
+
+    if (( __UPGRADE_SUDO || ! needs_sudo )); then
+        return 0
+    fi
+
+    if (( silent && uses_apt )); then
         log_warn "--non-interactive covers only the questions of mp: sudo, APT, debconf and dpkg may still ask"
     fi
 
@@ -193,6 +215,7 @@ __check_answers() {
     local -a upgrade_invalid=()
     local -a upgrade_loaded=()
     local module_id
+    local _status
 
     for module_id in "${ids_ref[@]}"; do
         __UPGRADE_PROBLEMS[$module_id]="module files"
@@ -204,16 +227,22 @@ __check_answers() {
     for module_id in "${upgrade_loaded[@]}"; do
         if ! answers_resolve "$module_id" --strict || ! __check_missing "$module_id"; then
             __UPGRADE_PROBLEMS[$module_id]="answers"
-        elif ! __find_files "$module_id"; then
-            __UPGRADE_PROBLEMS[$module_id]="release"
-        else
-            unset '__UPGRADE_PROBLEMS[$module_id]'
+            continue
         fi
+
+        _status=0
+        __find_files "$module_id" || _status=$?
+
+        case "$_status" in
+            0) unset '__UPGRADE_PROBLEMS[$module_id]' ;;
+            2) __UPGRADE_PROBLEMS[$module_id]="check" ;;
+            *) __UPGRADE_PROBLEMS[$module_id]="release" ;;
+        esac
     done
 }
 
-# Finds the files that the upgrade of a module downloads (D101). Returns 1 when that fails, or the strategy cannot
-# install them (logged).
+# Finds the files that the upgrade of a module downloads (D101). Returns 1 when that fails, and 2 when the strategy
+# cannot install the module (logged).
 __find_files() {
     local module_id="$1"
 
@@ -222,7 +251,7 @@ __find_files() {
 
     source_has_files "$module_id" || return 0
     __load_config "$module_id" files_config || return 1
-    strategy_check_install "$module_id" files_config || return 1
+    strategy_check_install "$module_id" files_config || return 2
     source_resolve "$module_id" files_config
 }
 
@@ -354,13 +383,20 @@ __upgrade_module() {
     __UPGRADE_ID="$module_id"
 
     if ! __upgrade_steps "$module_id" upgrade_env upgrade_record "$2"; then
-        __UPGRADE_ID=""
+        trap 'exit 130' INT
+
+        # Cleared after the undo: when Ctrl-C ends it, __cleanup runs it again (D132).
         strategy_undo "$module_id" "$__UPGRADE_WORK_DIR" || true
+        __UPGRADE_ID=""
 
         return 1
     fi
 
     __UPGRADE_ID=""
+
+    # Still without Ctrl-C: nothing records a link that is left here.
+    strategy_commit "$module_id" "$__UPGRADE_WORK_DIR"
+    trap 'exit 130' INT
     source_delete_download "$module_id"
     detail_ref="${upgrade_record[VERSION]:-}"
     log_success "[$module_id] upgraded"
@@ -370,7 +406,7 @@ __upgrade_module() {
 # __upgrade_steps <id> <env_name> <record_name> <detail_name>
 #
 # Downloads the files, runs the hooks and the strategy, and writes the registry. Sets the detail to the name of each step
-# before it starts.
+# before it starts. Ctrl-C is ignored from the last step on; the caller sets the trap again.
 #
 # Returns:
 #   1 when a step fails (logged).
@@ -438,6 +474,9 @@ __upgrade_steps() {
     fi
 
     answers_record "$module_id" steps_recorded || return 1
+
+    # An undo after this step would put the old files back under the new entry (D132).
+    trap '' INT
     registry_write "$module_id" "$3" steps_recorded
 }
 
@@ -627,7 +666,7 @@ main() {
         __confirm "$ask" "${ready[@]}" || return $?
     fi
 
-    __start "${options[SILENT]}" || return $?
+    __start "${options[SILENT]}" "${ready[@]}" || return $?
     __upgrade_or_report "${ids[@]}"
     __correct_versions "${valid[@]}" || return $?
     report_print

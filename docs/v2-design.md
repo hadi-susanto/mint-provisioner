@@ -143,7 +143,7 @@ and detection, upgrade and removal use that record (a package installed outside 
 | `package` | `native`, `ppa`, `apt` | none | `apt-get install` | `apt-get install --only-upgrade` | `apt-get remove` (`purge` with `--purge`) and drop the PPA or repository that `mp` added |
 | `deb` | `github`, `gitlab`, `external` | `DEB_PACKAGE` (dpkg name, for removal) | Install the downloaded `.deb` | Same | `apt-get remove DEB_PACKAGE` |
 | `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` (repeatable, `<path>` or `<path>:<link name>`), `DESKTOP_EXEC`, `DESKTOP_ICON`, `DESKTOP_CATEGORIES`, `DESKTOP_WM_CLASS`, `KEEP_PATH` (repeatable, relative to the install dir) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP_PATH` paths over; refused while a process runs from the dir | Delete what the registry recorded |
-| `binary` | same as `deb` | `BIN_NAME` | Place the binary, link it | Replace the binary | Delete what the registry recorded |
+| `binary` | same as `deb`, without `ASSET_EXTRA`: the only download is the program (D131) | `BIN_NAME` | Place the binary, link it | Same; the old version stays until the new one is recorded (D103) | Delete what the registry recorded |
 | `pipx` | `pypi`, `github` | `PIPX_PACKAGE` (required), `PIPX_INJECT` (repeatable), `PIPX_PYTHON` | `pipx install <pkg>==<version>`, then injections | `pipx install --force` of the new version, injections again | `pipx uninstall` |
 | `git` | `git` | none (builds run in `post-install.sh`) | Clone | `pull --ff-only`, refusing tracked edits; roll back on a failed `post-install.sh` | Delete the clone |
 | `script` | any | none | Module `install.sh` | Module `upgrade.sh` | Module `remove.sh` |
@@ -427,7 +427,7 @@ directory creation), and every directory comes from a function that honors an ov
 | `MP_STATE_DIR` | `$XDG_STATE_HOME/mint-provisioner` | `registry/<id>.conf`, `registry/<id>.answers.json`, `mp.lock` |
 | `MP_CACHE_DIR` | `$XDG_CACHE_HOME/mint-provisioner` | Downloads |
 | `MP_BIN_DIR` | `~/.local/bin` | Links to `mp`, `mp-ui` and module commands; `--global` modules link into `/usr/local/bin` instead |
-| `MP_INSTALL_DIR` | `~/.local/opt` | Where `archive`, `binary` and `git` modules install, one folder per module (`~/.local/opt/<id>`). Independent of the clone location. |
+| `MP_INSTALL_DIR` | `~/.local/opt` | Where `archive`, `binary` and `git` modules install, one folder per module (`~/.local/opt/<id>`). Independent of the clone location. An installed module stays in its recorded folder (D130). |
 
 `MP_MODULES` and `MP_CATEGORIES` default to the clone's `modules/` and `categories/`; `mp` keeps a preset value, so
 tests and local catalogs can point elsewhere. A value that is not a folder is an error. `MP_SYSTEM_ROOT` (tests only,
@@ -481,12 +481,13 @@ hand-written module count.
    now uses another strategy: the user removes it first (D98). It also fails when it is on hold, with or without
    `--force` (D119).
 3. Resolve every answer and substitute placeholders. A package on hold that APT would have to change is a problem
-   (D119). Then look up the release of each module with files to download (D101). When a target failed up to here, stop:
-   nothing is installed (D89).
+   (D119), and so is a folder or link in the way that `mp` did not record. Then look up the release of each module with
+   files to download (D101). When a target failed up to here, stop: nothing is installed (D89).
 4. Print the plan and confirm (`-y` skips).
-5. Take the lock (D14), then cache sudo.
+5. Take the lock (D14). Cache sudo, when a strategy or a hook of the plan needs it (D102).
 6. For each module: check again that it is not on hold, download and verify, `pre-install.sh`, strategy,
-   `post-install.sh`, write the registry, delete the download. Framework cleanup always runs, also after a failure.
+   `post-install.sh`, write the registry, delete the old version (`strategy_commit`) and the download. Framework cleanup
+   always runs, also after a failure.
 7. Print the summary; exit non-zero when any module failed.
 
 ## Upgrade flow
@@ -500,10 +501,12 @@ hand-written module count.
    secret is not (D100). Then look up the release of a module with files to download (D101).
 4. When a named target has a problem, stop: nothing is upgraded. Without arguments, it fails alone and the others go on
    (D99).
-5. Print the versions and confirm (`-y` skips). Take the lock and cache sudo, unless step 2 did.
+5. Print the versions and confirm (`-y` skips). Take the lock, and cache sudo when it is needed (D102), unless step 2
+   did.
 6. For each outdated module: read its registry entry again and check that it is still not on hold, download and verify,
-   `pre-install.sh`, the strategy's upgrade action, `post-install.sh`, write the registry, delete the download. The
-   upgrade action is the install, unless the strategy needs another one (D126).
+   `pre-install.sh`, the strategy's upgrade action, `post-install.sh`, write the registry, delete the old version
+   (`strategy_commit`) and the download. The upgrade action is the install, unless the strategy needs another one
+   (D126).
 7. Correct the recorded version of modules that were upgraded without `mp` (D122). Print the summary; exit non-zero when
    any module failed.
 
@@ -515,7 +518,7 @@ hand-written module count.
    remove hooks and, with `--purge`, the matching purge paths. A module on hold fails (D119). When a target failed up to
    here, stop: nothing is removed (D90).
 3. Print the plan and confirm; `--purge` asks for the word `PURGE` (`-y` skips either).
-4. Take the lock (D14), then cache sudo.
+4. Take the lock (D14). Cache sudo, when a recorded strategy or a remove hook needs it (D102).
 5. For each module: check again that it is not on hold, `pre-remove.sh`, strategy, the purge paths that were confirmed
    (D93), `post-remove.sh`, delete the registry files. A failed module keeps them, so a second run can finish it.
 6. Print the summary; exit non-zero when any module failed. No `apt-get update` follows (D97).

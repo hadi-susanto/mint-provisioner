@@ -224,8 +224,8 @@ __print_remove_help() {
     cat <<'EOF'
 Usage: mp remove <id|alias>... [-y] [--non-interactive] [--purge]
 
-Removes what 'mp install' recorded: the packages, and the repository that mp added. Shows the plan, and starts after a
-confirmation. Software that was not installed with mp is skipped.
+Removes what 'mp install' recorded: the packages, the repository that mp added, and the install folder and links. Shows
+the plan, and starts after a confirmation. Software that was not installed with mp is skipped.
 
 Options:
   -y, --yes          Do not ask for the confirmation, also not for the word PURGE

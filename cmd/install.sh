@@ -250,13 +250,20 @@ __install_module() {
     __INSTALL_ID="$module_id"
 
     if ! __install_steps "$module_id" install_env install_record "$2"; then
-        __INSTALL_ID=""
+        trap 'exit 130' INT
+
+        # Cleared after the undo: when Ctrl-C ends it, __cleanup runs it again (D132).
         strategy_undo "$module_id" "$__INSTALL_WORK_DIR" || true
+        __INSTALL_ID=""
 
         return 1
     fi
 
     __INSTALL_ID=""
+
+    # Still without Ctrl-C: nothing records a link that is left here.
+    strategy_commit "$module_id" "$__INSTALL_WORK_DIR"
+    trap 'exit 130' INT
     source_delete_download "$module_id"
     detail_ref="${install_record[VERSION]:-}"
     log_success "[$module_id] installed"
@@ -266,7 +273,7 @@ __install_module() {
 # __install_steps <id> <env_name> <record_name> <detail_name>
 #
 # Downloads the files, runs the hooks and the strategy, and writes the registry. Sets the detail to the name of each step
-# before it starts.
+# before it starts. Ctrl-C is ignored from the last step on; the caller sets the trap again.
 #
 # Returns:
 #   1 when a step fails (logged).
@@ -319,7 +326,51 @@ __install_steps() {
     fi
 
     answers_record "$module_id" steps_recorded || return 1
+
+    # An undo after this step would put the old files back under the new entry (D132).
+    trap '' INT
     registry_write "$module_id" "$3" steps_recorded
+}
+
+##
+# __start <silent>
+#
+# Takes the lock, and starts sudo when a planned module needs it: for its strategy, or because it has an install hook,
+# which may use it (D102).
+#
+# Returns:
+#   1 when one is refused (logged).
+#
+# shellcheck disable=SC2119 # sudo_start takes no arguments here
+__start() {
+    local silent="$1"
+
+    local module_id
+    local uses_apt=0
+    local needs_sudo=0
+
+    lock_acquire || return $?
+
+    for module_id in "${PLAN_IDS[@]}"; do
+        if [[ "${PLAN_ACTION[$module_id]}" == "skip" ]]; then
+            continue
+        fi
+
+        if strategy_needs_sudo "${MODULE_STRATEGY[$module_id]}"; then
+            uses_apt=1
+            needs_sudo=1
+        elif hook_exists "$module_id" pre-install.sh || hook_exists "$module_id" post-install.sh; then
+            needs_sudo=1
+        fi
+    done
+
+    if (( needs_sudo )); then
+        sudo_start || return $?
+    fi
+
+    if (( silent && uses_apt )); then
+        log_warn "--non-interactive covers only the questions of mp: APT, debconf and dpkg may still ask"
+    fi
 }
 
 # Installs every module of the plan in order and prints the summary. Returns 1 when a module failed.
@@ -340,7 +391,7 @@ __install_plan() {
     report_print
 }
 
-# shellcheck disable=SC2034,SC2119 # the arrays are filled and read through namerefs, and the calls need no arguments
+# shellcheck disable=SC2034,SC2119 # the arrays are filled and read through namerefs, and plan_print needs no arguments
 main() {
     local -A options
     local -a args
@@ -431,13 +482,7 @@ main() {
         __confirm "$ask" || return $?
     fi
 
-    lock_acquire || return $?
-    sudo_start || return $?
-
-    if (( options[SILENT] )); then
-        log_warn "--non-interactive covers only the questions of mp: APT, debconf and dpkg may still ask"
-    fi
-
+    __start "${options[SILENT]}" || return $?
     __install_plan
 }
 

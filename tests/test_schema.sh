@@ -47,6 +47,9 @@ test_download_strategies() {
         "REPOSITORY ASSET DEB_PACKAGE"
     __assert_schema gitlab binary "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 BIN_NAME" "" \
         "REPOSITORY ASSET BIN_NAME"
+    # Without ASSET_EXTRA, because the program is the only download (D131).
+    __assert_schema github binary "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 BIN_NAME" "" \
+        "REPOSITORY ASSET BIN_NAME"
     __assert_schema external archive \
         "RESOLVER PRODUCT_CODE RELEASE_TYPE PRODUCT ARCHIVE_ROOT BIN DESKTOP_EXEC DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS KEEP_PATH" \
         "BIN KEEP_PATH" ""

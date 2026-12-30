@@ -442,4 +442,29 @@ test_plan_never_looks_up_a_release() {
     assert_eq $'apache-maven\tinstall\tgithub\tdeb\t-' "$RUN_STDOUT"
 }
 
+test_a_binary_with_a_conflict_or_a_hold() {
+    __copy_catalog questions
+    mkdir -p -- "$MP_MODULES/yq" "$MP_INSTALL_DIR/yq"
+    printf '%s\n' NAME=yq DESCRIPTION=x CATEGORY=dev SOURCE=github STRATEGY=binary REPOSITORY=o/yq ASSET=yq_amd64 \
+        BIN_NAME=yq > "$MP_MODULES/yq/module.conf"
+
+    mp_run plan yq --porcelain
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "[yq] $MP_INSTALL_DIR/yq exists already"
+
+    mkdir -p -- "$MP_STATE_DIR/registry"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=binary HOLD=1 \
+        "INSTALL_PATH=$MP_INSTALL_DIR/yq" "LINK=$MP_BIN_DIR/yq" > "$MP_STATE_DIR/registry/yq.conf"
+    printf '#!/bin/sh\n' > "$MP_INSTALL_DIR/yq/yq"
+    chmod +x -- "$MP_INSTALL_DIR/yq/yq"
+    mp_run plan yq --porcelain
+    assert_status 0
+    assert_eq $'yq\tskip\tgithub\tbinary\t-' "$RUN_STDOUT"
+    mp_run plan yq --force --porcelain
+    assert_status 1
+    assert_contains "$RUN_STDERR" "end the hold with: mp unhold yq"
+    assert_mock_log ""
+}
+
 run_tests
