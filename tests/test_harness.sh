@@ -119,6 +119,21 @@ test_newest_matching_reply_wins() {
     assert_eq "new" "$RUN_STDOUT"
 }
 
+test_mock_download_writes_the_file() {
+    printf 'a\0b\n' > file
+    mkdir dl
+    mock_download https://example.com/a "$SANDBOX/file"
+
+    run_cmd aria2c -x 4 -d dl -o name -- https://example.com/a
+    assert_status 0
+    cmp file dl/name
+}
+
+test_build_deb() {
+    build_deb app app.deb
+    assert_eq app "$(dpkg-deb -f app.deb Package)"
+}
+
 test_mock_reply_reaches_child_processes() {
     mock_reply curl 0 --stdout "body"
 

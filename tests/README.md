@@ -97,6 +97,8 @@ assert_mock_log $'sudo apt-get install -y htop\napt-get install -y htop'
 | `mock_reply <name> <status> [--stdout <text>] [--args <glob>]` | Canned reply; `--args` matches the arguments joined with spaces; the newest match wins |
 | `mock_http <url> <status> [<fixture>]` | Reply of `curl` for one URL: its exit status, and a file in `fixtures/http/` with the output of `curl -i` |
 | `mock_redirect <url> <target>` | Makes `http_redirect` find a target for a URL |
+| `mock_download <url> <file>` | Makes `aria2c` write a copy of a file to its `-d` and `-o` |
+| `build_deb <package> <file>` | Builds a small package with the real `dpkg-deb` |
 | `mock_hold <package>...` | Makes packages on hold for `dpkg_held`; `mock_hold_at_sudo <package>` only from the first call of `sudo` on |
 | `mock_missing <name>` | Makes a command not found, also when the real system has it |
 | `assert_mock_log <expected>` | Compares the logged calls, one per line and quoted as `printf %q` does, and clears the log |
