@@ -239,6 +239,49 @@ test_load_checks_the_component_of_a_repository() {
     done
 }
 
+# Writes a module with a repository and loads it: __load_repository <source> <repository>
+__load_repository() {
+    __write_module tool "NAME=tool
+DESCRIPTION=x
+CATEGORY=cli
+SOURCE=$1
+STRATEGY=binary
+REPOSITORY=\"$2\"
+ASSET=a
+BIN_NAME=t
+"
+    run_cmd module_load tool config
+}
+
+test_load_checks_the_repository() {
+    __setup
+    local -A config
+    local repository
+
+    for repository in cli/cli Sammy-T/avda a/.github mongodb-js/x_y.z; do
+        __load_repository github "$repository"
+        assert_status 0
+    done
+
+    for repository in cli a/b/c /cli cli/ a//b "a/b c" a/.. ./b "a/b?x" "acme/{CHANNEL}" https://github.com/cli/cli; do
+        __load_repository github "$repository"
+        assert_status 1
+        assert_eq '[ERR ] [tool] module.conf: REPOSITORY must be <owner>/<name> (letters, digits, ".", "_" and "-")' \
+            "$RUN_STDERR" "$repository"
+    done
+
+    for repository in gitlab-org/cli group/sub/deep/project; do
+        __load_repository gitlab "$repository"
+        assert_status 0
+    done
+
+    for repository in cli a/../b a/b/ "a/{CHANNEL}"; do
+        __load_repository gitlab "$repository"
+        assert_status 1
+        assert_contains "$RUN_STDERR" "REPOSITORY must be <group>/<project>, with any subgroups in between"
+    done
+}
+
 test_load_checks_id_format_values() {
     __setup
     local -A config

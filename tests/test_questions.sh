@@ -350,7 +350,7 @@ test_placeholders() {
     use_lib core/questions.sh
     # shellcheck disable=SC2034 # read through a nameref
     local -A config=(
-        [NAME]="App" [PACKAGE]=$'{CHANNEL}\nx-{PORT}-{CHANNEL}' [ASSET]="app-{VERSION}-{CHANNEL}.deb"
+        [NAME]="App" [PACKAGE]=$'{CHANNEL}\nx-{PORT}-{CHANNEL}' [ASSET]="app-{VERSION}-{CHANNEL}.deb" [ASSET_ARM64]="app-{VERSION}.deb" [SHA256_ASSET_ARM64]="{VERSION}.sha256"
         [PURGE_PATH]=".config/{CHANNEL}"
     )
 
@@ -372,7 +372,7 @@ test_placeholders() {
 [ERR ] [app] module.conf: PACKAGE: {TOOLS} is a multi question, which cannot be a placeholder
 [ERR ] [app] module.conf: PURGE_PATH: "{" must start a placeholder such as {CHANNEL}
 [ERR ] [app] module.conf: REPO_SUITE: "{" must start a placeholder such as {CHANNEL}
-[ERR ] [app] module.conf: REPO_URL: {VERSION} is allowed only in ASSET SHA256_ASSET ASSET_EXTRA' "$RUN_STDERR"
+[ERR ] [app] module.conf: REPO_URL: {VERSION} is allowed only in ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA' "$RUN_STDERR"
 }
 
 test_purge_path_takes_only_a_choice() {

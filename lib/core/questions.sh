@@ -27,7 +27,7 @@ declare -gra __QUESTIONS_PLAIN_KEYS=(
 )
 
 # Keys that may hold the reserved placeholder {VERSION}.
-declare -gra __QUESTIONS_VERSION_KEYS=(ASSET SHA256_ASSET ASSET_EXTRA)
+declare -gra __QUESTIONS_VERSION_KEYS=(ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA)
 
 # Results of questions_load; see there. All but QUESTION_NAMES are keyed by <id>.<NAME>.
 declare -gA QUESTION_NAMES=()

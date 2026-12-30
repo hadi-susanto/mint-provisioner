@@ -332,8 +332,9 @@ __module_check_keys() {
 # __module_check_values <id> <conf_name>
 #
 # Checks value formats: ALIAS, TAG, VENDOR and CATEGORY are IDs (D5), HOMEPAGE starts with https://, no value holds a
-# tab, CATEGORY has a category file, and REPO_COMPONENT fits REPO_SUITE. A suite with a placeholder is checked by
-# apt_repo_add, once the answers are known.
+# tab, CATEGORY has a category file, REPOSITORY is a path on GitHub or GitLab, and REPO_COMPONENT fits REPO_SUITE. A
+# suite with a placeholder is checked by apt_repo_add, once the answers are known. REPOSITORY cannot have one: the latest
+# version is looked up without the answers.
 #
 # Returns:
 #   1 when any value is wrong (logged).
@@ -382,6 +383,15 @@ __module_check_values() {
         _failed=1
     fi
 
+    if [[ -n "${config_ref[REPOSITORY]+set}" ]]; then
+        _problem="$(__module_repository_problem "${config_ref[SOURCE]}" "${config_ref[REPOSITORY]}")"
+
+        if [[ -n "$_problem" ]]; then
+            log_error "[$module_id] module.conf: REPOSITORY $_problem"
+            _failed=1
+        fi
+    fi
+
     if [[ -n "${config_ref[REPO_SUITE]+set}" && "${config_ref[REPO_SUITE]}" != *"{"* ]]; then
         _problem="$(schema_component_problem "${config_ref[REPO_SUITE]}" "${config_ref[REPO_COMPONENT]:-}")"
 
@@ -393,6 +403,25 @@ __module_check_values() {
 
     if (( _failed )); then
         return 1
+    fi
+}
+
+# Prints why a value of REPOSITORY is not valid with this source, or nothing.
+__module_repository_problem() {
+    local source="$1"
+    local repository="$2"
+
+    local pattern='^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'
+    local expected="<owner>/<name>"
+
+    if [[ "$source" == "gitlab" ]]; then
+        pattern='^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$'
+        expected="<group>/<project>, with any subgroups in between"
+    fi
+
+    # A part of dots only would change the URL that it becomes a part of.
+    if [[ ! "$repository" =~ $pattern || "/$repository/" == */@(.|..)/* ]]; then
+        printf 'must be %s (letters, digits, ".", "_" and "-")' "$expected"
     fi
 }
 
