@@ -100,6 +100,23 @@ apt_upgrade() {
 }
 
 ##
+# apt_install_file <id> <file>
+#
+# Installs a .deb file with sudo, and its dependencies from the configured sources. Also installs an older version than
+# the installed one (D29). Never uses apt-fast, because the file is already there.
+#
+# Parameters:
+#   id      Module ID, for messages.
+#   file    Absolute path that ends in .deb.
+#
+# Returns:
+#   1 when apt-get fails (logged).
+#
+apt_install_file() {
+    __apt_change "$1" install-file "$2"
+}
+
+##
 # apt_remove <id> [--purge] <package>...
 #
 # Removes packages with sudo, and the packages that depend on them (see apt_remove_preview). Does nothing without
@@ -354,7 +371,7 @@ __apt_mark() {
     fi
 }
 
-# Runs apt-get <install|upgrade|remove|purge> for the packages; upgrade is that of the packages alone.
+# Runs apt-get <install|install-file|upgrade|remove|purge> for the packages; upgrade is that of the packages alone.
 __apt_change() {
     local module_id="$1"
     local action="$2"
@@ -379,6 +396,12 @@ __apt_change() {
     if [[ "$action" == "install" ]] && command -v apt-fast >/dev/null 2>&1; then
         program=apt-fast
         command=(env _APTMGR=apt-get apt-fast)
+    fi
+
+    # Without the option, -y makes APT refuse an older version.
+    if [[ "$action" == "install-file" ]]; then
+        action=install
+        options+=(--allow-downgrades)
     fi
 
     # -y answers only APT's own question, which the confirmed plan of mp covers. Without the timeout, apt-get fails at
