@@ -20,7 +20,7 @@ source "$MP_LIB/core/jq.sh"
 source "$MP_LIB/core/schema.sh"
 # shellcheck source=lib/core/module.sh
 source "$MP_LIB/core/module.sh"
-# shellcheck source=lib/core/registry.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
 # shellcheck source=lib/core/questions.sh
 source "$MP_LIB/core/questions.sh"

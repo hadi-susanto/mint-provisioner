@@ -11,7 +11,7 @@ readonly __MP_CORE_QUESTIONS_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/jq.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/jq.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/id.sh"
@@ -465,7 +465,7 @@ __questions_text_problem() {
 # Returns:
 #   1 when the question does not have this limit.
 #
-# shellcheck disable=SC2034 # result_ref fills the caller's variable
+# shellcheck disable=SC2034,SC2178 # result_ref fills the caller's variable
 __questions_limit() {
     local _limits="$1"
     local _limit_name="$2"

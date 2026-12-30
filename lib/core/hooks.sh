@@ -11,10 +11,12 @@ readonly __MP_CORE_HOOKS_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/id.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/id.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/paths.sh"
+# shellcheck source=lib/core/registry.sh
+source "$MP_LIB/core/registry.sh"
 # shellcheck source=lib/core/lock.sh
 source "$MP_LIB/core/lock.sh"
 
@@ -40,8 +42,9 @@ hook_exists() {
 ##
 # hook_env <id> <action> <env_name> [--purge]
 #
-# Fills the variables every hook of a module gets, and creates the module's work directory on the first call. Call it
-# in the shell whose EXIT trap runs hook_cleanup, not in a subshell, or the directory is never deleted.
+# Fills the variables every hook of a module gets, and creates the module's work directory on the first call.
+# MP_INSTALL_DIR is the folder where the module is installed, also when the variable names another one by now (D130).
+# Call it in the shell whose EXIT trap runs hook_cleanup, not in a subshell, or the directory is never deleted.
 #
 # Parameters:
 #   id          Module ID.
@@ -51,7 +54,7 @@ hook_exists() {
 #   --purge     Sets MP_PURGE to 1.
 #
 # Returns:
-#   1 when the ID is invalid, or a directory is not known or cannot be created.
+#   1 when the ID is invalid, the registry entry is broken, or a directory is not known or cannot be created.
 #   2 when an option is unknown.
 #
 # shellcheck disable=SC2034 # env_ref fills the caller's array
@@ -62,7 +65,7 @@ hook_env() {
     shift 3
 
     local _purge=0
-    local _install_dir
+    local hook_install_dir
     local _bin_dir
 
     env_ref=()
@@ -92,7 +95,7 @@ hook_env() {
         return 1
     fi
 
-    _install_dir="$(mp_install_dir)" || return $?
+    registry_install_dir "$module_id" hook_install_dir || return $?
     _bin_dir="$(mp_bin_dir)" || return $?
     __hook_make_work_dir "$module_id" || return $?
 
@@ -105,7 +108,7 @@ hook_env() {
         [MP_LIB]="$(__hook_absolute "$MP_LIB")"
         [MP_MODULE_DIR]="$(__hook_absolute "$MP_MODULES/$module_id")"
         [MP_WORK_DIR]="${__HOOKS_WORK_DIRS[$module_id]}"
-        [MP_INSTALL_DIR]="$_install_dir"
+        [MP_INSTALL_DIR]="$hook_install_dir"
         [MP_BIN_DIR]="$_bin_dir"
         [MP_SYSTEM_ROOT]="${MP_SYSTEM_ROOT:-}"
     )

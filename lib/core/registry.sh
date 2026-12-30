@@ -24,11 +24,11 @@ source "$MP_LIB/core/paths.sh"
 # Every key of <id>.conf, in the order they are written. PACKAGE, APT_SOURCE and APT_KEY are what mp created (D15);
 # PURGE_PATH is a copy from module.conf (D65). A module has one repository or PPA (D83) with one source file (D20) and
 # one key, so APT_SOURCE and APT_KEY do not repeat. HOLD=1 keeps a module at its version; for packages APT knows it
-# instead (D118).
+# instead (D118). INSTALL_PATH is the folder of the module and LINK a link to a command in it, for every strategy.
 declare -gra __REGISTRY_KEYS=(
-    VERSION INSTALLED_AT SOURCE STRATEGY HOLD PACKAGE APT_SOURCE APT_KEY PURGE_PATH
+    VERSION INSTALLED_AT SOURCE STRATEGY HOLD INSTALL_PATH LINK PACKAGE APT_SOURCE APT_KEY PURGE_PATH
 )
-declare -gra __REGISTRY_REPEATABLE=(PACKAGE PURGE_PATH)
+declare -gra __REGISTRY_REPEATABLE=(LINK PACKAGE PURGE_PATH)
 declare -gra __REGISTRY_REQUIRED=(INSTALLED_AT SOURCE STRATEGY)
 
 ##
@@ -134,6 +134,63 @@ registry_load() {
 
     if (( _failed )); then
         values_ref=()
+
+        return 1
+    fi
+}
+
+##
+# registry_install_dir <id> <result_name>
+#
+# Finds the folder that holds the install folder of a module: that of the recorded INSTALL_PATH, so an installed module
+# stays where it is (D130), else mp_install_dir.
+#
+# Parameters:
+#   id             Module ID.
+#   result_name    Variable to fill.
+#
+# Returns:
+#   1 when the entry is broken, its INSTALL_PATH cannot be that of the module, or the folder is not known (logged).
+#
+# shellcheck disable=SC2034,SC2178 # result_ref fills the caller's variable
+registry_install_dir() {
+    local module_id="$1"
+    local -n result_ref="$2"
+
+    local -A registry_entry=()
+    local _path
+
+    if registry_exists "$module_id"; then
+        registry_load "$module_id" registry_entry || return 1
+    fi
+
+    _path="${registry_entry[INSTALL_PATH]:-}"
+
+    if [[ -z "$_path" ]]; then
+        result_ref="$(mp_install_dir)" || return 1
+
+        return 0
+    fi
+
+    registry_check_path "$module_id" "$_path" || return 1
+    result_ref="${_path%/*}"
+}
+
+##
+# registry_check_path <id> <path>
+#
+# Checks an INSTALL_PATH, so a damaged entry cannot name a folder that is not the module's.
+#
+# Parameters:
+#   id      Module ID.
+#   path    Value of INSTALL_PATH.
+#
+# Returns:
+#   1 when it is not an absolute path that ends in /<id> (logged).
+#
+registry_check_path() {
+    if [[ "$2" != /*/"$1" || "$2/" == */@(.|..)/* ]]; then
+        log_error "[$1] the recorded INSTALL_PATH is not a folder of this module: $2"
 
         return 1
     fi

@@ -68,6 +68,18 @@ test_directories_have_defaults() {
     assert_eq "" "${env[MP_SYSTEM_ROOT]-unset}"
 }
 
+test_the_install_folder_is_the_recorded_one() {
+    use_lib core/hooks.sh
+    local -A env
+
+    mkdir -p -- "$MP_STATE_DIR/registry"
+    printf '%s\n' INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=binary INSTALL_PATH=/data/yq \
+        > "$MP_STATE_DIR/registry/yq.conf"
+    hook_env yq upgrade env
+
+    assert_eq /data "${env[MP_INSTALL_DIR]}"
+}
+
 test_relative_paths_become_absolute() {
     use_lib core/hooks.sh
     local -A env
