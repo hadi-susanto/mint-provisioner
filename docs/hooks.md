@@ -8,7 +8,7 @@ A hook is a script that a module ships next to its `module.conf`, for what a str
 |---|---|---|
 | `installed.sh` | Whenever `mp` checks whether the module is installed | Exit 0 when it is installed, 1 when it is not; replaces the default check. Gets no answers (D74) |
 | `choices.sh` | To list the choices of a question | See [`questions.md`](questions.md#choicessh) |
-| `pre-install.sh` | In `mp install`, before the PPA or repository is added; in `mp upgrade`, before the packages are upgraded | Prepare the system, such as answering a `debconf` question in advance |
+| `pre-install.sh` | In `mp install`, before the PPA or repository is added; in `mp upgrade`, before the packages are upgraded; in both, after the files are downloaded | Prepare the system, such as answering a `debconf` question in advance |
 | `post-install.sh` | In `mp install` and `mp upgrade`, after the packages are installed or upgraded | Extra steps |
 | `pre-remove.sh` | In `mp remove`, before anything is removed | Prepare the removal, such as stopping a service |
 | `post-remove.sh` | In `mp remove`, after the packages, the repository and the purge paths are gone | Undo what `post-install.sh` did; with `--purge`, delete system data |
@@ -40,8 +40,9 @@ sudo usermod -aG docker "$USER"
 - **Accept that the work is already done.** They also run again in a reinstall.
 - **Secrets are empty** (D100): `mp` never records them and an upgrade never asks. A hook that needs one checks
   `MP_ACTION`. The other answers are those of the last install, or the default of a question that was added since.
-- A `post-install.sh` that fails in an upgrade is not run again by the next `mp upgrade`, because the new version is
-  installed by then. `mp install --force` runs it.
+- When `post-install.sh` fails in an upgrade, the error says how to run it again. For `STRATEGY=package`, only
+  `mp install --force` does, because the new version counts as installed by then. For any other strategy, the next
+  `mp upgrade` does.
 - They do not run when APT or the Update Manager upgrades a package without `mp`.
 
 ```bash
@@ -80,6 +81,8 @@ Every path is absolute.
 | `MP_ID` | Module ID |
 | `MP_ACTION` | `install` (also for a reinstall), `upgrade`, `remove`, `detect` in `installed.sh`, `choices` in `choices.sh` |
 | `MP_PURGE` | `0`; `1` only in the remove hooks, with `--purge` |
+| `MP_VERSION` | In the install hooks, the version of the downloaded release; empty for a module without a download |
+| `MP_DOWNLOAD_DIR` | In the install hooks, the folder with the downloaded files, `ASSET_EXTRA` included; empty for a module without a download. `mp` deletes it at the end |
 | `MP_LIB` | The libraries of `mp` |
 | `MP_MODULE_DIR` | The module's folder, for files it ships |
 | `MP_WORK_DIR` | A private temporary folder and the current directory of the hook; `mp` deletes it at the end |

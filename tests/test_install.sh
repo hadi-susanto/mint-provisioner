@@ -519,4 +519,99 @@ test_a_hold_set_during_the_confirmation() {
     assert_contains "$(cat -- "$REGISTRY/htop.conf")" VERSION=0.9
 }
 
+# Adds the module tool: a .deb from GitHub whose names depend on an answer, and whose release 2.0 is published. The
+# hooks log the version and the files they find.
+# shellcheck disable=SC2016 # expanded by the hooks
+__use_release() {
+    local dir="$MP_MODULES/tool"
+
+    mkdir -- "$dir"
+    printf '%s\n' NAME=Tool DESCRIPTION=x CATEGORY=dev SOURCE=github STRATEGY=deb REPOSITORY=o/tool \
+        'ASSET="{CHANNEL}_{VERSION}.deb"' 'DEB_PACKAGE="{CHANNEL}"' > "$dir/module.conf"
+    printf '%s\n' '{"questions": [{"name": "CHANNEL", "type": "text", "prompt": "Channel?", "default": "tool"}]}' \
+        > "$dir/questions.json"
+    __hook tool pre-install.sh 'echo "pre $MP_VERSION $(ls "$MP_DOWNLOAD_DIR")" >> "$MOCK_LOG"'
+    __hook tool post-install.sh 'echo "post $MP_VERSION $(ls "$MP_DOWNLOAD_DIR")" >> "$MOCK_LOG"'
+
+    build_deb tool "$SANDBOX/tool.deb"
+    mock_download https://example.com/tool_2.0.deb "$SANDBOX/tool.deb"
+    mock_reply dpkg 0 --args "--print-architecture" --stdout $'amd64\n'
+    __publish tool_2.0.deb "$(sha256sum "$SANDBOX/tool.deb" | cut -d' ' -f1)"
+}
+
+# Publishes the release v2.0 of the module tool with one asset: __publish <name> <checksum>.
+__publish() {
+    mock_redirect https://github.com/o/tool/releases/latest https://github.com/o/tool/releases/tag/v2.0
+    mock_reply curl 0 --args "*-- https://api.github.com/repos/o/tool/releases/latest" \
+        --stdout $'HTTP/2 200 \r\n\r\n'"{\"tag_name\": \"v2.0\", \"assets\": [{\"name\": \"$1\",
+            \"digest\": \"sha256:$2\", \"browser_download_url\": \"https://example.com/$1\"}]}"
+}
+
+test_a_release_is_downloaded_installed_and_recorded() {
+    local file="$MP_CACHE_DIR/tool/2.0/tool_2.0.deb"
+
+    __setup
+    __use_release
+
+    mp_run install tool -y
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "tool  OK      2.0"
+    assert_eq "curl
+sudo -n
+aria2c --no-conf
+pre 2.0
+sudo apt-get
+post 2.0" "$(grep -E '^(curl|sudo|aria2c|pre|post)' "$MOCK_LOG" | sed 's/^curl.*/curl/' | cut -d' ' -f1-2)"
+    assert_contains "$(cat -- "$MOCK_LOG")" "sudo apt-get install -y -o DPkg::Lock::Timeout=120 --allow-downgrades -- $file"
+    assert_contains "$(cat -- "$MOCK_LOG")" "post 2.0 tool_2.0.deb"
+    assert_eq 'VERSION="2.0"
+SOURCE="github"
+STRATEGY="deb"
+PACKAGE="tool"' "$(grep -v INSTALLED_AT "$REGISTRY/tool.conf")"
+    assert_no_file "$MP_CACHE_DIR/tool"
+}
+
+test_a_download_stays_after_a_failure() {
+    __setup
+    __use_release
+    __hook tool post-install.sh 'exit 1'
+
+    mp_run install tool -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "tool  FAILED  post-install.sh"
+    assert_file "$MP_CACHE_DIR/tool/2.0/tool_2.0.deb"
+    assert_no_file "$REGISTRY/tool.conf"
+
+    mock_reply aria2c 3
+    : > "$MOCK_LOG"
+    mp_run install tool htop -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "tool  FAILED  download"
+    assert_contains "$RUN_STDOUT" "htop  OK      1.0"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "pre 2.0"
+}
+
+test_release_problems_install_nothing() {
+    __setup
+    __use_release
+
+    # Every module is looked up, and a missing asset stops all of them (D101).
+    cp -r -- "$MP_MODULES/tool" "$MP_MODULES/tool-two"
+    __publish other.deb ""
+    mp_run install tool htop tool-two -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[tool] ASSET=tool_{VERSION}.deb matches no asset"
+    assert_contains "$RUN_STDERR" "[tool-two] ASSET=tool_{VERSION}.deb matches no asset"
+    __assert_untouched "no asset"
+
+    # Not looked up without an answer.
+    : > "$MOCK_LOG"
+    sed -i 's/, "default": "tool"//' "$MP_MODULES/tool/questions.json"
+    mp_run install tool -y
+    assert_status 2
+    assert_not_contains "$(cat -- "$MOCK_LOG")" curl
+    __assert_untouched "missing answer"
+}
+
 run_tests

@@ -104,7 +104,9 @@ __cleanup() {
     if [[ -n "$__UPGRADE_ID" ]]; then
         log_warn "[$__UPGRADE_ID] interrupted"
 
-        if (( __UPGRADE_HOOK_DUE )) && hook_exists "$__UPGRADE_ID" post-install.sh; then
+        # Otherwise the next mp upgrade does all of it again.
+        if (( __UPGRADE_HOOK_DUE )) && hook_exists "$__UPGRADE_ID" post-install.sh \
+            && ! strategy_records_version "${MODULE_STRATEGY[$__UPGRADE_ID]}"; then
             log_warn "[$__UPGRADE_ID] if the new version is installed already, 'mp upgrade' does not run" \
                 "post-install.sh again; 'mp install --force $__UPGRADE_ID' does"
         fi
@@ -180,7 +182,8 @@ __check_states() {
 ##
 # __check_answers <ids_name>
 #
-# Loads the questions of outdated modules and resolves their answers. Collects the problems.
+# Loads the questions of outdated modules, resolves their answers and finds the files to download. Collects the
+# problems.
 #
 # shellcheck disable=SC2034,SC2178 # the arrays are filled and read through namerefs
 __check_answers() {
@@ -199,12 +202,51 @@ __check_answers() {
     resolve_load "$_ids_name" upgrade_invalid upgrade_loaded || true
 
     for module_id in "${upgrade_loaded[@]}"; do
-        if answers_resolve "$module_id" --strict && __check_missing "$module_id"; then
-            unset '__UPGRADE_PROBLEMS[$module_id]'
-        else
+        if ! answers_resolve "$module_id" --strict || ! __check_missing "$module_id"; then
             __UPGRADE_PROBLEMS[$module_id]="answers"
+        elif ! __find_files "$module_id"; then
+            __UPGRADE_PROBLEMS[$module_id]="release"
+        else
+            unset '__UPGRADE_PROBLEMS[$module_id]'
         fi
     done
+}
+
+# Finds the files that the upgrade of a module downloads (D101). Returns 1 when that fails, or the strategy cannot
+# install them (logged).
+__find_files() {
+    local module_id="$1"
+
+    # shellcheck disable=SC2034 # filled and read through namerefs
+    local -A files_config
+
+    source_has_files "$module_id" || return 0
+    __load_config "$module_id" files_config || return 1
+    strategy_check_install "$module_id" files_config || return 1
+    source_resolve "$module_id" files_config
+}
+
+##
+# __load_config <id> <config_name>
+#
+# Loads module.conf and replaces the placeholders that the upgrade needs. Without files to download, it uses what is
+# recorded, so a placeholder in another key than PURGE_PATH may have no answer.
+#
+# Returns:
+#   1 when that fails (logged).
+#
+__load_config() {
+    local module_id="$1"
+    local _config_name="$2"
+
+    local -a _only=(--only PURGE_PATH)
+
+    if source_has_files "$module_id"; then
+        _only=()
+    fi
+
+    module_load "$module_id" "$_config_name" || return 1
+    answers_substitute "$module_id" "$_config_name" "${_only[@]}"
 }
 
 # Returns 1 when a question has no answer (logged). A secret is never recorded, so it does not count (D100).
@@ -232,9 +274,12 @@ __print_versions() {
     # shellcheck disable=SC2034 # read through a nameref
     local -a rows=($'ID\tINSTALLED\tLATEST')
     local module_id
+    local latest
 
     for module_id in "$@"; do
-        rows+=("$module_id"$'\t'"${SOURCE_INSTALLED[$module_id]}"$'\t'"${SOURCE_LATEST[$module_id]}")
+        # What source_resolve found is what will be installed.
+        latest="${SOURCE_RELEASE[$module_id.VERSION]:-${SOURCE_LATEST[$module_id]}}"
+        rows+=("$module_id"$'\t'"${SOURCE_INSTALLED[$module_id]}"$'\t'"$latest")
     done
 
     table_render rows
@@ -316,6 +361,7 @@ __upgrade_module() {
     fi
 
     __UPGRADE_ID=""
+    source_delete_download "$module_id"
     detail_ref="${upgrade_record[VERSION]:-}"
     log_success "[$module_id] upgraded"
 }
@@ -323,7 +369,8 @@ __upgrade_module() {
 ##
 # __upgrade_steps <id> <env_name> <record_name> <detail_name>
 #
-# Runs the hooks and the strategy, and writes the registry. Sets the detail to the name of each step before it starts.
+# Downloads the files, runs the hooks and the strategy, and writes the registry. Sets the detail to the name of each step
+# before it starts.
 #
 # Returns:
 #   1 when a step fails (logged).
@@ -331,6 +378,7 @@ __upgrade_module() {
 # shellcheck disable=SC2034,SC2178 # the namerefs fill the caller's variables
 __upgrade_steps() {
     local module_id="$1"
+    local -n env_ref="$2"
     local _env_name="$2"
     local -n record_ref="$3"
     local -n detail_ref="$4"
@@ -351,24 +399,31 @@ __upgrade_steps() {
         record_ref["$_key"]="${steps_registry[$_key]}"
     done
 
-    # The upgrade uses what is recorded, so a placeholder in another key may have no answer.
     detail_ref="preparation"
-    module_load "$module_id" steps_config || return 1
-    answers_substitute "$module_id" steps_config --only PURGE_PATH || return 1
+    __load_config "$module_id" steps_config || return 1
     answers_env "$module_id" "$_env_name" || return 1
+
+    detail_ref="download"
+    source_download "$module_id" steps_config || return 1
+    env_ref[MP_VERSION]="${steps_config[VERSION]:-}"
+    env_ref[MP_DOWNLOAD_DIR]="${steps_config[DOWNLOAD_DIR]:-}"
 
     detail_ref="pre-install.sh"
     hook_run_step "$module_id" pre-install.sh "$_env_name" || return 1
 
     detail_ref="${steps_registry[STRATEGY]} upgrade"
     __UPGRADE_HOOK_DUE=1
-    strategy_upgrade "$module_id" steps_registry "$__UPGRADE_WORK_DIR" "$3" || return 1
+    strategy_upgrade "$module_id" steps_config "$__UPGRADE_WORK_DIR" "$3" || return 1
 
     detail_ref="post-install.sh"
 
     if ! hook_run_step "$module_id" post-install.sh "$_env_name"; then
-        log_error "[$module_id] the new version is installed, so 'mp upgrade' does not run post-install.sh again;" \
-            "'mp install --force $module_id' does"
+        if strategy_records_version "${steps_config[STRATEGY]}"; then
+            log_error "[$module_id] the next 'mp upgrade' runs post-install.sh again"
+        else
+            log_error "[$module_id] the new version is installed, so 'mp upgrade' does not run post-install.sh again;" \
+                "'mp install --force $module_id' does"
+        fi
 
         return 1
     fi

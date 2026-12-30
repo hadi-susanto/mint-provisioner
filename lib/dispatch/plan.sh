@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # What installing modules would do: whether each one is installed, the action that follows, and its answers. Changes
-# nothing, and asks only with --ask.
+# nothing, asks only with --ask, and needs the network only with --resolve.
 
 if [[ -n "${__MP_DISPATCH_PLAN_LOADED:-}" ]]; then
     return 0
@@ -25,15 +25,17 @@ source "$MP_LIB/core/answers.sh"
 source "$MP_LIB/core/table.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/dispatch/strategy.sh"
-# shellcheck source=lib/dispatch/detect.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/dispatch/detect.sh"
+# shellcheck source=lib/dispatch/source.sh
+source "$MP_LIB/dispatch/source.sh"
 
 # Results of plan_build; see there.
 declare -ga PLAN_IDS=()
 declare -gA PLAN_ACTION=()
 
 ##
-# plan_build <ids_name> [--force] [--ask]
+# plan_build <ids_name> [--force] [--ask] [--resolve]
 #
 # Decides what installing each module would do, and finds its answers with answers_resolve, except for a skipped module.
 # Every module is detected before the answers of the first one are resolved. Call it in the shell whose EXIT trap runs
@@ -46,6 +48,8 @@ declare -gA PLAN_ACTION=()
 #                 function at once, before the first question when it is not about an answer (D89), and the results are
 #                 incomplete. mp plan never uses it; mp install does, unless --non-interactive is given or stdin is not
 #                 a terminal.
+#   --resolve     Also find the files to download, with source_resolve, once the answers of all modules are known
+#                 (D101). Every module is looked up, also after a failure. mp install uses it, mp plan does not.
 #
 # Results (library-owned; callers must not modify them):
 #   PLAN_IDS       The planned modules, in the order of ids_name. A module that failed is left out.
@@ -62,7 +66,9 @@ plan_build() {
 
     local -a _targets=()
     local -a _resolve_args=()
+    local -a _planned
     local _force=0
+    local _resolve=0
     local module_id
     local _failed=0
 
@@ -73,6 +79,7 @@ plan_build() {
         case "$1" in
             --force) _force=1 ;;
             --ask) _resolve_args=(--ask) ;;
+            --resolve) _resolve=1 ;;
             *)
                 log_error "plan_build: unknown option $1"
 
@@ -109,6 +116,19 @@ plan_build() {
 
         PLAN_IDS+=("$module_id")
     done
+
+    if (( _resolve )); then
+        _planned=("${PLAN_IDS[@]}")
+        PLAN_IDS=()
+
+        for module_id in "${_planned[@]}"; do
+            if [[ "${PLAN_ACTION[$module_id]}" == "skip" ]] || __plan_find_files "$module_id"; then
+                PLAN_IDS+=("$module_id")
+            else
+                _failed=1
+            fi
+        done
+    fi
 
     return "$_failed"
 }
@@ -242,6 +262,23 @@ __plan_find_answers() {
     fi
 
     strategy_check_install "$module_id" config
+}
+
+# Finds the files to download for a module, unless an answer is missing: then nothing will be installed. Returns 1 when
+# that fails (logged).
+__plan_find_files() {
+    local module_id="$1"
+
+    # shellcheck disable=SC2034 # filled and read through namerefs
+    local -A config
+
+    if [[ -n "${ANSWERS_MISSING[$module_id]:-}" ]] || ! source_has_files "$module_id"; then
+        return 0
+    fi
+
+    module_load "$module_id" config || return 1
+    answers_substitute "$module_id" config || return 1
+    source_resolve "$module_id" config
 }
 
 # Warns when an answer was given for a module that is skipped (D73).

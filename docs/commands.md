@@ -40,8 +40,10 @@ vscode  OK       1.107.0-1765000000
 | `--force` | Install modules that are already installed again |
 | `--set`, `--set-file`, `--answers` | Give answers; see [`answers.md`](answers.md) |
 
-- **Before the confirmation, one problem stops everything** (D89): a broken module, a failed check or a missing answer.
-  Fix it or leave the module out.
+- **Before the confirmation, one problem stops everything** (D89): a broken module, a failed check, a missing answer, or
+  a release without a file for this machine. Fix it or leave the module out.
+- **Releases are looked up after the last question** and downloaded after the confirmation (D101). A download is deleted
+  after the install. After a failure it stays in `~/.cache/mint-provisioner` for the next run.
 - **After it, a module that fails does not stop the others.** Its repository is put back and it is not recorded;
   packages that were installed stay. The last column names the step that failed.
 - **Ctrl-C** ends the whole run with status 130 and puts the repository of the current module back.
@@ -49,6 +51,9 @@ vscode  OK       1.107.0-1765000000
   skipped: remove it and install it again (D98).
 - **A reinstall can choose another package.** `mp` does not remove the old one, and keeps it in its record while it is
   installed.
+- **A reinstall does not repair a `STRATEGY=deb` module** (D127). When the same release is installed already, APT keeps
+  the files of the package as they are; only the hooks run again. To replace the files, run `mp remove` and
+  `mp install`.
 - **A module on hold is refused**, also with `--force`, unless it is skipped: end the hold with
   [`mp unhold`](#mp-hold-and-mp-unhold) first (D119). So is a package that was put on hold without `mp`, when APT would
   have to change it; the message names the `apt-mark` command.
@@ -64,7 +69,9 @@ vscode  OK       1.107.0-1765000000
 Packages are downloaded with `apt-fast` when it is installed, else with `apt-get` (D88). When `apt-fast` reports that it
 is already running although it is not, delete the lock file that it names.
 
-Only modules with `STRATEGY=package` can be installed so far.
+Files of a release are downloaded with `aria2c` (package `aria2`), which only these modules need.
+
+Only modules with `STRATEGY=package` or `STRATEGY=deb` can be installed so far.
 
 ## `mp hold` and `mp unhold`
 
@@ -248,7 +255,9 @@ in `mp questions --json`; a missing answer is `null` and a secret is `"***"`:
 {"CUSTOM_PORT":true,"PORT":3307,"TOOLS":["shell"],"DATA_DIR":null,"ROOT_PASSWORD":"***"}
 ```
 
-Only modules with `STRATEGY=package` can be planned so far.
+A release is not looked up, so a missing file or a missing `aria2c` is found only by `mp install`.
+
+Only modules with `STRATEGY=package` or `STRATEGY=deb` can be planned so far.
 
 ## `mp questions`
 
@@ -392,13 +401,14 @@ vscode  OK       1.107.0-1765000000
   `FAILED` and the others are upgraded (D99). Problems are a failed check, a missing answer and, for a named module,
   that it is not installed.
 - **After it, a module that fails does not stop the others.** The last column names the step that failed. When it is
-  `post-install.sh`, the new version is installed already, so only `mp install --force` runs the hook again.
+  `post-install.sh`, the message says how to run the hook again: `mp install --force` for `STRATEGY=package`, whose new
+  version is installed already, else the next `mp upgrade`.
 - A module on [hold](#mp-hold-and-mp-unhold) is skipped; a message names the command that ends the hold.
 - It upgrades the packages that are installed, from the repository that is configured. When the catalog has another
   package or repository now, `mp install --force` installs it.
 - When the recorded version is not the installed one, such as after `apt upgrade`, `mp upgrade` corrects it (D122).
 - **Ctrl-C** ends the whole run with status 130. A message names `mp install --force` when `post-install.sh` of the
-  current module may have to run again.
+  current `STRATEGY=package` module may have to run again.
 
 As in `mp install`, `--non-interactive` covers only the questions of `mp`: the packages may still ask (D82).
 
