@@ -71,12 +71,12 @@ test_sources_that_do_not_exist_yet_are_an_error() {
 
     use_lib dispatch/source.sh
 
-    for source in native ppa apt; do
+    for source in native ppa apt github gitlab; do
         run_cmd source_check app "$source"
         assert_status 0
     done
 
-    for source in github gitlab external pypi git; do
+    for source in external pypi git; do
         run_cmd source_check app "$source"
         assert_status 1
         assert_eq "[ERR ] [app] source $source is not supported yet" "$RUN_STDERR"
@@ -290,6 +290,301 @@ test_no_modules() {
     assert_status 0
     assert_eq 0 "${#SOURCE_STATE[@]}"
     assert_mock_log ""
+}
+
+# Adds a module with releases that its installed.sh finds: __release <id> <source> <recorded version> [<conf line>...]
+# Its repository is o/<id>. Without a recorded version, the entry has none.
+__release() {
+    local id="$1"
+    local source="$2"
+    local version="$3"
+    shift 3
+
+    mkdir -p -- "$MP_MODULES/$id"
+    printf '%s\n' NAME=x DESCRIPTION=x CATEGORY=cli "SOURCE=$source" STRATEGY=archive "REPOSITORY=o/$id" ASSET=x \
+        > "$MP_MODULES/$id/module.conf"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n' > "$MP_MODULES/$id/installed.sh"
+    printf '%s\n' ${version:+"VERSION=$version"} INSTALLED_AT=2026-01-01T00:00:00Z "SOURCE=$source" STRATEGY=archive \
+        "$@" > "$MP_STATE_DIR/registry/$id.conf"
+}
+
+# Publishes the latest release of a GitHub module: __latest <id> <tag>
+__latest() {
+    mock_redirect "https://github.com/o/$1/releases/latest" "https://github.com/o/$1/releases/tag/$2"
+}
+
+# Replaces curl with a script, which can use $url: __curl <command>
+# shellcheck disable=SC2016 # expanded by the script
+__curl() {
+    rm -- "$SANDBOX/bin/curl"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nurl="${!#}"\n%s\n' "$1" > "$SANDBOX/bin/curl"
+    chmod +x -- "$SANDBOX/bin/curl"
+}
+
+# Checks that no worker and no file of a lookup is left.
+__assert_nothing_left() {
+    assert_eq "" "$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mp-source.*')" "work directory left"
+    assert_eq "" "$(jobs -p)" "worker left"
+}
+
+test_releases_of_both_sources() {
+    __setup
+    __release new github 1.0
+    __release same github 2.0
+    __release lab gitlab 1.140.0
+    __latest new v1.1
+    __latest same v2.0
+    mock_http https://gitlab.com/api/v4/projects/o%2Flab/releases/permalink/latest 0 gitlab-glab.txt
+
+    __find new same lab
+
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+    __assert_result new outdated 1.0 1.1
+    __assert_result same up-to-date 2.0 2.0
+    __assert_result lab outdated 1.140.0 1.141.0
+    __assert_nothing_left
+    hook_cleanup
+}
+
+test_any_other_version_is_newer() {
+    __setup
+    __release older github 2.0
+    __release unknown github ""
+    __latest older v1.9
+    __latest unknown v1.9
+
+    __find older unknown
+
+    assert_status 0
+    __assert_result older outdated 2.0 1.9
+    __assert_result unknown outdated "" 1.9
+    hook_cleanup
+}
+
+test_release_on_hold() {
+    __setup
+    __release new github 1 HOLD=1
+    __release same github 2 HOLD=1
+    __latest new v2
+    __latest same v2
+
+    __find new same
+
+    assert_status 0
+    __assert_result new held 1 2
+    __assert_result same up-to-date 2 2
+    assert_eq "[INFO] [new] is on hold, so it is not upgraded; end the hold with: mp unhold new" "$RUN_STDERR"
+    hook_cleanup
+}
+
+test_apt_and_releases_together() {
+    __setup
+    __module htop htop
+    __packages htop=install:3.3:3.4
+    __newer 3.4 3.3
+    __release tool github 1
+    __latest tool v2
+
+    __find tool htop
+
+    assert_status 0
+    __assert_result htop outdated 3.3 3.4
+    __assert_result tool outdated 1 2
+    hook_cleanup
+}
+
+test_a_failed_lookup_does_not_stop_the_others() {
+    __setup
+    __release bad github 1
+    __release good github 1
+    mock_redirect https://github.com/o/bad/releases/latest https://github.com/o/bad/releases
+    __latest good v1
+
+    __find bad good
+
+    assert_status 1
+    __assert_result bad error 1 ""
+    __assert_result good up-to-date 1 1
+    assert_eq "[ERR ] o/bad has no release on GitHub
+[ERR ] [bad] cannot find the latest version" "$RUN_STDERR"
+    __assert_nothing_left
+    hook_cleanup
+}
+
+# shellcheck disable=SC2016 # expanded by the script
+test_logs_keep_the_order_of_the_modules() {
+    local id
+
+    __setup
+
+    # The first ones take longest, and every one logs two lines.
+    for id in a b c d; do
+        __release "$id" github 1
+    done
+
+    __curl 'case "$url" in */a/*) sleep 0.4 ;; */b/*) sleep 0.2 ;; esac
+printf "%s" "${url%/latest}"'
+
+    __find a b c d
+
+    assert_status 1
+    assert_eq "a a b b c c d d" "$(grep -oE 'o/[a-d]|\[[a-d]\]' <<< "$RUN_STDERR" | tr -d 'o/[]' | paste -sd' ')"
+    hook_cleanup
+}
+
+# Counts how many lookups run at the same time: __assert_parallel <expected> <modules> [--jobs <n>]
+# shellcheck disable=SC2016,SC2034 # expanded by the script; read through a nameref
+__assert_parallel() {
+    local expected="$1"
+    local count="$2"
+    shift 2
+
+    local -a valid
+    local -a invalid
+    local -a wanted_ids=()
+    local index
+
+    rm -rf -- "$SANDBOX/running" "$SANDBOX/most"
+    mkdir -- "$SANDBOX/running"
+    : > "$SANDBOX/most"
+
+    for (( index = 0; index < count; index++ )); do
+        __release "app$index" github 1
+        wanted_ids+=("app$index")
+    done
+
+    module_load_all valid invalid
+    run_cmd source_find_states wanted_ids "$@"
+    assert_status 0
+    assert_eq "$expected" "$(sort -n "$SANDBOX/most" | tail -n 1)" "lookups at the same time"
+    assert_eq "$count" "$(printf '%s\n' "${SOURCE_LATEST[@]}" | grep -cx 2)"
+}
+
+# shellcheck disable=SC2016 # expanded by the script
+test_number_of_workers() {
+    __setup
+    __curl 'touch "$SANDBOX/running/$$"
+sleep 0.2
+ls "$SANDBOX/running" | wc -l >> "$SANDBOX/most"
+sleep 0.1
+rm "$SANDBOX/running/$$"
+printf "%s/tag/v2" "${url%/latest}"'
+
+    __assert_parallel 1 3 --jobs 1
+    __assert_parallel 6 8
+    __assert_parallel 2 2 --jobs 16
+    hook_cleanup
+}
+
+# shellcheck disable=SC2034 # read through a nameref
+test_unknown_option() {
+    __setup
+    local -a none=()
+
+    run_cmd source_find_states none --bogus
+    assert_status 2
+    run_cmd source_find_states none --jobs
+    assert_status 2
+}
+
+# shellcheck disable=SC2016 # expanded by the script
+test_a_worker_that_dies() {
+    __setup
+    __release bad github 1
+    __release good github 1
+
+    # The worker is the ancestor of curl whose parent is this shell.
+    export TEST_SHELL="$BASHPID"
+    __curl 'if [[ "$url" == */bad/* ]]; then
+    worker="$PPID"
+    while parent="$(ps -o ppid= -p "$worker" | tr -d " ")" && [[ "$parent" != "$TEST_SHELL" ]]; do worker="$parent"; done
+    kill -KILL "$worker"
+    exit 1
+fi
+sleep 0.2
+printf "%s/tag/v1" "${url%/latest}"'
+
+    __find bad good
+
+    assert_status 1
+    __assert_result bad error 1 ""
+    __assert_result good up-to-date 1 1
+    assert_contains "$RUN_STDERR" "[bad] the lookup of the latest version ended without a result"
+    __assert_nothing_left
+    hook_cleanup
+}
+
+# Writes find.sh, which takes the lock and looks up two modules with a curl that does not end in time.
+# shellcheck disable=SC2016 # expanded by the scripts
+__write_slow_lookup() {
+    __release slow github 1
+    __release slower github 1
+    __curl 'touch "$SANDBOX/started"; exec sleep 5'
+    cat > "$SANDBOX/find.sh" <<'EOF'
+source "$MP_LIB/dispatch/source.sh"
+trap 'source_cleanup; hook_cleanup' EXIT
+trap 'exit 130' INT
+lock_acquire
+module_load_all valid invalid
+source_find_states valid
+echo late
+EOF
+}
+
+# shellcheck disable=SC2016,SC2034 # expanded by the inner bash; steps is read through a nameref
+test_ctrl_c_stops_the_workers() {
+    local -a steps=("checking versions: 0/2" $'\x03')
+
+    __setup
+    __write_slow_lookup
+
+    run_dialog steps bash "$SANDBOX/find.sh"
+
+    assert_status 130
+    assert_not_contains "$RUN_STDOUT" "late"
+    assert_eq "" "$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mp-*')"
+    assert_eq "" "$(pgrep -f "$SANDBOX/find.sh" || true)" "worker left"
+}
+
+# shellcheck disable=SC2016 # expanded by the inner bash
+test_a_curl_that_is_left_does_not_keep_the_lock() {
+    local pid
+
+    __setup
+    __write_slow_lookup
+    bash "$SANDBOX/find.sh" 2>/dev/null &
+    pid="$!"
+
+    while [[ ! -e "$SANDBOX/started" ]]; do
+        sleep 0.05
+    done
+
+    kill -TERM "$pid"
+    { wait "$pid"; } 2>/dev/null || true
+    run_cmd lock_acquire
+    assert_status 0
+}
+
+# shellcheck disable=SC2016 # expanded by the script
+test_progress_only_on_a_terminal() {
+    __setup
+    __release tool github 1
+    __release other github 1
+    __latest tool v1
+    __latest other v1
+    printf '%s\n' 'source "$MP_LIB/dispatch/source.sh"' "trap 'source_cleanup; hook_cleanup' EXIT" \
+        'module_load_all valid invalid' 'source_find_states valid' 'echo end' > "$SANDBOX/find.sh"
+
+    run_tty "" bash "$SANDBOX/find.sh"
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "checking versions: 0/2"
+    assert_contains "$RUN_STDOUT" "checking versions: 2/2"$'\e[Kend'
+
+    run_cmd bash "$SANDBOX/find.sh"
+    assert_status 0
+    assert_eq end "$RUN_STDOUT"
+    assert_eq "" "$RUN_STDERR"
 }
 
 run_tests

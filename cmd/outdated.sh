@@ -129,7 +129,7 @@ main() {
         return 0
     fi
 
-    trap hook_cleanup EXIT
+    trap 'source_cleanup; hook_cleanup' EXIT
 
     # Without this trap, Bash goes on with the next module when a program turns Ctrl-C into a normal exit status.
     trap 'exit 130' INT

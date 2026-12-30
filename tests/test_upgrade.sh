@@ -569,6 +569,26 @@ test_ctrl_c_before_the_packages_are_upgraded() {
     assert_not_contains "$(cat -- "$MOCK_LOG")" "$__UPGRADE"
 }
 
+test_ctrl_c_during_the_version_check() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("checking versions: 0/1" $'\x03')
+
+    __setup
+    cp -r -- "$HARNESS_TESTS_DIR/fixtures/catalogs/basic/modules/apache-maven" "$MP_MODULES/"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n' > "$MP_MODULES/apache-maven/installed.sh"
+    printf '%s\n' VERSION=3.9 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=archive \
+        > "$REGISTRY/apache-maven.conf"
+    rm -- "$SANDBOX/bin/curl"
+    printf '#!/usr/bin/env bash\nexec sleep 5\n' > "$SANDBOX/bin/curl"
+    chmod +x -- "$SANDBOX/bin/curl"
+
+    __dialog steps
+
+    assert_status 130
+    assert_not_contains "$RUN_STDOUT" "interrupted"
+    assert_eq "" "$(find "$TMPDIR" -name 'mp-*')" "work directories are deleted"
+}
+
 test_usage_errors_exit_2() {
     __setup
     __record htop htop
