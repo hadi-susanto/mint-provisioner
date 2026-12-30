@@ -588,6 +588,7 @@ test_progress_only_on_a_terminal() {
 }
 
 readonly __A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+readonly __LOOKUP="[INFO] [app] looking up the latest release"
 readonly __B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 
 # Publishes a GitHub release of o/app: __assets <tag> [<name>[=<checksum>]...]
@@ -615,13 +616,28 @@ __resolve() {
 
     local -A config=()
 
-    FILES=([OLD]=1)
+    SOURCE_RELEASE=(['app.EXTRA_FILE']=old ['other.FILE']=kept)
     __SYSTEM_ARCHITECTURE=""
     mock_reply dpkg 0 --args "--print-architecture" --stdout "$architecture"$'\n'
     mkdir -p -- "$MP_MODULES/app"
     printf '%s\n' NAME=x DESCRIPTION=x CATEGORY=cli STRATEGY=archive "$@" > "$MP_MODULES/app/module.conf"
     module_load app config
-    run_cmd source_resolve app config FILES
+    run_cmd source_resolve app config
+    __collect_files
+}
+
+# Fills FILES with the entries of app in SOURCE_RELEASE, which must not touch those of other modules.
+__collect_files() {
+    local key
+
+    FILES=()
+    assert_eq kept "${SOURCE_RELEASE[other.FILE]}"
+
+    for key in "${!SOURCE_RELEASE[@]}"; do
+        if [[ "$key" == app.* ]]; then
+            FILES[${key#app.}]="${SOURCE_RELEASE[$key]}"
+        fi
+    done
 }
 
 # Checks the result: __assert_files <file> <checksum>
@@ -639,17 +655,19 @@ __assert_unresolved() {
 
 # shellcheck disable=SC2034 # filled through a nameref
 test_resolve_has_nothing_to_do_for_apt() {
-    local -A FILES=([OLD]=1)
+    local -A FILES
     local -A config=([SOURCE]=native [PACKAGE]=app)
 
     __setup
-    run_cmd source_resolve app config FILES
+    SOURCE_RELEASE=(['app.FILE']=old ['other.FILE']=kept)
+    run_cmd source_resolve app config
+    __collect_files
     assert_status 0
     assert_eq 0 "${#FILES[@]}"
     assert_mock_log ""
 
     config[SOURCE]=pypi
-    run_cmd source_resolve app config FILES
+    run_cmd source_resolve app config
     assert_status 1
     assert_contains "$RUN_STDERR" "[app] source pypi is not supported yet"
 }
@@ -665,7 +683,7 @@ test_resolve_github_asset() {
     __assert_files app_1.2_amd64.deb "$__A"
     assert_eq 1.2 "${FILES[VERSION]}"
     assert_eq "FILE SHA256 URL VERSION" "$(printf '%s\n' "${!FILES[@]}" | sort | paste -sd' ')"
-    assert_eq "" "$RUN_STDERR"
+    assert_eq "$__LOOKUP" "$RUN_STDERR"
 }
 
 test_resolve_gitlab_asset() {
@@ -707,7 +725,7 @@ test_resolve_picks_the_architecture() {
 
     mock_reply dpkg 1
     __SYSTEM_ARCHITECTURE=""
-    run_cmd source_resolve app config FILES
+    run_cmd source_resolve app config
     assert_status 1
     assert_eq "[ERR ] cannot find the architecture of the system" "$RUN_STDERR"
 }
@@ -789,7 +807,7 @@ test_checksum_comes_from_the_sums_file() {
     # The key for arm64 alone does not matter on amd64.
     __resolve amd64 "${base[@]}" SHA256_ASSET_ARM64=app-arm.sha256
     __assert_files app-x64 ""
-    assert_eq "[WARN] [app] app-x64: no checksum published" "$RUN_STDERR"
+    assert_eq "$__LOOKUP"$'\n[WARN] [app] app-x64: no checksum published' "$RUN_STDERR"
 }
 
 test_sums_file_without_a_checksum_is_an_error() {
@@ -824,17 +842,138 @@ test_extra_files() {
     assert_eq $'https://github.com/dl/x.one\nhttps://github.com/dl/x.two\nhttps://github.com/dl/three' \
         "${FILES[EXTRA_URL]}"
     assert_eq $'\n'"$__B"$'\n' "${FILES[EXTRA_SHA256]}"
-    assert_eq $'[WARN] [app] x.one: no checksum published\n[WARN] [app] three: no checksum published' "$RUN_STDERR"
+    assert_eq "$__LOOKUP"$'\n[WARN] [app] x.one: no checksum published\n[WARN] [app] three: no checksum published' "$RUN_STDERR"
 
     # The sums file is read for them too, but only the asset has to be in it.
     __sums sums.txt "$__A  three"
     __resolve amd64 "${base[@]}" SHA256_ASSET=sums.txt
     __assert_files app "$__A"
     assert_eq $'\n'"$__B"$'\n'"$__A" "${FILES[EXTRA_SHA256]}"
-    assert_eq "[WARN] [app] x.one: no checksum published" "$RUN_STDERR"
+    assert_eq "$__LOOKUP"$'\n[WARN] [app] x.one: no checksum published' "$RUN_STDERR"
 
     __resolve amd64 "${base[@]}" ASSET_EXTRA=four
     __assert_unresolved "ASSET_EXTRA=four matches no asset"
+}
+
+test_resolve_finds_what_would_stop_the_install() {
+    local -A FILES
+
+    __setup
+    __assets v1 app.zip="$__A"
+    __resolve amd64 SOURCE=github REPOSITORY=o/app ASSET=app.zip
+    __assert_files app.zip "$__A"
+
+    sed -i 's/^STRATEGY=.*/STRATEGY=deb\nDEB_PACKAGE=app/' "$MP_MODULES/app/module.conf"
+    __resolve_again
+    __assert_unresolved "app.zip is not a .deb file"
+
+    : > "$MOCK_LOG"
+    mock_missing aria2c
+    __resolve_again
+    __assert_unresolved "aria2c is not installed; install it with: sudo apt-get install aria2"
+    assert_not_contains "$(< "$MOCK_LOG")" curl
+}
+
+# Resolves the module app as it is.
+# shellcheck disable=SC2034 # filled through namerefs
+__resolve_again() {
+    local -A config=()
+
+    module_load app config
+    run_cmd source_resolve app config
+    __collect_files
+}
+
+# shellcheck disable=SC2034 # read by the library
+test_which_sources_have_files() {
+    local source
+
+    __setup
+
+    for source in native ppa apt; do
+        MODULE_SOURCE[app]="$source"
+        run_cmd source_has_files app
+        assert_status 1
+    done
+
+    for source in github gitlab; do
+        MODULE_SOURCE[app]="$source"
+        run_cmd source_has_files app
+        assert_status 0
+    done
+}
+
+# Publishes files whose content is their name, and prepares SOURCE_RELEASE as source_resolve does. The first and the
+# last one have a checksum: __prepare_download <version>
+__prepare_download() {
+    local name
+
+    for name in app.deb one two; do
+        printf '%s' "$name" > "$SANDBOX/$name"
+        mock_download "https://example.com/$name" "$SANDBOX/$name"
+    done
+
+    SOURCE_RELEASE=(['app.VERSION']="$1" ['app.URL']=https://example.com/app.deb ['app.FILE']=app.deb
+        ['app.SHA256']="$(sha256sum "$SANDBOX/app.deb" | cut -d' ' -f1)"
+        ['app.EXTRA_URL']=$'https://example.com/one\nhttps://example.com/two' ['app.EXTRA_FILE']=$'one\ntwo'
+        ['app.EXTRA_SHA256']=$'\n'"$(sha256sum "$SANDBOX/two" | cut -d' ' -f1)")
+}
+
+# shellcheck disable=SC2034 # filled through a nameref
+test_download_fills_the_configuration() {
+    local -A config=()
+    local dir="$MP_CACHE_DIR/app/rel_1.0"
+
+    __setup
+    __prepare_download rel/1.0
+    source_download app config
+
+    assert_eq "rel/1.0 $dir $dir/app.deb" "${config[VERSION]} ${config[DOWNLOAD_DIR]} ${config[DOWNLOAD_FILE]}"
+    assert_file "$dir/app.deb" --content app.deb
+    assert_file "$dir/one" --content one
+    assert_file "$dir/two" --content two
+
+    # Resumed only with a checksum (D129).
+    assert_eq "app.deb two" "$(grep '^aria2c.* -c ' "$MOCK_LOG" | sed 's,.*/,,' | paste -sd' ')"
+
+    # The downloads of every version go, and those of other modules stay.
+    mkdir -p -- "$MP_CACHE_DIR/app/0.9" "$MP_CACHE_DIR/other"
+    source_delete_download app
+    assert_no_file "$MP_CACHE_DIR/app"
+    [[ -d "$MP_CACHE_DIR/other" ]]
+    run_cmd source_delete_download app
+    assert_status 0
+}
+
+# shellcheck disable=SC2034 # filled through a nameref
+test_download_errors() {
+    local -A config=()
+
+    __setup
+    run_cmd source_download app config
+    assert_status 0
+    assert_mock_log ""
+
+    __prepare_download 1.0
+    SOURCE_RELEASE['app.SHA256']="$__A"
+    run_cmd source_download app config
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] [app] the download of app.deb is not what the project published"
+    assert_no_file "$MP_CACHE_DIR/app/1.0/app.deb"
+    assert_eq 0 "${#config[@]}"
+
+    __prepare_download 1.0
+    mock_reply aria2c 3 --args "*/one"
+    run_cmd source_download app config
+    assert_status 1
+    assert_contains "$RUN_STDERR" "cannot download https://example.com/one"
+    assert_file "$MP_CACHE_DIR/app/1.0/app.deb"
+
+    rm -r -- "$MP_CACHE_DIR"
+    : > "$MP_CACHE_DIR"
+    run_cmd source_download app config
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[app] cannot create $MP_CACHE_DIR/app/1.0"
 }
 
 run_tests

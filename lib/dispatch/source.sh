@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Finds the installed and the latest version of modules, by their SOURCE. This is the only library that knows which
-# sources exist, so commands never name one. A new source is a library and one line in each `case` here.
+# Finds the installed and the latest version of modules, by their SOURCE, and downloads their files. This is the only
+# library that knows which sources exist, so commands never name one. A new source is a library and one line in each
+# `case` here.
 
 if [[ -n "${__MP_DISPATCH_SOURCE_LOADED:-}" ]]; then
     return 0
@@ -21,8 +22,12 @@ source "$MP_LIB/core/module.sh"
 source "$MP_LIB/core/registry.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/system.sh"
-# shellcheck source=lib/fetch/checksum.sh
+# shellcheck source=/dev/null
+source "$MP_LIB/core/paths.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/fetch/checksum.sh"
+# shellcheck source=lib/fetch/download.sh
+source "$MP_LIB/fetch/download.sh"
 # shellcheck source=lib/fetch/github.sh
 source "$MP_LIB/fetch/github.sh"
 # shellcheck source=lib/fetch/gitlab.sh
@@ -47,6 +52,9 @@ readonly __SOURCE_JOBS=6
 declare -gA SOURCE_STATE=()
 declare -gA SOURCE_INSTALLED=()
 declare -gA SOURCE_LATEST=()
+
+# Results of source_resolve, keyed by <id>.<KEY>; see there.
+declare -gA SOURCE_RELEASE=()
 
 # Recorded packages of the modules of the current source_find_states call, newline-joined, keyed by module ID.
 declare -gA __SOURCE_PACKAGES=()
@@ -243,42 +251,69 @@ source_latest() {
 }
 
 ##
-# source_resolve <id> <config_name> <release_name>
+# source_has_files <id>
 #
-# Finds the files that installing the latest version downloads. Changes nothing. A source whose files APT downloads has
-# none.
+# Checks whether mp downloads files for a module. For native, ppa and apt, APT does.
 #
 # Parameters:
-#   id              Module ID, for errors.
-#   config_name     Associative array filled by module_load, with the placeholders replaced except {VERSION}.
-#   release_name    Associative array to fill, reset first; it stays empty for an APT source:
-#                     VERSION                                The version.
-#                     URL, FILE, SHA256                      The asset for the architecture of the system (D125), its
-#                                                            file name, and its checksum or nothing.
-#                     EXTRA_URL, EXTRA_FILE, EXTRA_SHA256    The same for further files, newline-joined in one order.
+#   id    ID of a module that module_load_all or resolve_load has loaded.
 #
 # Returns:
-#   1 when the version or a file cannot be found, or there is none for this architecture (logged).
+#   1 when it does not.
 #
-# shellcheck disable=SC2034,SC2178 # files_ref fills the caller's array
+source_has_files() {
+    [[ "${MODULE_SOURCE[$1]}" != @(native|ppa|apt) ]]
+}
+
+##
+# source_resolve <id> <config_name>
+#
+# Finds the files that installing the latest version downloads, and keeps them for source_download, so that it takes
+# what the user confirmed. Also checks what would otherwise fail after the confirmation: that aria2c is installed, and
+# that the strategy can install the file. Changes nothing. A source whose files APT downloads has none.
+#
+# Parameters:
+#   id             Module ID.
+#   config_name    Associative array filled by module_load, with the placeholders replaced except {VERSION}.
+#
+# Results (library-owned; callers must not modify them):
+#   SOURCE_RELEASE    Keyed by <id>.<KEY>. The entries of this module are replaced; it has none for an APT source and
+#                     after a failure. The keys are:
+#                       VERSION                                The version.
+#                       URL, FILE, SHA256                      The asset for the architecture of the system (D125), its
+#                                                              file name, and its checksum or nothing.
+#                       EXTRA_URL, EXTRA_FILE, EXTRA_SHA256    The same for further files, newline-joined in one order.
+#
+# Returns:
+#   1 when the version or a file cannot be found, there is none for this architecture, or it cannot be installed
+#     (logged).
+#
+# shellcheck disable=SC2178 # _found is an array only in source_find_states
 source_resolve() {
     local module_id="$1"
     local -n config_ref="$2"
-    local -n files_ref="$3"
 
+    # shellcheck disable=SC2034 # filled and read through namerefs
     local -A source_release
     local resolve_asset
     local resolve_sums
+    local _key
     local _found=1
 
-    files_ref=()
+    for _key in VERSION URL FILE SHA256 EXTRA_URL EXTRA_FILE EXTRA_SHA256; do
+        unset 'SOURCE_RELEASE[$module_id.$_key]'
+    done
 
     case "${config_ref[SOURCE]}" in
         native | ppa | apt) return 0 ;;
     esac
 
     source_check "$module_id" "${config_ref[SOURCE]}" || return 1
+    download_require "$module_id" || return 1
     __source_find_keys "$module_id" "$2" resolve_asset resolve_sums || return 1
+
+    # mp install shows nothing else until the plan, and a slow server takes a while.
+    log_info "[$module_id] looking up the latest release"
 
     case "${config_ref[SOURCE]}" in
         github) github_latest_release "${config_ref[REPOSITORY]}" source_release || _found=0 ;;
@@ -291,7 +326,106 @@ source_resolve() {
         return 1
     fi
 
-    __source_fill_files "$module_id" "$2" source_release "$resolve_asset" "$resolve_sums" "$3"
+    __source_fill_files "$module_id" "$2" source_release "$resolve_asset" "$resolve_sums"
+}
+
+##
+# source_download <id> <config_name>
+#
+# Downloads and verifies the files that source_resolve found, into the cache. Does nothing for a source without files. A
+# file that is complete there already is not downloaded again when it has a checksum. After a failure, the files stay
+# for the next run (D26).
+#
+# Parameters:
+#   id             ID of a module after source_resolve.
+#   config_name    Associative array filled by module_load. It gets VERSION, DOWNLOAD_DIR and DOWNLOAD_FILE, the path of
+#                  the asset. module.conf cannot have these keys.
+#
+# Returns:
+#   1 when a file cannot be downloaded or has another checksum (logged).
+#
+# shellcheck disable=SC2034 # config_ref fills the caller's array
+source_download() {
+    local module_id="$1"
+    local -n config_ref="$2"
+
+    local -a _urls
+    local -a _files
+    local -a _sums
+    local -a _more
+    local -a _resume
+    local _version="${SOURCE_RELEASE[$module_id.VERSION]:-}"
+    local _dir
+    local _index
+
+    if [[ -z "$_version" ]]; then
+        return 0
+    fi
+
+    _urls=("${SOURCE_RELEASE[$module_id.URL]}")
+    _files=("${SOURCE_RELEASE[$module_id.FILE]}")
+    _sums=("${SOURCE_RELEASE[$module_id.SHA256]}")
+
+    if [[ -n "${SOURCE_RELEASE[$module_id.EXTRA_URL]:-}" ]]; then
+        mapfile -t _more <<< "${SOURCE_RELEASE[$module_id.EXTRA_URL]}"
+        _urls+=("${_more[@]}")
+        mapfile -t _more <<< "${SOURCE_RELEASE[$module_id.EXTRA_FILE]}"
+        _files+=("${_more[@]}")
+        mapfile -t _more <<< "${SOURCE_RELEASE[$module_id.EXTRA_SHA256]}"
+        _sums+=("${_more[@]}")
+    fi
+
+    # A tag may hold a slash.
+    _dir="$(mp_cache_dir)" || return 1
+    _dir+="/$module_id/${_version//\//_}"
+
+    if ! mkdir -p -- "$_dir"; then
+        log_error "[$module_id] cannot create $_dir"
+
+        return 1
+    fi
+
+    for _index in "${!_files[@]}"; do
+        _resume=()
+
+        if [[ -n "${_sums[_index]}" ]]; then
+            _resume=(--resume)
+        fi
+
+        download_file "$module_id" "${_urls[_index]}" "$_dir" "${_files[_index]}" "${_resume[@]}" || return 1
+
+        if [[ -n "${_sums[_index]}" ]] && ! checksum_verify "$_dir/${_files[_index]}" "${_sums[_index]}"; then
+            log_error "[$module_id] the download of ${_files[_index]} is not what the project published"
+
+            return 1
+        fi
+    done
+
+    config_ref[VERSION]="$_version"
+    config_ref[DOWNLOAD_DIR]="$_dir"
+    config_ref[DOWNLOAD_FILE]="$_dir/${_files[0]}"
+}
+
+##
+# source_delete_download <id>
+#
+# Deletes the downloads of a module, also those of other versions that an earlier run left. Never fails: the module is
+# installed by then, so a file that cannot be deleted is a warning.
+#
+# Parameters:
+#   id    Module ID.
+#
+source_delete_download() {
+    local module_id="$1"
+
+    local dir
+
+    dir="$(mp_cache_dir)" || return 0
+    dir+="/${module_id:?}"
+
+    if ! rm -rf -- "$dir"; then
+        log_warn "[$module_id] cannot delete $dir"
+    fi
 }
 
 ##
@@ -779,12 +913,13 @@ __source_find_keys() {
 }
 
 ##
-# __source_fill_files <id> <config_name> <release_name> <asset_key> <sums_key> <files_name>
+# __source_fill_files <id> <config_name> <release_name> <asset_key> <sums_key>
 #
-# Finds the assets of a release for source_resolve, and their checksums.
+# Finds the assets of a release and their checksums, and fills SOURCE_RELEASE.
 #
 # Returns:
-#   1 when a file or a checksum that the module relies on cannot be found (logged).
+#   1 when a file or a checksum that the module relies on cannot be found, or the strategy cannot install the asset
+#     (logged).
 #
 # shellcheck disable=SC2034,SC2153,SC2178 # the namerefs read and fill the caller's arrays
 __source_fill_files() {
@@ -794,7 +929,6 @@ __source_fill_files() {
     local _release_name="$3"
     local _asset_key="$4"
     local _sums_key="$5"
-    local -n files_ref="$6"
 
     # The asset comes first, then the extra files.
     local -a asset_globs=("${config_ref[$_asset_key]}")
@@ -824,6 +958,8 @@ __source_fill_files() {
         fi
     done
 
+    strategy_check_file "$module_id" "${config_ref[STRATEGY]}" "${_files[0]}" || return 1
+
     # Not read when GitHub has every checksum itself.
     if [[ -n "$_sums_key" ]] && (( _unchecked )); then
         __source_match_asset "$module_id" "$_sums_key" "${config_ref[$_sums_key]}" "$_release_name" found_asset \
@@ -852,18 +988,16 @@ __source_fill_files() {
         fi
     done
 
-    files_ref=(
-        [VERSION]="${release_ref[VERSION]}"
-        [URL]="${_urls[0]}"
-        [FILE]="${_files[0]}"
-        [SHA256]="${_sums[0]}"
-    )
+    SOURCE_RELEASE[$module_id.VERSION]="${release_ref[VERSION]}"
+    SOURCE_RELEASE[$module_id.URL]="${_urls[0]}"
+    SOURCE_RELEASE[$module_id.FILE]="${_files[0]}"
+    SOURCE_RELEASE[$module_id.SHA256]="${_sums[0]}"
 
     if (( ${#_files[@]} > 1 )); then
         local IFS=$'\n'
-        files_ref[EXTRA_URL]="${_urls[*]:1}"
-        files_ref[EXTRA_FILE]="${_files[*]:1}"
-        files_ref[EXTRA_SHA256]="${_sums[*]:1}"
+        SOURCE_RELEASE[$module_id.EXTRA_URL]="${_urls[*]:1}"
+        SOURCE_RELEASE[$module_id.EXTRA_FILE]="${_files[*]:1}"
+        SOURCE_RELEASE[$module_id.EXTRA_SHA256]="${_sums[*]:1}"
     fi
 }
 
