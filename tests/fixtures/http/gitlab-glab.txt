@@ -1,0 +1,31 @@
+HTTP/2 302 
+location: /api/v4/projects/34675721/releases/v1.141.0
+
+HTTP/2 200 
+content-type: application/json
+ratelimit-remaining: 498
+
+{
+  "name": "v1.141.0",
+  "tag_name": "v1.141.0",
+  "assets": {
+    "count": 7,
+    "sources": [{ "format": "zip", "url": "https://gitlab.com/gitlab-org/cli/-/archive/v1.141.0/cli-v1.141.0.zip" }],
+    "links": [
+      {
+        "name": "Debian package, amd64",
+        "url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/1%2E141%2E0/glab_1%2E141%2E0_linux_amd64%2Edeb",
+        "direct_asset_url": "https://gitlab.com/gitlab-org/cli/-/releases/v1.141.0/downloads/glab_1.141.0_linux_amd64.deb"
+      },
+      {
+        "name": "glab_1.141.0_linux_arm64.deb",
+        "url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/1%2E141%2E0/glab_1%2E141%2E0_linux_arm64%2Edeb"
+      },
+      {
+        "name": "checksums.txt",
+        "url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/1%2E141%2E0/checksums%2Etxt",
+        "direct_asset_url": "https://gitlab.com/gitlab-org/cli/-/releases/v1.141.0/downloads/checksums.txt"
+      }
+    ]
+  }
+}
