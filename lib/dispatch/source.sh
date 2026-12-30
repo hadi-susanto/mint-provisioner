@@ -19,10 +19,16 @@ source "$MP_LIB/core/log.sh"
 source "$MP_LIB/core/module.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/system.sh"
+# shellcheck source=lib/fetch/checksum.sh
+source "$MP_LIB/fetch/checksum.sh"
 # shellcheck source=lib/fetch/github.sh
 source "$MP_LIB/fetch/github.sh"
 # shellcheck source=lib/fetch/gitlab.sh
 source "$MP_LIB/fetch/gitlab.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/fetch/http.sh"
 # shellcheck source=lib/pkg/apt.sh
 source "$MP_LIB/pkg/apt.sh"
 # shellcheck source=/dev/null
@@ -234,6 +240,58 @@ source_latest() {
     fi
 
     result_ref="$found_version"
+}
+
+##
+# source_resolve <id> <config_name> <release_name>
+#
+# Finds the files that installing the latest version downloads. Changes nothing. A source whose files APT downloads has
+# none.
+#
+# Parameters:
+#   id              Module ID, for errors.
+#   config_name     Associative array filled by module_load, with the placeholders replaced except {VERSION}.
+#   release_name    Associative array to fill, reset first; it stays empty for an APT source:
+#                     VERSION                                The version.
+#                     URL, FILE, SHA256                      The asset for the architecture of the system (D125), its
+#                                                            file name, and its checksum or nothing.
+#                     EXTRA_URL, EXTRA_FILE, EXTRA_SHA256    The same for further files, newline-joined in one order.
+#
+# Returns:
+#   1 when the version or a file cannot be found, or there is none for this architecture (logged).
+#
+# shellcheck disable=SC2034,SC2178 # files_ref fills the caller's array
+source_resolve() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local -n files_ref="$3"
+
+    local -A source_release
+    local resolve_asset
+    local resolve_sums
+    local _found=1
+
+    files_ref=()
+
+    case "${config_ref[SOURCE]}" in
+        native | ppa | apt) return 0 ;;
+    esac
+
+    source_check "$module_id" "${config_ref[SOURCE]}" || return 1
+    __source_find_keys "$module_id" "$2" resolve_asset resolve_sums || return 1
+
+    case "${config_ref[SOURCE]}" in
+        github) github_latest_release "${config_ref[REPOSITORY]}" source_release || _found=0 ;;
+        gitlab) gitlab_latest_release "${config_ref[REPOSITORY]}" source_release || _found=0 ;;
+    esac
+
+    if (( ! _found )); then
+        log_error "[$module_id] cannot find the latest version"
+
+        return 1
+    fi
+
+    __source_fill_files "$module_id" "$2" source_release "$resolve_asset" "$resolve_sums" "$3"
 }
 
 ##
@@ -674,4 +732,242 @@ __source_take() {
     read -r index < "$__SOURCE_WORK_DIR/next" || return 1
     printf '%s\n' "$(( index + 1 ))" > "$__SOURCE_WORK_DIR/next" || return 1
     printf '%s\n' "$index"
+}
+
+##
+# __source_find_keys <id> <config_name> <asset_name> <sums_name>
+#
+# Fills two variables with the keys of module.conf that name the asset and the sums file for the architecture of the
+# system. The second one is empty when the module has no sums file.
+#
+# Returns:
+#   1 when the module has no asset for it (logged).
+#
+# shellcheck disable=SC2034,SC2178 # config_ref is a nameref, and the others fill the caller's variables
+__source_find_keys() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local -n asset_ref="$3"
+    local -n sums_ref="$4"
+
+    local source_architecture
+    local _key
+
+    system_architecture source_architecture || return 1
+    asset_ref=""
+    sums_ref=""
+
+    case "$source_architecture" in
+        amd64) asset_ref=ASSET ;;
+        arm64) asset_ref=ASSET_ARM64 ;;
+    esac
+
+    if [[ -z "$asset_ref" || -z "${config_ref[$asset_ref]:-}" ]]; then
+        log_error "[$module_id] is not available for $source_architecture"
+
+        return 1
+    fi
+
+    # Most projects have one sums file for all architectures.
+    for _key in "SHA256_$asset_ref" SHA256_ASSET; do
+        if [[ -n "${config_ref[$_key]:-}" ]]; then
+            sums_ref="$_key"
+
+            return 0
+        fi
+    done
+}
+
+##
+# __source_fill_files <id> <config_name> <release_name> <asset_key> <sums_key> <files_name>
+#
+# Finds the assets of a release for source_resolve, and their checksums.
+#
+# Returns:
+#   1 when a file or a checksum that the module relies on cannot be found (logged).
+#
+# shellcheck disable=SC2034,SC2153,SC2178 # the namerefs read and fill the caller's arrays
+__source_fill_files() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local -n release_ref="$3"
+    local _release_name="$3"
+    local _asset_key="$4"
+    local _sums_key="$5"
+    local -n files_ref="$6"
+
+    # The asset comes first, then the extra files.
+    local -a asset_globs=("${config_ref[$_asset_key]}")
+    local -a _files=()
+    local -a _urls=()
+    local -a _sums=()
+    local -a found_asset
+    local sums_text=""
+    local found_sum
+    local _key="$_asset_key"
+    local _index
+    local _unchecked=0
+
+    if [[ -n "${config_ref[ASSET_EXTRA]:-}" ]]; then
+        mapfile -t -O 1 asset_globs <<< "${config_ref[ASSET_EXTRA]}"
+    fi
+
+    for _index in "${!asset_globs[@]}"; do
+        __source_match_asset "$module_id" "$_key" "${asset_globs[_index]}" "$_release_name" found_asset || return 1
+        _files+=("${found_asset[0]}")
+        _urls+=("${found_asset[1]}")
+        _sums+=("${found_asset[2]}")
+        _key=ASSET_EXTRA
+
+        if [[ -z "${found_asset[2]}" ]]; then
+            _unchecked=1
+        fi
+    done
+
+    # Not read when GitHub has every checksum itself.
+    if [[ -n "$_sums_key" ]] && (( _unchecked )); then
+        __source_match_asset "$module_id" "$_sums_key" "${config_ref[$_sums_key]}" "$_release_name" found_asset \
+            || return 1
+
+        if ! http_get "${found_asset[1]}" sums_text; then
+            log_error "[$module_id] cannot read the checksums in ${found_asset[0]}"
+
+            return 1
+        fi
+    fi
+
+    for _index in "${!_files[@]}"; do
+        if [[ -n "${_sums[_index]}" ]]; then
+            continue
+        fi
+
+        if checksum_from_sums "$sums_text" "${_files[_index]}" found_sum; then
+            _sums[_index]="$found_sum"
+        elif [[ -n "$_sums_key" ]] && (( _index == 0 )); then
+            log_error "[$module_id] ${found_asset[0]} has no checksum of ${_files[0]}"
+
+            return 1
+        else
+            log_warn "[$module_id] ${_files[_index]}: no checksum published"
+        fi
+    done
+
+    files_ref=(
+        [VERSION]="${release_ref[VERSION]}"
+        [URL]="${_urls[0]}"
+        [FILE]="${_files[0]}"
+        [SHA256]="${_sums[0]}"
+    )
+
+    if (( ${#_files[@]} > 1 )); then
+        local IFS=$'\n'
+        files_ref[EXTRA_URL]="${_urls[*]:1}"
+        files_ref[EXTRA_FILE]="${_files[*]:1}"
+        files_ref[EXTRA_SHA256]="${_sums[*]:1}"
+    fi
+}
+
+##
+# __source_match_asset <id> <key> <glob> <release_name> <result_name>
+#
+# Finds the one asset of a release that a glob matches (D27).
+#
+# Parameters:
+#   id              Module ID, for errors.
+#   key             Key of module.conf that has the glob, for errors.
+#   glob            Glob for the file name, which may contain {VERSION}.
+#   release_name    Associative array filled by github_latest_release or gitlab_latest_release.
+#   result_name     Indexed array to fill, reset first: file name, URL, and SHA256 checksum or nothing.
+#
+# Returns:
+#   1 when no asset or more than one matches, or its name cannot be a file name (logged).
+#
+# shellcheck disable=SC2034,SC2178 # release_ref is a nameref, and match_ref fills the caller's array
+__source_match_asset() {
+    local module_id="$1"
+    local _key="$2"
+    local _glob="$3"
+    local -n release_ref="$4"
+    local -n match_ref="$5"
+
+    local -a _all=()
+    local -a _matches=()
+    local _version="${release_ref[VERSION]}"
+    local _pattern
+    local _char
+    local _name
+    local _url
+    local _digest
+    local found_names
+
+    match_ref=()
+
+    # The version is text, not a part of the glob.
+    # shellcheck disable=SC1003 # a backslash, not an escaped quote
+    for _char in '\' '*' '?' '[' ']' '(' ')' '|'; do
+        _version="${_version//"$_char"/"\\$_char"}"
+    done
+
+    _pattern="${_glob//"{VERSION}"/"$_version"}"
+
+    while IFS=$'\t' read -r _name _url _digest; do
+        [[ -n "$_url" ]] || continue
+        _all+=("$_name")
+
+        # shellcheck disable=SC2053 # a glob
+        if [[ "$_name" == $_pattern ]]; then
+            _matches+=("$_name")
+            match_ref=("$_name" "$_url" "")
+
+            if [[ "$_digest" =~ ^sha256:([0-9a-f]{64})$ ]]; then
+                match_ref[2]="${BASH_REMATCH[1]}"
+            fi
+        fi
+    done <<< "${release_ref[ASSETS]}"
+
+    if (( ${#_matches[@]} == 0 )); then
+        match_ref=()
+        __source_join_names found_names "${_all[@]}"
+        log_error "[$module_id] $_key=$_glob matches no asset of the release ${release_ref[TAG]}, which has:" \
+            "${found_names:-none}"
+
+        return 1
+    fi
+
+    if (( ${#_matches[@]} > 1 )); then
+        match_ref=()
+        __source_join_names found_names "${_matches[@]}"
+        log_error "[$module_id] $_key=$_glob matches ${#_matches[@]} assets of the release ${release_ref[TAG]}:" \
+            "$found_names"
+
+        return 1
+    fi
+
+    # It becomes a path in the cache.
+    if [[ "${match_ref[0]}" == @(.|..) || "${match_ref[0]}" == *[/[:cntrl:]]* ]]; then
+        log_error "[$module_id] the release ${release_ref[TAG]} has an asset whose name is not a file name"
+        match_ref=()
+
+        return 1
+    fi
+}
+
+# Joins the first 20 names for a message: __source_join_names <result_name> [<name>...]
+# shellcheck disable=SC2034,SC2178 # list_ref fills the caller's variable
+__source_join_names() {
+    local -n list_ref="$1"
+    shift
+
+    local _list=""
+
+    if (( $# > 0 )); then
+        printf -v _list '%s, ' "${@:1:20}"
+        _list="${_list%, }"
+    fi
+
+    if (( $# > 20 )); then
+        _list+=" and $(( $# - 20 )) more"
+    fi
+
+    list_ref="$_list"
 }

@@ -587,4 +587,254 @@ test_progress_only_on_a_terminal() {
     assert_eq "" "$RUN_STDERR"
 }
 
+readonly __A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+readonly __B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
+# Publishes a GitHub release of o/app: __assets <tag> [<name>[=<checksum>]...]
+__assets() {
+    local tag="$1"
+    shift
+
+    mock_reply curl 0 --args "*-- https://api.github.com/repos/o/app/releases/latest" \
+        --stdout $'HTTP/2 200 \r\n\r\n'"$(jq -n --arg tag "$tag" '{ tag_name: $tag, assets: [$ARGS.positional[]
+            | capture("^(?<name>[^=]*)(=(?<sum>.*))?$"; "s")
+            | { name, digest: (if .sum then "sha256:" + .sum else null end),
+                browser_download_url: ("https://github.com/dl/" + .name) }] }' --args "$@")"
+}
+
+# Publishes the content of a sums file: __sums <name> <text>
+__sums() {
+    mock_reply curl 0 --args "*-- https://github.com/dl/$1" --stdout $'HTTP/2 200 \r\n\r\n'"$2"
+}
+
+# Resolves the module app with these lines in its module.conf: __resolve <architecture> <line>...
+# shellcheck disable=SC2034 # filled through namerefs
+__resolve() {
+    local architecture="$1"
+    shift
+
+    local -A config=()
+
+    FILES=([OLD]=1)
+    __SYSTEM_ARCHITECTURE=""
+    mock_reply dpkg 0 --args "--print-architecture" --stdout "$architecture"$'\n'
+    mkdir -p -- "$MP_MODULES/app"
+    printf '%s\n' NAME=x DESCRIPTION=x CATEGORY=cli STRATEGY=archive "$@" > "$MP_MODULES/app/module.conf"
+    module_load app config
+    run_cmd source_resolve app config FILES
+}
+
+# Checks the result: __assert_files <file> <checksum>
+__assert_files() {
+    assert_status 0
+    assert_eq "$1|https://github.com/dl/$1|$2" "${FILES[FILE]}|${FILES[URL]}|${FILES[SHA256]}"
+}
+
+# Checks that nothing was resolved, for this reason: __assert_unresolved <text>
+__assert_unresolved() {
+    assert_status 1
+    assert_eq 0 "${#FILES[@]}"
+    assert_contains "$RUN_STDERR" "[app] $1"
+}
+
+# shellcheck disable=SC2034 # filled through a nameref
+test_resolve_has_nothing_to_do_for_apt() {
+    local -A FILES=([OLD]=1)
+    local -A config=([SOURCE]=native [PACKAGE]=app)
+
+    __setup
+    run_cmd source_resolve app config FILES
+    assert_status 0
+    assert_eq 0 "${#FILES[@]}"
+    assert_mock_log ""
+
+    config[SOURCE]=pypi
+    run_cmd source_resolve app config FILES
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[app] source pypi is not supported yet"
+}
+
+test_resolve_github_asset() {
+    local -A FILES
+    local base=(SOURCE=github REPOSITORY=o/app)
+
+    __setup
+    __assets v1.2 app_1.2_amd64.deb="$__A" app_1.2_arm64.deb="$__B" app_1.3_amd64.deb="$__B"
+
+    __resolve amd64 "${base[@]}" 'ASSET=app_{VERSION}_amd64.deb'
+    __assert_files app_1.2_amd64.deb "$__A"
+    assert_eq 1.2 "${FILES[VERSION]}"
+    assert_eq "FILE SHA256 URL VERSION" "$(printf '%s\n' "${!FILES[@]}" | sort | paste -sd' ')"
+    assert_eq "" "$RUN_STDERR"
+}
+
+test_resolve_gitlab_asset() {
+    local -A FILES
+
+    __setup
+    mock_http https://gitlab.com/api/v4/projects/o%2Fapp/releases/permalink/latest 0 gitlab-glab.txt
+    mock_reply curl 0 --args "*/downloads/checksums.txt" \
+        --stdout $'HTTP/2 200 \r\n\r\n'"$__A  glab_1.141.0_linux_amd64.deb"$'\n'"$__B  glab_1.141.0_linux_arm64.deb"
+
+    __resolve arm64 SOURCE=gitlab REPOSITORY=o/app 'ASSET=*_linux_amd64.deb' 'ASSET_ARM64=*_linux_arm64.deb' \
+        SHA256_ASSET=checksums.txt
+    assert_status 0
+    assert_eq "glab_1.141.0_linux_arm64.deb|$__B" "${FILES[FILE]}|${FILES[SHA256]}"
+    assert_contains "${FILES[URL]}" "glab_1%2E141%2E0_linux_arm64%2Edeb"
+}
+
+# shellcheck disable=SC2034 # read through a nameref
+test_resolve_picks_the_architecture() {
+    local -A FILES
+    local -A config=([SOURCE]=github [REPOSITORY]=o/app [ASSET]=app)
+    local base=(SOURCE=github REPOSITORY=o/app 'ASSET=*x86_64*')
+
+    __setup
+    __assets v1 app-x86_64="$__A" app-aarch64="$__B"
+
+    __resolve amd64 "${base[@]}" 'ASSET_ARM64=*aarch64'
+    __assert_files app-x86_64 "$__A"
+    __resolve arm64 "${base[@]}" 'ASSET_ARM64=*aarch64'
+    __assert_files app-aarch64 "$__B"
+
+    # Never the file of another architecture, and nothing is looked up.
+    : > "$MOCK_LOG"
+    __resolve arm64 "${base[@]}"
+    __assert_unresolved "is not available for arm64"
+    __resolve armhf "${base[@]}" 'ASSET_ARM64=*aarch64'
+    __assert_unresolved "is not available for armhf"
+    assert_not_contains "$(< "$MOCK_LOG")" "curl"
+
+    mock_reply dpkg 1
+    __SYSTEM_ARCHITECTURE=""
+    run_cmd source_resolve app config FILES
+    assert_status 1
+    assert_eq "[ERR ] cannot find the architecture of the system" "$RUN_STDERR"
+}
+
+test_asset_must_match_exactly_once() {
+    local -A FILES
+    local base=(SOURCE=github REPOSITORY=o/app)
+    local -a many
+
+    __setup
+    __assets v1 app.deb="$__A" app.rpm="$__A"
+
+    __resolve amd64 "${base[@]}" 'ASSET=*.zip'
+    __assert_unresolved "ASSET=*.zip matches no asset of the release v1, which has: app.deb, app.rpm"
+    __resolve amd64 "${base[@]}" 'ASSET=app.*'
+    __assert_unresolved "ASSET=app.* matches 2 assets of the release v1: app.deb, app.rpm"
+    __resolve amd64 "${base[@]}" ASSET=app
+    __assert_unresolved "ASSET=app matches no asset"
+
+    __assets v1
+    __resolve amd64 "${base[@]}" ASSET=app
+    __assert_unresolved "ASSET=app matches no asset of the release v1, which has: none"
+
+    mapfile -t many < <(seq -f 'file%g' 25)
+    __assets v1 "${many[@]}"
+    __resolve amd64 "${base[@]}" ASSET=app
+    __assert_unresolved "ASSET=app matches no asset"
+    assert_contains "$RUN_STDERR" "file19, file20 and 5 more"
+}
+
+test_version_is_text_in_the_glob() {
+    local -A FILES
+
+    __setup
+    __assets 'v1[2]*' 'app-1[2]*.deb'="$__A" app-12x.deb="$__B"
+    __resolve amd64 SOURCE=github REPOSITORY=o/app 'ASSET=app-{VERSION}.deb'
+    __assert_files 'app-1[2]*.deb' "$__A"
+}
+
+test_asset_names_that_are_no_file_names() {
+    local -A FILES
+    local name
+
+    __setup
+
+    for name in ../app .. a/b $'a\eb'; do
+        __assets v1 "$name=$__A"
+        __resolve amd64 SOURCE=github REPOSITORY=o/app 'ASSET=*'
+        __assert_unresolved "the release v1 has an asset whose name is not a file name"
+    done
+}
+
+test_checksum_comes_from_the_digest_first() {
+    local -A FILES
+
+    __setup
+    __assets v1 app="$__A" sums.txt
+    # The sums file has no reply, so reading it would fail the test.
+    __resolve amd64 SOURCE=github REPOSITORY=o/app ASSET=app SHA256_ASSET=sums.txt
+    __assert_files app "$__A"
+}
+
+test_checksum_comes_from_the_sums_file() {
+    local -A FILES
+    local base=(SOURCE=github REPOSITORY=o/app ASSET=app-x64 ASSET_ARM64=app-arm)
+
+    __setup
+    __assets v1 app-x64 app-arm sums-1.txt app-arm.sha256
+    __sums sums-1.txt "$__A  app-x64"$'\n'"$__B  app-arm"
+    __sums app-arm.sha256 "$__A"
+
+    __resolve amd64 "${base[@]}" 'SHA256_ASSET=sums-{VERSION}.txt' SHA256_ASSET_ARM64=app-arm.sha256
+    __assert_files app-x64 "$__A"
+    __resolve arm64 "${base[@]}" 'SHA256_ASSET=sums-{VERSION}.txt'
+    __assert_files app-arm "$__B"
+    __resolve arm64 "${base[@]}" 'SHA256_ASSET=sums-{VERSION}.txt' SHA256_ASSET_ARM64=app-arm.sha256
+    __assert_files app-arm "$__A"
+
+    # The key for arm64 alone does not matter on amd64.
+    __resolve amd64 "${base[@]}" SHA256_ASSET_ARM64=app-arm.sha256
+    __assert_files app-x64 ""
+    assert_eq "[WARN] [app] app-x64: no checksum published" "$RUN_STDERR"
+}
+
+test_sums_file_without_a_checksum_is_an_error() {
+    local -A FILES
+    local base=(SOURCE=github REPOSITORY=o/app ASSET=app SHA256_ASSET=sums.txt)
+
+    __setup
+    __assets v1 app sums.txt
+    __sums sums.txt "$__A  other"
+    __resolve amd64 "${base[@]}"
+    __assert_unresolved "sums.txt has no checksum of app"
+
+    mock_reply curl 22 --args "*/dl/sums.txt"
+    __resolve amd64 "${base[@]}"
+    __assert_unresolved "cannot read the checksums in sums.txt"
+
+    __assets v1 app
+    __resolve amd64 "${base[@]}"
+    __assert_unresolved "SHA256_ASSET=sums.txt matches no asset"
+}
+
+test_extra_files() {
+    local -A FILES
+    local base=(SOURCE=github REPOSITORY=o/app ASSET=app 'ASSET_EXTRA=*.one' 'ASSET_EXTRA=*.two' ASSET_EXTRA=three)
+
+    __setup
+    __assets v1 app="$__A" x.one x.two="$__B" three sums.txt
+
+    __resolve amd64 "${base[@]}"
+    __assert_files app "$__A"
+    assert_eq $'x.one\nx.two\nthree' "${FILES[EXTRA_FILE]}"
+    assert_eq $'https://github.com/dl/x.one\nhttps://github.com/dl/x.two\nhttps://github.com/dl/three' \
+        "${FILES[EXTRA_URL]}"
+    assert_eq $'\n'"$__B"$'\n' "${FILES[EXTRA_SHA256]}"
+    assert_eq $'[WARN] [app] x.one: no checksum published\n[WARN] [app] three: no checksum published' "$RUN_STDERR"
+
+    # The sums file is read for them too, but only the asset has to be in it.
+    __sums sums.txt "$__A  three"
+    __resolve amd64 "${base[@]}" SHA256_ASSET=sums.txt
+    __assert_files app "$__A"
+    assert_eq $'\n'"$__B"$'\n'"$__A" "${FILES[EXTRA_SHA256]}"
+    assert_eq "[WARN] [app] x.one: no checksum published" "$RUN_STDERR"
+
+    __resolve amd64 "${base[@]}" ASSET_EXTRA=four
+    __assert_unresolved "ASSET_EXTRA=four matches no asset"
+}
+
 run_tests
