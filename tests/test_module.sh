@@ -239,6 +239,28 @@ test_load_checks_the_component_of_a_repository() {
     done
 }
 
+test_load_checks_the_name_of_a_binary() {
+    __setup
+    local -A config
+    local name
+    local lines=$'NAME=tool\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=binary\nREPOSITORY=o/r\nASSET=a\n'
+
+    for name in bin/yq ../yq .. .yq -yq "y q"; do
+        __write_module tool "${lines}BIN_NAME=\"$name\""$'\n'
+        __assert_invalid tool "[tool] module.conf: BIN_NAME must be a file name"
+    done
+
+    # The answer decides about the last one, so binary_check_install checks it.
+    for name in yq kubectl-convert g++ yq_4.1 "{CHANNEL}"; do
+        __write_module tool "${lines}BIN_NAME=\"$name\""$'\n'
+        run_cmd module_load tool config
+        assert_status 0
+    done
+
+    __write_module tool "${lines}BIN_NAME=yq"$'\nASSET_EXTRA=x\n'
+    __assert_invalid tool "[tool] module.conf: key ASSET_EXTRA is not valid with SOURCE=github STRATEGY=binary"
+}
+
 # Writes a module with a repository and loads it: __load_repository <source> <repository>
 __load_repository() {
     __write_module tool "NAME=tool

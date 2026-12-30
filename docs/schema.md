@@ -105,7 +105,7 @@ that GitHub publishes for an asset is used first, so most modules need no `SHA25
 | `ASSET_ARM64` | | | As `ASSET`, for arm64. Without it, the module cannot be installed there |
 | `SHA256_ASSET` | | | Glob of the release asset with the SHA256 checksum: a list such as `SHA256SUMS`, or a file for `ASSET` alone. When it is set, a missing checksum fails the module |
 | `SHA256_ASSET_ARM64` | | | As `SHA256_ASSET`, for arm64; only needed when `SHA256_ASSET` does not list `ASSET_ARM64` |
-| `ASSET_EXTRA` | | yes | Glob of another release asset to download with `ASSET` |
+| `ASSET_EXTRA` | | yes | Glob of another release asset to download with `ASSET`; not valid with `STRATEGY=binary` |
 
 ### `gitlab`
 
@@ -184,11 +184,13 @@ commands, writes a desktop entry; upgrades by a staged extract and a directory s
 
 ### `binary`
 
-Status: phase 03. Valid sources: `github`, `gitlab`, `external`. Places a single executable and links it.
+Valid sources: `github`, `gitlab`, `external`. For a release whose only download is the program itself (D131): installs
+it into its own folder and links it into the bin folder. An archive or a compressed file is refused; use `archive` for a
+program inside one, and `script` for a program that needs more downloads.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
-| `BIN_NAME` | yes | | Link name; the file is installed as `MP_INSTALL_DIR/<id>/<BIN_NAME>` |
+| `BIN_NAME` | yes | | Link name; the file is installed as `MP_INSTALL_DIR/<id>/<BIN_NAME>`. A file name of letters, digits, `.`, `_`, `+` and `-`, starting with a letter or digit |
 
 ### `pipx`
 
