@@ -46,7 +46,8 @@ hook_exists() {
 # Parameters:
 #   id          Module ID.
 #   action      Value of MP_ACTION: install, upgrade, remove, choices or detect.
-#   env_name    Associative array to fill, reset first. Every path in it is absolute.
+#   env_name    Associative array to fill, reset first. Every path in it is absolute. MP_VERSION and MP_DOWNLOAD_DIR
+#               are empty; the caller sets them after a download.
 #   --purge     Sets MP_PURGE to 1.
 #
 # Returns:
@@ -99,6 +100,8 @@ hook_env() {
         [MP_ID]="$module_id"
         [MP_ACTION]="$_action"
         [MP_PURGE]="$_purge"
+        [MP_VERSION]=""
+        [MP_DOWNLOAD_DIR]=""
         [MP_LIB]="$(__hook_absolute "$MP_LIB")"
         [MP_MODULE_DIR]="$(__hook_absolute "$MP_MODULES/$module_id")"
         [MP_WORK_DIR]="${__HOOKS_WORK_DIRS[$module_id]}"

@@ -11,7 +11,8 @@ __hook() {
 }
 
 # shellcheck disable=SC2016 # expanded by the hook
-readonly __PRINT_ENV='for name in MP_ID MP_ACTION MP_PURGE MP_LIB MP_MODULE_DIR MP_INSTALL_DIR MP_BIN_DIR MP_SYSTEM_ROOT; do
+readonly __PRINT_ENV='for name in MP_ID MP_ACTION MP_PURGE MP_VERSION MP_DOWNLOAD_DIR MP_LIB MP_MODULE_DIR MP_INSTALL_DIR \
+    MP_BIN_DIR MP_SYSTEM_ROOT; do
     printf "%s=%s\n" "$name" "${!name}"
 done
 [[ "$PWD" == "$MP_WORK_DIR" ]] && echo in-work-dir'
@@ -43,6 +44,8 @@ test_hook_gets_every_variable() {
     assert_eq "MP_ID=htop
 MP_ACTION=install
 MP_PURGE=0
+MP_VERSION=
+MP_DOWNLOAD_DIR=
 MP_LIB=$MP_LIB
 MP_MODULE_DIR=$MP_MODULES/htop
 MP_INSTALL_DIR=$MP_INSTALL_DIR
