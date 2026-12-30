@@ -24,7 +24,7 @@ that cut across phases; a spec details only its own phase. These are contributor
 | 3b | `03b-upgrade.md` | `mp upgrade` for the `package` strategy | Implemented |
 | 3c | `03c-hold.md` | `mp hold`, `mp unhold` | Implemented |
 | 3d | `03d-releases.md` | `github`, `gitlab` sources; arm64 assets; tokens; parallel lookups | Implemented |
-| 3e | `03e-deb.md` | Downloads, checksums; `deb` strategy | Draft |
+| 3e | `03e-deb.md` | Downloads, checksums; `deb` strategy | Implemented |
 | 3f | `03f-binary.md` | Install folders with undo, links; `binary` strategy; sudo only when needed | Draft |
 | 3g | `03g-archive.md` | Desktop entries; `archive` strategy | Draft |
 | 3h | `03h-global.md` | `mp install --global` | Draft |

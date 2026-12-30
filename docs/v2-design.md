@@ -158,7 +158,8 @@ module's `PURGE_PATH` matches. A package that another recorded module has too st
 `aria2c` and `curl` have separate jobs; there is no fallback between them.
 
 - **`aria2c` downloads every artifact** (`.deb`, archives, binaries, `ASSET_EXTRA`, `EXTRA_URL`): several connections,
-  resume (`-c`), redirects. Files land in `MP_CACHE_DIR`.
+  redirects. Files land in `MP_CACHE_DIR/<id>/<version>/`, are deleted after success, and stay after a failure (D26). A
+  file is resumed only when a checksum can prove the result (D129).
 - **`curl -fsSL` reads text**: GitHub and GitLab API responses, checksum files, APT keys, and anything a resolver reads.
   `aria2c` cannot write to stdout, so it never replaces these.
 - **Checksums are verified by `mp`** with `sha256sum`, not by `aria2c --checksum`, so every source gets the same check
@@ -480,11 +481,12 @@ hand-written module count.
    now uses another strategy: the user removes it first (D98). It also fails when it is on hold, with or without
    `--force` (D119).
 3. Resolve every answer and substitute placeholders. A package on hold that APT would have to change is a problem
-   (D119). When a target failed up to here, stop: nothing is installed (D89).
+   (D119). Then look up the release of each module with files to download (D101). When a target failed up to here, stop:
+   nothing is installed (D89).
 4. Print the plan and confirm (`-y` skips).
 5. Take the lock (D14), then cache sudo.
-6. For each module: check again that it is not on hold, resolve the source, download and verify, `pre-install.sh`,
-   strategy, `post-install.sh`, write the registry. Framework cleanup always runs, also after a failure.
+6. For each module: check again that it is not on hold, download and verify, `pre-install.sh`, strategy,
+   `post-install.sh`, write the registry, delete the download. Framework cleanup always runs, also after a failure.
 7. Print the summary; exit non-zero when any module failed.
 
 ## Upgrade flow
@@ -495,12 +497,13 @@ hand-written module count.
    them, so that the confirmation shows the versions that will be installed (D120).
 3. Compare the installed and latest versions. A module on hold is skipped (D123). For each outdated module, resolve the
    recorded answers, else the defaults. A recorded answer that is not valid any more is a problem (D121); a missing
-   secret is not (D100).
+   secret is not (D100). Then look up the release of a module with files to download (D101).
 4. When a named target has a problem, stop: nothing is upgraded. Without arguments, it fails alone and the others go on
    (D99).
 5. Print the versions and confirm (`-y` skips). Take the lock and cache sudo, unless step 2 did.
-6. For each outdated module: read its registry entry again and check that it is still not on hold, `pre-install.sh`, the
-   strategy's upgrade action, `post-install.sh`, write the registry.
+6. For each outdated module: read its registry entry again and check that it is still not on hold, download and verify,
+   `pre-install.sh`, the strategy's upgrade action, `post-install.sh`, write the registry, delete the download. The
+   upgrade action is the install, unless the strategy needs another one (D126).
 7. Correct the recorded version of modules that were upgraded without `mp` (D122). Print the summary; exit non-zero when
    any module failed.
 
