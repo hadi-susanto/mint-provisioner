@@ -337,7 +337,7 @@ package_remove_plan() {
 
     local -a _purge_args=()
     local -A package_owners
-    local -A package_entry
+    local -A package_registry
     local -A _is_installed=()
     local -a _packages
     local -a package_others
@@ -355,8 +355,8 @@ package_remove_plan() {
     __package_find_owners "$_ids_name" package_owners || return 1
 
     for module_id in "${ids_ref[@]}"; do
-        registry_load "$module_id" package_entry || return 1
-        mapfile -t _packages <<< "${package_entry[PACKAGE]:-}"
+        registry_load "$module_id" package_registry || return 1
+        mapfile -t _packages <<< "${package_registry[PACKAGE]:-}"
 
         for _package in "${_packages[@]}"; do
             if [[ -n "$_package" ]]; then
@@ -369,17 +369,17 @@ package_remove_plan() {
             fi
         done
 
-        if [[ -z "${package_entry[APT_SOURCE]:-}" ]]; then
+        if [[ -z "${package_registry[APT_SOURCE]:-}" ]]; then
             continue
         fi
 
-        __package_add_row "$_rows_name" "$module_id" source "${package_entry[APT_SOURCE]}"
-        _owners="${package_owners[${package_entry[APT_KEY]:--}]:-}"
+        __package_add_row "$_rows_name" "$module_id" source "${package_registry[APT_SOURCE]}"
+        _owners="${package_owners[${package_registry[APT_KEY]:--}]:-}"
 
         if [[ -n "$_owners" ]]; then
-            __package_add_row "$_rows_name" "$module_id" "keep key" "${package_entry[APT_KEY]} (used by $_owners)"
+            __package_add_row "$_rows_name" "$module_id" "keep key" "${package_registry[APT_KEY]} (used by $_owners)"
         else
-            __package_add_row "$_rows_name" "$module_id" key "${package_entry[APT_KEY]:-}"
+            __package_add_row "$_rows_name" "$module_id" key "${package_registry[APT_KEY]:-}"
         fi
     done
 
@@ -590,7 +590,7 @@ __package_find_owners() {
     local -n owners_ref="$2"
 
     local -a owner_ids
-    local -A owner_entry
+    local -A owner_registry
     local -A _is_left_out=()
     local module_id
     local _thing
@@ -609,7 +609,7 @@ __package_find_owners() {
             continue
         fi
 
-        if ! registry_load "$module_id" owner_entry; then
+        if ! registry_load "$module_id" owner_registry; then
             log_error "[$module_id] its registry entry is broken, so mp cannot tell which packages it uses"
             _failed=1
             continue
@@ -619,7 +619,7 @@ __package_find_owners() {
             if [[ -n "$_thing" ]]; then
                 owners_ref["$_thing"]+="${owners_ref[$_thing]:+, }$module_id"
             fi
-        done <<< "${owner_entry[PACKAGE]:-}"$'\n'"${owner_entry[APT_KEY]:-}"
+        done <<< "${owner_registry[PACKAGE]:-}"$'\n'"${owner_registry[APT_KEY]:-}"
     done
 
     return "$_failed"

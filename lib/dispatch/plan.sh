@@ -180,7 +180,7 @@ __plan_find_action() {
     local force="$2"
 
     # shellcheck disable=SC2034 # filled and read through namerefs
-    local -A plan_recorded
+    local -A plan_registry
     local status=0
 
     # The strategy of the catalog, which would install the module; detect_module checks the recorded one, which can
@@ -201,9 +201,9 @@ __plan_find_action() {
 
     # Also without --force: a recorded module may not be detected any more (D98), and its HOLD would get lost (D119).
     if registry_exists "$module_id"; then
-        registry_load "$module_id" plan_recorded || return 1
-        strategy_check_change "$module_id" plan_recorded || return 1
-        strategy_check_held "$module_id" plan_recorded || return 1
+        registry_load "$module_id" plan_registry || return 1
+        strategy_check_change "$module_id" plan_registry || return 1
+        strategy_check_held "$module_id" plan_registry || return 1
     fi
 
     if (( status == 1 )); then

@@ -331,7 +331,7 @@ strategy_remove_plan() {
     local _rows_name="$2"
     shift 2
 
-    local -A plan_entry
+    local -A plan_registry
     local -a plan_packages=()
     local module_id
     local _failed=0
@@ -339,16 +339,16 @@ strategy_remove_plan() {
     rows_ref=()
 
     for module_id in "${ids_ref[@]}"; do
-        if ! registry_load "$module_id" plan_entry \
-            || ! strategy_check "$module_id" "${plan_entry[STRATEGY]}" \
-            || ! strategy_check_held "$module_id" plan_entry; then
+        if ! registry_load "$module_id" plan_registry \
+            || ! strategy_check "$module_id" "${plan_registry[STRATEGY]}" \
+            || ! strategy_check_held "$module_id" plan_registry; then
             _failed=1
             continue
         fi
 
         rows_ref["$module_id"]=""
 
-        case "${plan_entry[STRATEGY]}" in
+        case "${plan_registry[STRATEGY]}" in
             package) plan_packages+=("$module_id") ;;
         esac
     done
@@ -400,20 +400,20 @@ __strategy_record_hold() {
     local -n registry_ref="$2"
     local _hold="$3"
 
-    local -A hold_entry=()
+    local -A hold_registry=()
     local -A hold_answers
     local _key
 
     for _key in "${!registry_ref[@]}"; do
-        hold_entry["$_key"]="${registry_ref[$_key]}"
+        hold_registry["$_key"]="${registry_ref[$_key]}"
     done
 
-    unset 'hold_entry[HOLD]'
+    unset 'hold_registry[HOLD]'
 
     if (( _hold )); then
-        hold_entry[HOLD]=1
+        hold_registry[HOLD]=1
     fi
 
     registry_answers "$module_id" hold_answers || return 1
-    registry_write "$module_id" hold_entry hold_answers
+    registry_write "$module_id" hold_registry hold_answers
 }

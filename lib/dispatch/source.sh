@@ -223,7 +223,7 @@ __source_read_record() {
     local module_id="$1"
 
     # shellcheck disable=SC2034 # filled and read through namerefs
-    local -A record
+    local -A registry
 
     if ! registry_exists "$module_id"; then
         SOURCE_STATE[$module_id]=missing
@@ -231,13 +231,13 @@ __source_read_record() {
         return 1
     fi
 
-    if ! registry_load "$module_id" record || ! strategy_check_change "$module_id" record; then
+    if ! registry_load "$module_id" registry || ! strategy_check_change "$module_id" registry; then
         SOURCE_STATE[$module_id]=error
 
         return 1
     fi
 
-    __SOURCE_PACKAGES[$module_id]="${record[PACKAGE]:-}"
+    __SOURCE_PACKAGES[$module_id]="${registry[PACKAGE]:-}"
 }
 
 # Checks that a recorded module is still installed and its source is supported. Returns 1 when that already decides its
@@ -263,15 +263,15 @@ __source_detect() {
 }
 
 # Gives an outdated module that is on hold the state "held" (D123). Returns 1 when its entry cannot be read (logged).
-# shellcheck disable=SC2034 # record is filled and read through namerefs, and callers read SOURCE_STATE
+# shellcheck disable=SC2034 # registry is filled and read through namerefs, and callers read SOURCE_STATE
 __source_check_hold() {
     local module_id="$1"
 
-    local -A record
+    local -A registry
 
-    registry_load "$module_id" record || return 1
+    registry_load "$module_id" registry || return 1
 
-    if strategy_held record; then
+    if strategy_held registry; then
         SOURCE_STATE[$module_id]=held
         log_info "[$module_id] is on hold, so it is not upgraded; end the hold with: mp unhold $module_id"
     fi

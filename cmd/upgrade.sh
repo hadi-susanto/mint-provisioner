@@ -425,7 +425,7 @@ __upgrade_or_report() {
 #
 # shellcheck disable=SC2034 # the arrays are filled and read through namerefs
 __correct_versions() {
-    local -A entry
+    local -A registry
     local -A recorded
     local module_id
     local installed_version
@@ -433,8 +433,8 @@ __correct_versions() {
 
     for module_id in "$@"; do
         if [[ "${SOURCE_STATE[$module_id]:-}" != "up-to-date" ]] || ! registry_exists "$module_id" \
-            || ! registry_load "$module_id" entry \
-            || [[ "${entry[VERSION]:-}" == "${SOURCE_INSTALLED[$module_id]}" ]]; then
+            || ! registry_load "$module_id" registry \
+            || [[ "${registry[VERSION]:-}" == "${SOURCE_INSTALLED[$module_id]}" ]]; then
             continue
         fi
 
@@ -445,12 +445,12 @@ __correct_versions() {
             continue
         fi
 
-        if registry_load "$module_id" entry && registry_answers "$module_id" recorded \
-            && strategy_version entry installed_version; then
-            old="${entry[VERSION]:-}"
-            entry[VERSION]="$installed_version"
+        if registry_load "$module_id" registry && registry_answers "$module_id" recorded \
+            && strategy_version registry installed_version; then
+            old="${registry[VERSION]:-}"
+            registry[VERSION]="$installed_version"
 
-            if registry_write "$module_id" entry recorded; then
+            if registry_write "$module_id" registry recorded; then
                 log_info "[$module_id] the recorded version is corrected${old:+ from $old} to $installed_version"
                 continue
             fi

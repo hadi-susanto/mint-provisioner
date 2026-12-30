@@ -3,7 +3,8 @@
 Plain Bash tests, no framework, following the rclonex harness design.
 
 ```bash
-tests/run.sh                          # every tests/test_*.sh
+tests/run.sh                          # every tests/test_*.sh, several at a time
+tests/run.sh --jobs 1                 # one after another
 tests/run.sh tests/test_router.sh     # one or more files
 bash tests/test_router.sh             # one file without the runner
 tools/check                           # ShellCheck, then every test (what CI runs)
@@ -11,13 +12,16 @@ tools/check                           # ShellCheck, then every test (what CI run
 
 | Path | Role |
 |---|---|
-| `run.sh` | Runner: exit 0 all passed, 1 any failure, 2 usage, 130 interrupted |
+| `run.sh` | Runner: exit 0 all passed, 1 any failure, 2 usage, 130 interrupted. `--jobs <n>` sets how many files run at a time: by default one per CPU, at most 6 |
 | `lib/harness.sh` | Sandbox, asserts and helpers; sourced by every test file |
 | `lib/contract.sh` | Contract checks over a catalog folder; `test_contract.sh` runs them on the real catalog |
 | `lib/naming.awk` | Checks the names of local variables (`AGENTS.md`, "Nameref Shadowing"); `test_naming.sh` runs it |
 | `mocks/mock` | One generic mock, linked as `sudo`, `apt-get`, `curl`, `aria2c`, `git`, ... ; logs every call and gives canned replies |
 | `fixtures/` | Test files for the runner tests, canned API responses, archives and sample catalogs |
 | `test_<area>.sh` | One file per area; every `test_*` function is a test |
+
+The output of a file is shown when it and all files before it have ended, so the order never changes. With one job or
+one file it is shown at once.
 
 ## Writing a test file
 
@@ -43,6 +47,7 @@ run_tests
   changes leaks into the next test.
 - A command expected to fail runs through `run_cmd` or `mp_run`, then `assert_status`. Never let an expected failure
   trip `set -e`.
+- Test files run at the same time, so they must not share anything outside their sandbox.
 - Each test gets 10 seconds (`HARNESS_TIMEOUT` overrides it); a slower test is killed and fails.
 
 ## Sandbox
