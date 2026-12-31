@@ -104,8 +104,8 @@ The general rules are in `AGENTS.md`. Specific to this project:
 - Never run `mp install|upgrade|remove`, `install.sh` or a module hook against the real system to validate a
   change. Use `tests/run.sh`.
 - Every test runs in a sandbox: a temporary `HOME` with `XDG_*` unset, `MP_*_DIR` inside it, and mock `sudo`,
-  `apt-get`, `apt-cache`, `apt-mark`, `dpkg`, `dpkg-query`, `curl`, `aria2c`, `pipx`, `git`, `gpg` and
-  `xdg-desktop-menu` first on `PATH`.
+  `apt-get`, `apt-cache`, `apt-mark`, `dpkg`, `dpkg-query`, `curl`, `aria2c`, `git`, `gpg` and
+  `xdg-desktop-menu` first on `PATH`. The Python of `STRATEGY=venv` is a mock in `MP_SYSTEM_ROOT`.
 
 ## Validation
 

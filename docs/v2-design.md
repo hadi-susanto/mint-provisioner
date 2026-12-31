@@ -453,7 +453,8 @@ The harness follows rclonex `tests/lib/harness.sh` rather than adding bats-core:
 - Each `test_*` function runs in a subshell with `set -e` and a fresh sandbox: temporary `HOME` and `MP_*_DIR`,
   and `tests/mocks/` first on `PATH`.
 - Mocks record their arguments and return canned output for `curl`, `aria2c`, `apt-get`, `apt-cache`, `apt-mark`,
-  `dpkg`, `dpkg-query`, `sudo`, `pipx`, `git`, `gpg`, `xdg-desktop-menu`. API responses live in `tests/fixtures/`.
+  `dpkg`, `dpkg-query`, `sudo`, `git`, `gpg`, `xdg-desktop-menu`, and for the Python of `venv`. API responses live in
+  `tests/fixtures/`.
 
 Test layers:
 

@@ -1,6 +1,6 @@
 # 04c: Python Applications in Virtual Environments
 
-Status: In progress. Branch: `v2/04c-venv`. Depends on 04b.
+Status: Implemented. Branch: `v2/04c-venv`. Depends on 04b.
 
 ## Goal
 

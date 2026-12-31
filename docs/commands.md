@@ -45,8 +45,8 @@ vscode  OK       1.107.0-1765000000
 - **Releases are looked up after the last question** and downloaded after the confirmation (D101). A download is deleted
   after the install. After a failure it stays in `~/.cache/mint-provisioner` for the next run.
 - **After it, a module that fails does not stop the others.** Its repository is put back, and so are the old files,
-  links and menu entry of a module with an install folder (D103), one with `STRATEGY=archive` or `STRATEGY=binary`. It
-  is not recorded; packages that were installed stay. The last column names the step that failed.
+  links and menu entry of a module with an install folder (D103), one with `STRATEGY=archive`, `STRATEGY=binary` or
+  `STRATEGY=venv`. It is not recorded; packages that were installed stay. The last column names the step that failed.
 - **Ctrl-C** ends the whole run with status 130 and puts the same things of the current module back.
 - **Files that `mp` did not record are never replaced.** When the path of an install folder, a link or a menu entry is
   taken, the error names it. Delete it when you do not need it.
@@ -78,7 +78,12 @@ is already running although it is not, delete the lock file that it names.
 Files of a release are downloaded with `aria2c` (package `aria2`), which only these modules need. A `.zip` archive also
 needs `unzip`.
 
-Only modules with `STRATEGY=package`, `STRATEGY=deb`, `STRATEGY=archive` or `STRATEGY=binary` can be installed so far.
+Python applications (`STRATEGY=venv`) are downloaded by `pip`, into an environment of their own. They need the package
+`python3-venv`, some need more packages, and one from a Git repository needs `git`. `mp` does not install these (D159):
+a missing one stops the run before the confirmation, with the command that installs it. After an upgrade of the
+distribution to a new Python release, these modules count as not installed; `mp install` builds them again (D160).
+
+Modules with `STRATEGY=git` cannot be installed yet.
 
 ## `mp hold` and `mp unhold`
 
@@ -264,7 +269,7 @@ in `mp questions --json`; a missing answer is `null` and a secret is `"***"`:
 
 A release is not looked up, so a missing file, `aria2c` or `unzip` is found only by `mp install`.
 
-Only modules with `STRATEGY=package`, `STRATEGY=deb`, `STRATEGY=archive` or `STRATEGY=binary` can be planned so far.
+Modules with `STRATEGY=git` cannot be planned yet.
 
 ## `mp questions`
 
@@ -421,6 +426,9 @@ vscode  OK       1.107.0-1765000000
   names the processes: close them and try again. Some modules allow it, such as a program that is a single file (D134).
   A program that the Java or Python of the system runs is not noticed.
 - **A running `STRATEGY=binary` program does not stop the upgrade.** The next start uses the new version.
+- **The command of a `STRATEGY=venv` module is missing until `pip` is done** (D157). An application that runs meanwhile
+  does not stop the upgrade, but may fail when it loads another file. When the new version needs a newer Python, `pip`
+  says so and the old version stays.
 - A module on [hold](#mp-hold-and-mp-unhold) is skipped; a message names the command that ends the hold.
 - It upgrades the packages that are installed, from the repository that is configured. When the catalog has another
   package or repository now, `mp install --force` installs it.
