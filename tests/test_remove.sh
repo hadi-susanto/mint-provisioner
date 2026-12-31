@@ -803,4 +803,21 @@ test_a_damaged_file_path_removes_nothing() {
     __assert_untouched "damaged FILE"
 }
 
+test_a_python_application_is_removed_as_the_user() {
+    __setup
+    mkdir -p -- "$MP_INSTALL_DIR/app/bin" "$MP_BIN_DIR"
+    ln -s -- "$MP_INSTALL_DIR/app/bin/app" "$MP_BIN_DIR/app"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=pypi STRATEGY=venv \
+        "INSTALL_PATH=$MP_INSTALL_DIR/app" "LINK=$MP_BIN_DIR/app" > "$REGISTRY/app.conf"
+
+    # Neither the module nor the Python that it was built for is needed.
+    mp_run remove app -y --non-interactive
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "app  OK      removed"
+    assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")"
+    assert_eq "" "$(__recorded)"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+}
+
 run_tests

@@ -237,6 +237,26 @@ mock_download() {
 }
 
 ##
+# mock_python <command>...
+#
+# Installs a Python 3.12 into MP_SYSTEM_ROOT that builds virtual environments without the real one. The pip in them
+# downloads nothing and creates these commands, which print what pip was told to install first. Every call is logged to
+# $SANDBOX/python.log: the program and its arguments, then PYTHONPATH, PYTHONHOME, PIP_USER, GIT_TERMINAL_PROMPT and
+# stdin. When $SANDBOX/venv.hook or $SANDBOX/pip.hook exists, that program sources it before it creates anything.
+#
+# Parameters:
+#   command    Name of a command that the application has.
+#
+mock_python() {
+    local python_dir="$MP_SYSTEM_ROOT/usr/bin"
+
+    mkdir -p -- "$python_dir"
+    ln -sfn -- python3.12 "$python_dir/python3"
+    cp -- "$HARNESS_TESTS_DIR/mocks/python" "$python_dir/python3.12"
+    printf '%s\n' "$@" > "$SANDBOX/python.commands"
+}
+
+##
 # build_deb <package> <file>
 #
 # Builds a small package with the real dpkg-deb.

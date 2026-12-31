@@ -17,6 +17,7 @@ tools/check                           # ShellCheck, then every test (what CI run
 | `lib/contract.sh` | Contract checks over a catalog folder; `test_contract.sh` runs them on the real catalog |
 | `lib/naming.awk` | Checks the names of local variables (`AGENTS.md`, "Nameref Shadowing"); `test_naming.sh` runs it |
 | `mocks/mock` | One generic mock, linked as `sudo`, `apt-get`, `curl`, `aria2c`, `git`, ... ; logs every call and gives canned replies |
+| `mocks/python` | Python for `STRATEGY=venv`, installed by `mock_python` |
 | `fixtures/` | Test files for the runner tests, canned API responses, archives and sample catalogs |
 | `test_<area>.sh` | One file per area; every `test_*` function is a test |
 
@@ -104,6 +105,7 @@ The contract tests run the `resolve.sh` of every module. Each needs `fixtures/re
 | `mock_http <url> <status> [<fixture>]` | Reply of `curl` for one URL: its exit status, and a file in `fixtures/http/` with the output of `curl -i` |
 | `mock_redirect <url> <target>` | Makes `http_redirect` find a target for a URL |
 | `mock_download <url> <file>` | Makes `aria2c` write a copy of a file to its `-d` and `-o` |
+| `mock_python <command>...` | Installs a Python into `MP_SYSTEM_ROOT` whose `venv` and `pip` create these commands; logs to `$SANDBOX/python.log`, and sources `$SANDBOX/venv.hook` or `$SANDBOX/pip.hook` first |
 | `build_deb <package> <file>` | Builds a small package with the real `dpkg-deb` |
 | `start_program <file> <pid_name>` | Starts a program that runs until the test ends it, and fills the variable with its process ID |
 | `mock_hold <package>...` | Makes packages on hold for `dpkg_held`; `mock_hold_at_sudo <package>` only from the first call of `sudo` on |

@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Mock of Python for STRATEGY=venv, installed by mock_python (tests/lib/harness.sh). "-m venv <folder>" creates an
+# environment, whose bin/python is a copy of this file. "-m pip install [option...] <package>..." creates the commands
+# in $SANDBOX/python.commands; each prints the first package.
+
+__log_call() {
+    {
+        printf '%s' "$0"
+        printf ' %q' "$@"
+        printf '\n%s %s %s %s %s\n' "${PYTHONPATH-unset}" "${PYTHONHOME-unset}" "${PIP_USER-unset}" \
+            "${GIT_TERMINAL_PROMPT-unset}" "$(cat)"
+    } >> "$SANDBOX/python.log"
+}
+
+# Runs what a test wants to happen first, such as a failure: __run_hook <file>
+__run_hook() {
+    if [[ -f "$1" ]]; then
+        # shellcheck source=/dev/null
+        source "$1"
+    fi
+}
+
+__create_environment() {
+    local folder="$1"
+
+    mkdir -p -- "$folder/bin" "$folder/lib/python3.12"
+    cp -- "$0" "$folder/bin/python"
+}
+
+__install_packages() {
+    local folder
+    local name
+
+    folder="$(dirname -- "$(dirname -- "$0")")"
+
+    while [[ "$1" == -* ]]; do
+        shift
+    done
+
+    while IFS= read -r name; do
+        printf '#!/bin/sh\necho "%s"\n' "$1" > "$folder/bin/$name"
+        chmod +x -- "$folder/bin/$name"
+    done < "$SANDBOX/python.commands"
+
+    printf 'Successfully installed %s\n' "$*"
+}
+
+main() {
+    __log_call "$@"
+
+    case "$*" in
+        "-I -m venv "*)
+            __run_hook "$SANDBOX/venv.hook"
+            __create_environment "$4"
+            ;;
+        "-I -m pip install "*)
+            __run_hook "$SANDBOX/pip.hook"
+            __install_packages "${@:5}"
+            ;;
+        *)
+            printf 'mock: unexpected arguments of python: %s\n' "$*" >&2
+
+            return 1
+            ;;
+    esac
+}
+
+main "$@"

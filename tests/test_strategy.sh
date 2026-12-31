@@ -26,7 +26,7 @@ test_a_strategy_that_does_not_exist_yet_is_an_error() {
 
     use_lib dispatch/strategy.sh
 
-    for strategy in package deb archive binary; do
+    for strategy in package deb archive binary venv; do
         run_cmd strategy_check htop "$strategy"
         assert_status 0
         assert_eq "" "$RUN_STDERR"

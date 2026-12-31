@@ -33,6 +33,8 @@ source "$MP_LIB/strategy/deb.sh"
 source "$MP_LIB/strategy/entries.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/strategy/package.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/strategy/venv.sh"
 
 ##
 # strategy_check <id> <strategy>
@@ -49,7 +51,7 @@ source "$MP_LIB/strategy/package.sh"
 #
 strategy_check() {
     case "$2" in
-        package | deb | archive | binary) ;;
+        package | deb | archive | binary | venv) ;;
         *)
             log_error "[$1] strategy $2 is not supported yet"
 
@@ -106,6 +108,7 @@ strategy_detect() {
         package | deb) package_detect "$module_id" "$2" ;;
         archive) archive_detect "$2" ;;
         binary) binary_detect "$2" ;;
+        venv) venv_detect "$2" ;;
     esac
 }
 
@@ -226,7 +229,8 @@ strategy_check_held() {
 # strategy_check_install <id> <config_name>
 #
 # Checks what strategy_install would install, before the confirmation: nothing that it has to change may be on hold or,
-# for archive, running, and no file that mp did not record may be in the way.
+# for archive, running, no file that mp did not record may be in the way, and for venv, the packages that the module
+# needs must be installed.
 #
 # Parameters:
 #   id             Module ID.
@@ -243,6 +247,7 @@ strategy_check_install() {
         deb) deb_check_install "$1" "$2" ;;
         archive) archive_check_install "$1" "$2" ;;
         binary) binary_check_install "$1" "$2" ;;
+        venv) venv_check_install "$1" "$2" ;;
     esac
 }
 
@@ -351,6 +356,7 @@ strategy_install() {
         deb) deb_install "$module_id" "$2" "$3" "$4" ;;
         archive) archive_install "$module_id" "$2" "$3" "$4" ;;
         binary) binary_install "$module_id" "$2" "$3" "$4" ;;
+        venv) venv_install "$module_id" "$2" "$3" "$4" ;;
     esac
 }
 
@@ -404,7 +410,7 @@ strategy_finish() {
     local -n record_ref="$4"
 
     case "${config_ref[STRATEGY]}" in
-        archive | binary) entries_check_files "$module_id" "$2" "${record_ref[INSTALL_PATH]}" || return 1 ;;
+        archive | binary | venv) entries_check_files "$module_id" "$2" "${record_ref[INSTALL_PATH]}" || return 1 ;;
     esac
 
     files_record "$module_id" "$_work_dir" "$4"

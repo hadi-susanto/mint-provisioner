@@ -1113,4 +1113,73 @@ test_a_file_that_the_hook_does_not_create() {
     __assert_binary old
 }
 
+# Adds the module app: a Python application whose version 2.0 is on PyPI.
+__use_venv() {
+    mkdir -- "$MP_MODULES/app"
+    printf '%s\n' NAME=app DESCRIPTION=x CATEGORY=dev SOURCE=pypi STRATEGY=venv PIP_PACKAGE=app BIN=bin/app \
+        > "$MP_MODULES/app/module.conf"
+    mock_python app
+    mock_reply curl 0 --args "*-- https://pypi.org/pypi/app/json" \
+        --stdout $'HTTP/2 200 \r\n\r\n{ "info": { "version": "2.0" } }'
+}
+
+# Installs and records version 1.0 of app: __record_venv
+__record_venv() {
+    mkdir -p -- "$REGISTRY" "$MP_INSTALL_DIR/app/bin" "$MP_INSTALL_DIR/app/lib/python3.12" "$MP_BIN_DIR"
+    printf '#!/bin/sh\necho old\n' > "$MP_INSTALL_DIR/app/bin/app"
+    chmod +x -- "$MP_INSTALL_DIR/app/bin/app"
+    ln -s -- "$MP_INSTALL_DIR/app/bin/app" "$MP_BIN_DIR/app"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=pypi STRATEGY=venv \
+        "INSTALL_PATH=$MP_INSTALL_DIR/app" "LINK=$MP_BIN_DIR/app" > "$REGISTRY/app.conf"
+}
+
+# Checks what the command app prints, and that nothing else is in the two folders: __assert_venv <text>
+__assert_venv() {
+    assert_eq "$1" "$("$MP_BIN_DIR/app")"
+    assert_eq "app app" "$(ls -A -- "$MP_INSTALL_DIR") $(ls -A -- "$MP_BIN_DIR")"
+}
+
+test_a_python_application_is_upgraded_as_the_user() {
+    __setup
+    __use_venv
+    __record_venv
+
+    # pip fails first, so the old version stays.
+    printf 'exit 1\n' > "$SANDBOX/pip.hook"
+    mp_run upgrade app -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "app  FAILED  venv upgrade"
+    assert_contains "$RUN_STDERR" "[app] pip cannot install app==2.0"
+    __assert_venv old
+    assert_contains "$(< "$REGISTRY/app.conf")" VERSION=1.0
+
+    rm -- "$SANDBOX/pip.hook"
+    mp_run upgrade app -y --non-interactive
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "app  1.0        2.0"
+    __assert_venv app==2.0
+    assert_contains "$(< "$REGISTRY/app.conf")" 'VERSION="2.0"'
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+
+    mp_run upgrade app -y
+    assert_status 0
+    assert_contains "$RUN_STDERR" "nothing to upgrade"
+}
+
+test_a_package_that_a_new_version_needs() {
+    __setup
+    __use_venv
+    __record_venv
+    printf 'REQUIRES_PACKAGE=libpq5\n' >> "$MP_MODULES/app/module.conf"
+    mock_reply dpkg-query 1 --args "* libpq5"
+    __remember
+
+    mp_run upgrade app -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[app] needs more packages; install them with: sudo apt-get install libpq5"
+    __assert_venv old
+    __assert_untouched "missing package"
+}
+
 run_tests

@@ -228,4 +228,26 @@ test_newer_versions() {
     assert_mock_log ""
 }
 
+test_required_packages() {
+    use_lib pkg/dpkg.sh
+    mock_reply dpkg-query 0 --stdout $'installed\t1\n'
+
+    run_cmd dpkg_require app
+    assert_status 0
+    run_cmd dpkg_require app one two
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+
+    mock_reply dpkg-query 1 --args "* two"
+    mock_reply dpkg-query 0 --args "* three" --stdout $'config-files\t1\n'
+    run_cmd dpkg_require app one two three
+    assert_status 1
+    assert_eq "[ERR ] [app] needs more packages; install them with: sudo apt-get install two three" "$RUN_STDERR"
+
+    mock_reply dpkg-query 3
+    run_cmd dpkg_require app one two
+    assert_status 2
+    assert_eq "[ERR ] dpkg-query failed with status 3 for package one" "$RUN_STDERR"
+}
+
 run_tests

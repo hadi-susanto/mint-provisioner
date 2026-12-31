@@ -1190,4 +1190,85 @@ printf "#!/bin/sh\necho wrapped\nexec %q\n" "$PWD/yq.jar" > yq'
     assert_eq $'yq\nyq.jar' "$(ls -A -- "$MP_INSTALL_DIR/yq")"
 }
 
+# Adds the module app: a Python application whose version 2.0 is on PyPI.
+__use_venv() {
+    mkdir -- "$MP_MODULES/app"
+    printf '%s\n' NAME=app DESCRIPTION=x CATEGORY=dev SOURCE=pypi STRATEGY=venv PIP_PACKAGE=app BIN=bin/app \
+        > "$MP_MODULES/app/module.conf"
+    mock_python app
+    mock_reply curl 0 --args "*-- https://pypi.org/pypi/app/json" \
+        --stdout $'HTTP/2 200 \r\n\r\n{ "info": { "version": "2.0" } }'
+}
+
+# Installs and records version 1.0 of app: __record_venv
+__record_venv() {
+    mkdir -p -- "$REGISTRY" "$MP_INSTALL_DIR/app/bin" "$MP_INSTALL_DIR/app/lib/python3.12" "$MP_BIN_DIR"
+    printf '#!/bin/sh\necho old\n' > "$MP_INSTALL_DIR/app/bin/app"
+    chmod +x -- "$MP_INSTALL_DIR/app/bin/app"
+    ln -s -- "$MP_INSTALL_DIR/app/bin/app" "$MP_BIN_DIR/app"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=pypi STRATEGY=venv \
+        "INSTALL_PATH=$MP_INSTALL_DIR/app" "LINK=$MP_BIN_DIR/app" > "$REGISTRY/app.conf"
+}
+
+# Checks what the command app prints, and that nothing else is in the two folders: __assert_venv <text>
+__assert_venv() {
+    assert_eq "$1" "$("$MP_BIN_DIR/app")"
+    assert_eq "app app" "$(ls -A -- "$MP_INSTALL_DIR") $(ls -A -- "$MP_BIN_DIR")"
+}
+
+test_a_python_application_is_installed_as_the_user() {
+    __setup
+    __use_venv
+    mock_missing aria2c
+
+    mp_run install app -y --non-interactive
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "app  OK      2.0"
+    __assert_venv app==2.0
+    assert_eq "VERSION=\"2.0\"
+SOURCE=\"pypi\"
+STRATEGY=\"venv\"
+INSTALL_PATH=\"$MP_INSTALL_DIR/app\"
+LINK=\"$MP_BIN_DIR/app\"" "$(grep -v INSTALLED_AT "$REGISTRY/app.conf")"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+
+    # The packages of an older Python are not found, so the module is not installed any more.
+    mv -- "$MP_INSTALL_DIR/app/lib/python3.12" "$MP_INSTALL_DIR/app/lib/python3.10"
+    mp_run install app -y
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "app  install"
+    assert_no_file "$MP_INSTALL_DIR/app/lib/python3.10"
+}
+
+test_a_missing_package_stops_before_the_confirmation() {
+    __setup
+    __use_venv
+    printf 'REQUIRES_PACKAGE=libxcb-cursor0\n' >> "$MP_MODULES/app/module.conf"
+    mock_reply dpkg-query 1 --args "* libxcb-cursor0"
+
+    mp_run install app htop -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[app] needs more packages; install them with: sudo apt-get install libxcb-cursor0"
+    assert_no_file "$SANDBOX/python.log"
+    __assert_untouched "missing package"
+}
+
+test_ctrl_c_while_pip_runs() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("pip runs" $'\x03')
+
+    __setup
+    __use_venv
+    __record_venv
+    printf 'echo "pip runs"; sleep 5\n' > "$SANDBOX/pip.hook"
+
+    __dialog steps app --force -y
+
+    assert_status 130
+    __assert_venv old
+    assert_contains "$(< "$REGISTRY/app.conf")" VERSION=1.0
+}
+
 run_tests
