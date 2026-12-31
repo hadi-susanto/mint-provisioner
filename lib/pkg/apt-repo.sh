@@ -12,13 +12,13 @@ readonly __MP_PKG_APT_REPO_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/id.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/id.sh"
-# shellcheck source=lib/core/schema.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/schema.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/system.sh"
-# shellcheck source=lib/pkg/apt.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/pkg/apt.sh"
 
 readonly __APT_REPO_SOURCES=/etc/apt/sources.list.d

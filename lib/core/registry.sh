@@ -12,13 +12,13 @@ readonly __MP_CORE_REGISTRY_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/jq.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/jq.sh"
-# shellcheck source=lib/core/id.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/id.sh"
-# shellcheck source=lib/core/conf.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/conf.sh"
-# shellcheck source=lib/core/paths.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/paths.sh"
 
 # Every key of <id>.conf, in the order they are written. PACKAGE, APT_SOURCE and APT_KEY are what mp created (D15);

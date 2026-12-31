@@ -11,7 +11,7 @@ readonly __MP_DISPATCH_STRATEGY_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/module.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/module.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
@@ -21,11 +21,11 @@ source "$MP_LIB/integrate/desktop.sh"
 source "$MP_LIB/integrate/link.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/integrate/tree.sh"
-# shellcheck source=lib/strategy/archive.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/strategy/archive.sh"
-# shellcheck source=lib/strategy/binary.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/strategy/binary.sh"
-# shellcheck source=lib/strategy/deb.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/strategy/deb.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/strategy/package.sh"

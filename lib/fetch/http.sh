@@ -11,7 +11,7 @@ readonly __MP_FETCH_HTTP_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/jq.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/jq.sh"
 
 # Limits of every call. --max-time counts for each attempt, so a server that stops answering costs less than a minute.

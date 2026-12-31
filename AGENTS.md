@@ -385,9 +385,12 @@ main "$@"
 - Every directory comes from a function that honors its override variable (`MP_STATE_DIR`, `MP_CONFIG_DIR`,
   `MP_CACHE_DIR`, `MP_INSTALL_DIR`, `MP_BIN_DIR`), never from a `readonly` derived from the environment at source time.
 - Libraries source dependencies through `$MP_LIB` (exported by `mp`).
-- Every script and library sources each library it uses directly. When another `source` line of the same file already
-  leads to that library, put `# shellcheck source=/dev/null` above the repeated one instead of its path. `shellcheck -x`
-  reads a library again for every path to it, so each repeated path multiplies its time and memory.
+- Every script and library sources each library it uses directly. Above each `source`, a library has
+  `# shellcheck source=/dev/null`, and a command has the path of the library, such as
+  `# shellcheck source=lib/core/log.sh`. `shellcheck -x` reads a library again for every path that leads to it, which
+  took over 2 GB for one command; this way it reads each one once. So ShellCheck does not know the arrays of other
+  libraries when it checks a library: a missing index is found only by a test. `tests/test_shellcheck.sh` checks the
+  comments.
 - Logs go to stderr. A function that returns structured data fills a nameref the caller passes; stdout is used only
   for documented output.
 - Build command arguments as arrays. Never build a command string and split it.

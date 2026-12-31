@@ -10,9 +10,9 @@ readonly __MP_CORE_CATEGORY_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/conf.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/conf.sh"
-# shellcheck source=lib/core/id.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/id.sh"
 
 ##

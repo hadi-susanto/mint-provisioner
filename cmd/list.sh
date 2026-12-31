@@ -3,17 +3,17 @@ set -euo pipefail
 
 # mp list: the modules of the catalog, as a table or as --porcelain rows.
 
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/category.sh
 source "$MP_LIB/core/category.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/module.sh
 source "$MP_LIB/core/module.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/table.sh
 source "$MP_LIB/core/table.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/registry.sh
 source "$MP_LIB/core/registry.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/hooks.sh
 source "$MP_LIB/core/hooks.sh"
 # shellcheck source=lib/dispatch/detect.sh
 source "$MP_LIB/dispatch/detect.sh"

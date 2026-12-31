@@ -4,31 +4,33 @@ set -euo pipefail
 # mp upgrade: upgrades outdated modules with their recorded answers, and never asks for new ones (D33). Without
 # arguments it covers every recorded module, so a module with a problem does not stop the others (D99).
 
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/category.sh
 source "$MP_LIB/core/category.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/module.sh
 source "$MP_LIB/core/module.sh"
 # shellcheck source=lib/core/resolver.sh
 source "$MP_LIB/core/resolver.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/questions.sh
+source "$MP_LIB/core/questions.sh"
+# shellcheck source=lib/core/registry.sh
 source "$MP_LIB/core/registry.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/hooks.sh
 source "$MP_LIB/core/hooks.sh"
 # shellcheck source=lib/core/answers.sh
 source "$MP_LIB/core/answers.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/prompt.sh
 source "$MP_LIB/core/prompt.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/lock.sh
 source "$MP_LIB/core/lock.sh"
 # shellcheck source=lib/core/sudo.sh
 source "$MP_LIB/core/sudo.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/table.sh
 source "$MP_LIB/core/table.sh"
 # shellcheck source=lib/core/report.sh
 source "$MP_LIB/core/report.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/dispatch/strategy.sh
 source "$MP_LIB/dispatch/strategy.sh"
 # shellcheck source=lib/dispatch/source.sh
 source "$MP_LIB/dispatch/source.sh"

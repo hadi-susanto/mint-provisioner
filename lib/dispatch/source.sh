@@ -28,27 +28,27 @@ source "$MP_LIB/core/system.sh"
 source "$MP_LIB/core/paths.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/fetch/checksum.sh"
-# shellcheck source=lib/fetch/download.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/fetch/download.sh"
-# shellcheck source=lib/fetch/github.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/fetch/github.sh"
-# shellcheck source=lib/fetch/gitlab.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/fetch/gitlab.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/fetch/http.sh"
-# shellcheck source=lib/pkg/apt.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/pkg/apt.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/pkg/dpkg.sh"
-# shellcheck source=lib/vendor/hashicorp.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/vendor/hashicorp.sh"
-# shellcheck source=lib/vendor/jetbrains.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/vendor/jetbrains.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/vendor/resolve-hook.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/dispatch/strategy.sh"
-# shellcheck source=lib/dispatch/detect.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/dispatch/detect.sh"
 
 # Most lookups that may run at the same time, and how many do by default (D32).

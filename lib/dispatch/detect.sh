@@ -12,9 +12,9 @@ readonly __MP_DISPATCH_DETECT_LOADED=1
 source "$MP_LIB/core/log.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
-# shellcheck source=lib/core/hooks.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/hooks.sh"
-# shellcheck source=lib/dispatch/strategy.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/dispatch/strategy.sh"
 
 ##

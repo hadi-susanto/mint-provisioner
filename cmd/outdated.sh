@@ -4,15 +4,15 @@ set -euo pipefail
 # mp outdated: the installed and the latest version of recorded modules, as a table or as --porcelain rows of the
 # outdated ones.
 
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/category.sh
 source "$MP_LIB/core/category.sh"
 # shellcheck source=lib/core/resolver.sh
 source "$MP_LIB/core/resolver.sh"
 # shellcheck source=lib/core/table.sh
 source "$MP_LIB/core/table.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/hooks.sh
 source "$MP_LIB/core/hooks.sh"
 # shellcheck source=lib/dispatch/source.sh
 source "$MP_LIB/dispatch/source.sh"

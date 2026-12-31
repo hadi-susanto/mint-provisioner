@@ -10,7 +10,7 @@ readonly __MP_CORE_SUDO_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/lock.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/lock.sh"
 
 # Process ID of the background refresh, or empty.

@@ -12,7 +12,7 @@ readonly __MP_VENDOR_RESOLVE_HOOK_LOADED=1
 source "$MP_LIB/core/log.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/conf.sh"
-# shellcheck source=lib/core/hooks.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/hooks.sh"
 
 # Seconds. http_get takes less for a server that does not answer, so its own error is shown.

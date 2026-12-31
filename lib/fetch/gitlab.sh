@@ -8,7 +8,7 @@ fi
 
 readonly __MP_FETCH_GITLAB_LOADED=1
 
-# shellcheck source=lib/fetch/http.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/fetch/http.sh"
 
 readonly __GITLAB_API="https://gitlab.com/api/v4"

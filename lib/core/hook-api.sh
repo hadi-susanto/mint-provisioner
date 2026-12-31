@@ -8,7 +8,7 @@ fi
 
 readonly __MP_CORE_HOOK_API_LOADED=1
 
-# shellcheck source=lib/core/log.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
 
 # File descriptor a hook uses to send variables back to mp. It is a pipe that mp opens before starting the hook:

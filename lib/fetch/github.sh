@@ -10,7 +10,7 @@ readonly __MP_FETCH_GITHUB_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/fetch/http.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/fetch/http.sh"
 
 readonly __GITHUB_API="https://api.github.com"

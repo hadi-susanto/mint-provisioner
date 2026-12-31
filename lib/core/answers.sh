@@ -18,13 +18,13 @@ source "$MP_LIB/core/log.sh"
 source "$MP_LIB/core/jq.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/schema.sh"
-# shellcheck source=lib/core/module.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/module.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
-# shellcheck source=lib/core/questions.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/questions.sh"
-# shellcheck source=lib/core/prompt.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/prompt.sh"
 
 # Results of answers_resolve and answers_load_recorded; see answers_resolve.
