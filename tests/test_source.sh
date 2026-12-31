@@ -11,7 +11,7 @@ __setup() {
     export MP_CATEGORIES="$SANDBOX/categories"
     mkdir -p -- "$MP_MODULES" "$MP_CATEGORIES" "$MP_STATE_DIR/registry" "$SANDBOX/root/var/lib/apt/lists/partial"
     printf 'NAME=CLI\nDESCRIPTION=x\n' > "$MP_CATEGORIES/cli.conf"
-    mock_reply dpkg 1
+    mock_reply dpkg 1 --args "--compare-versions *"
 }
 
 # Adds a module to the catalog and records it with these packages: __module <id> <package>...

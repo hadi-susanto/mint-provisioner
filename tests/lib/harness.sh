@@ -740,6 +740,9 @@ __harness_enter_sandbox() {
         __harness_link_mock "$mock_name"
     done
 
+    # Every hook gets the architecture (MP_ARCH), so almost every test would need this reply. A later one wins.
+    mock_reply dpkg 0 --args "--print-architecture" --stdout $'amd64\n'
+
     export PATH="$SANDBOX/bin:$PATH"
     cd -- "$SANDBOX"
 }

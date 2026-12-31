@@ -81,6 +81,12 @@ assert_mock_log $'sudo apt-get install -y htop\napt-get install -y htop'
   `apt.sh` uses it, is checked and logged as `sudo <command>`.
 - `curl` also writes `<url> <content>` to `$MOCK_HEADERS` for every `-H @<path>`, because `$MOCK_LOG` shows only the
   path.
+- `dpkg --print-architecture` answers `amd64` without a `mock_reply`, because every hook gets `MP_ARCH`.
+
+## Release lookups of modules
+
+The contract tests run the `resolve.sh` of every module. Each needs `fixtures/resolve/<id>.conf`, with one
+`<url> <file in fixtures/http>` line for each address that it reads.
 
 ## Helpers
 

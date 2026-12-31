@@ -339,11 +339,13 @@ test_choices_hook_stops_after_ten_seconds() {
     __choices_hook 'true'
     questions_load app
     mock_reply timeout 124
+    : > "$MOCK_LOG"
     run_cmd questions_choices app A
 
     assert_status 1
     assert_contains "$RUN_STDERR" "[app] choices.sh A took longer than 10 seconds"
-    assert_mock_log "timeout --kill-after=2 10 bash $MP_MODULES/app/choices.sh A"
+    assert_mock_log "dpkg --print-architecture
+timeout --kill-after=2 10 bash $MP_MODULES/app/choices.sh A"
 }
 
 test_placeholders() {

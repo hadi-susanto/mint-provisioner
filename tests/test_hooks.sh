@@ -11,7 +11,7 @@ __hook() {
 }
 
 # shellcheck disable=SC2016 # expanded by the hook
-readonly __PRINT_ENV='for name in MP_ID MP_ACTION MP_PURGE MP_VERSION MP_DOWNLOAD_DIR MP_LIB MP_MODULE_DIR MP_INSTALL_DIR \
+readonly __PRINT_ENV='for name in MP_ID MP_ACTION MP_PURGE MP_VERSION MP_DOWNLOAD_DIR MP_ARCH MP_LIB MP_MODULE_DIR MP_INSTALL_DIR \
     MP_BIN_DIR MP_SYSTEM_ROOT; do
     printf "%s=%s\n" "$name" "${!name}"
 done
@@ -46,6 +46,7 @@ MP_ACTION=install
 MP_PURGE=0
 MP_VERSION=
 MP_DOWNLOAD_DIR=
+MP_ARCH=amd64
 MP_LIB=$MP_LIB
 MP_MODULE_DIR=$MP_MODULES/htop
 MP_INSTALL_DIR=$MP_INSTALL_DIR
