@@ -870,4 +870,111 @@ test_a_hold_of_a_binary_during_the_confirmation() {
     __assert_binary old
 }
 
+# Adds the module app: an archive from GitHub whose release 2.0 is published.
+__use_archive() {
+    mkdir -p -- "$MP_MODULES/app" "$SANDBOX/source/app-2.0"
+    printf '%s\n' NAME=App DESCRIPTION=x CATEGORY=dev SOURCE=github STRATEGY=archive REPOSITORY=o/app \
+        'ASSET=app-{VERSION}.tgz' 'ARCHIVE_ROOT="*"' BIN=app DESKTOP_EXEC=app KEEP_PATH=settings \
+        > "$MP_MODULES/app/module.conf"
+    printf '#!/bin/sh\necho new\n' > "$SANDBOX/source/app-2.0/app"
+    printf 'new\n' > "$SANDBOX/source/app-2.0/settings"
+    tar -C "$SANDBOX/source" -czf "$SANDBOX/app-2.0.tgz" app-2.0
+    mock_download https://example.com/app-2.0.tgz "$SANDBOX/app-2.0.tgz"
+    mock_reply dpkg 0 --args "--print-architecture" --stdout $'amd64\n'
+    mock_redirect https://github.com/o/app/releases/latest https://github.com/o/app/releases/tag/v2.0
+    mock_reply curl 0 --args "*-- https://api.github.com/repos/o/app/releases/latest" \
+        --stdout $'HTTP/2 200 \r\n\r\n'"{\"tag_name\": \"v2.0\", \"assets\": [{\"name\": \"app-2.0.tgz\",
+            \"digest\": \"sha256:$(sha256sum "$SANDBOX/app-2.0.tgz" | cut -d' ' -f1)\",
+            \"browser_download_url\": \"https://example.com/app-2.0.tgz\"}]}"
+}
+
+# Installs and records version 1.0 of app, with a menu entry.
+__record_archive() {
+    MENU="$HOME/.local/share/applications"
+    mkdir -p -- "$REGISTRY" "$MP_INSTALL_DIR/app" "$MP_BIN_DIR" "$MENU"
+    printf '#!/bin/sh\necho old\n' > "$MP_INSTALL_DIR/app/app"
+    chmod +x -- "$MP_INSTALL_DIR/app/app"
+    printf 'mine\n' > "$MP_INSTALL_DIR/app/settings"
+    ln -s -- "$MP_INSTALL_DIR/app/app" "$MP_BIN_DIR/app"
+    printf 'old\n' > "$MENU/mp-app.desktop"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=archive \
+        "INSTALL_PATH=$MP_INSTALL_DIR/app" "LINK=$MP_BIN_DIR/app" "DESKTOP=$MENU/mp-app.desktop" \
+        > "$REGISTRY/app.conf"
+}
+
+# Starts a program in the install folder of a module: __start_program <id>. Fills `program_pid` of the caller.
+__start_program() {
+    cp -- "$(command -v sleep)" "$MP_INSTALL_DIR/$1/daemon"
+    "$MP_INSTALL_DIR/$1/daemon" 60 &
+    program_pid=$!
+
+    # Bash has forked, but maybe not started the program yet.
+    until [[ "$(readlink "/proc/$program_pid/exe")" == */daemon ]]; do
+        sleep 0.01
+    done
+}
+
+test_an_archive_is_installed_as_the_user() {
+    __setup
+    __use_archive
+
+    mp_run install app -y --non-interactive
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "app  OK      2.0"
+    assert_eq new "$("$MP_BIN_DIR/app")"
+    assert_eq "VERSION=\"2.0\"
+SOURCE=\"github\"
+STRATEGY=\"archive\"
+INSTALL_PATH=\"$MP_INSTALL_DIR/app\"
+LINK=\"$MP_BIN_DIR/app\"
+DESKTOP=\"$HOME/.local/share/applications/mp-app.desktop\"" "$(grep -v INSTALLED_AT "$REGISTRY/app.conf")"
+    assert_contains "$(cat -- "$HOME/.local/share/applications/mp-app.desktop")" "Exec=$MP_INSTALL_DIR/app/app"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+    assert_no_file "$MP_CACHE_DIR/app"
+}
+
+# The hook extends the menu entry, as docs/hooks.md allows.
+# shellcheck disable=SC2016 # expanded by the hook
+test_a_failed_archive_is_undone() {
+    __setup
+    __use_archive
+    __hook app post-install.sh 'echo MimeType=audio/mpeg >> "$HOME/.local/share/applications/mp-app.desktop"; exit 1'
+
+    mp_run install app -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "app  FAILED  post-install.sh"
+    assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")$(ls -A -- "$HOME/.local/share/applications")"
+    assert_no_file "$REGISTRY/app.conf"
+
+    __record_archive
+    mp_run install app --force -y
+    assert_status 1
+    assert_eq old "$("$MP_BIN_DIR/app")"
+    assert_eq old "$(cat -- "$MENU/mp-app.desktop")"
+    assert_eq mine "$(cat -- "$MP_INSTALL_DIR/app/settings")"
+}
+
+test_a_reinstall_of_a_running_archive() {
+    local program_pid
+
+    __setup
+    __use_archive
+    __record_archive
+    __start_program app
+
+    mp_run install app --force -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[app] is running, so its files cannot be replaced; close it, then try again: daemon ($program_pid)"
+    assert_contains "$RUN_STDERR" "nothing was installed"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" aria2c
+
+    printf 'UPGRADE_WHILE_RUNNING=1\n' >> "$MP_MODULES/app/module.conf"
+    mp_run install app --force -y
+    assert_status 0
+    assert_eq new "$("$MP_BIN_DIR/app")"
+    assert_eq mine "$(cat -- "$MP_INSTALL_DIR/app/settings")"
+    kill "$program_pid"
+}
+
 run_tests

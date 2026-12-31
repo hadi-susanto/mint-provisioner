@@ -44,14 +44,15 @@ vscode  OK       1.107.0-1765000000
   a release without a file for this machine. Fix it or leave the module out.
 - **Releases are looked up after the last question** and downloaded after the confirmation (D101). A download is deleted
   after the install. After a failure it stays in `~/.cache/mint-provisioner` for the next run.
-- **After it, a module that fails does not stop the others.** Its repository is put back, and so are the old files and
-  links of a `STRATEGY=binary` module (D103). It is not recorded; packages that were installed stay. The last column
-  names the step that failed.
+- **After it, a module that fails does not stop the others.** Its repository is put back, and so are the old files,
+  links and menu entry of a module with an install folder (D103), one with `STRATEGY=archive` or `STRATEGY=binary`. It
+  is not recorded; packages that were installed stay. The last column names the step that failed.
 - **Ctrl-C** ends the whole run with status 130 and puts the same things of the current module back.
-- **Files that `mp` did not record are never replaced.** When the install folder or the link of a `STRATEGY=binary`
-  module is taken, the error names the path. Delete it when you do not need it.
-- **A `STRATEGY=binary` module stays in the folder where it was installed** (D130), also in `mp upgrade`. A warning
-  tells when `MP_INSTALL_DIR` names another one. To move the module, run `mp remove` and `mp install`.
+- **Files that `mp` did not record are never replaced.** When the path of an install folder, a link or a menu entry is
+  taken, the error names it. Delete it when you do not need it.
+- **A module stays in the folder where it was installed** (D130), also in `mp upgrade`. A warning tells when
+  `MP_INSTALL_DIR` names another one. To move the module, run `mp remove` and `mp install`.
+- **A reinstall of a running `STRATEGY=archive` program is refused**, as in [`mp upgrade`](#mp-upgrade).
 - **A module that the catalog now installs with another `STRATEGY` is refused** when it is recorded, unless it is
   skipped: remove it and install it again (D98).
 - **A reinstall can choose another package.** `mp` does not remove the old one, and keeps it in its record while it is
@@ -74,9 +75,10 @@ vscode  OK       1.107.0-1765000000
 Packages are downloaded with `apt-fast` when it is installed, else with `apt-get` (D88). When `apt-fast` reports that it
 is already running although it is not, delete the lock file that it names.
 
-Files of a release are downloaded with `aria2c` (package `aria2`), which only these modules need.
+Files of a release are downloaded with `aria2c` (package `aria2`), which only these modules need. A `.zip` archive also
+needs `unzip`.
 
-Only modules with `STRATEGY=package`, `STRATEGY=deb` or `STRATEGY=binary` can be installed so far.
+Only modules with `STRATEGY=package`, `STRATEGY=deb`, `STRATEGY=archive` or `STRATEGY=binary` can be installed so far.
 
 ## `mp hold` and `mp unhold`
 
@@ -260,9 +262,9 @@ in `mp questions --json`; a missing answer is `null` and a secret is `"***"`:
 {"CUSTOM_PORT":true,"PORT":3307,"TOOLS":["shell"],"DATA_DIR":null,"ROOT_PASSWORD":"***"}
 ```
 
-A release is not looked up, so a missing file or a missing `aria2c` is found only by `mp install`.
+A release is not looked up, so a missing file, `aria2c` or `unzip` is found only by `mp install`.
 
-Only modules with `STRATEGY=package`, `STRATEGY=deb` or `STRATEGY=binary` can be planned so far.
+Only modules with `STRATEGY=package`, `STRATEGY=deb`, `STRATEGY=archive` or `STRATEGY=binary` can be planned so far.
 
 ## `mp questions`
 
@@ -324,8 +326,8 @@ choices that `choices.sh` prints and the current default in its JSON type:
 mp remove <id|alias>... [-y] [--non-interactive] [--purge]
 ```
 
-Removes what `mp install` recorded: the packages, the repository that `mp` added, and the install folder and links.
-Software that was not installed with `mp` is skipped with a warning.
+Removes what `mp install` recorded: the packages, the repository that `mp` added, and the install folder, links and menu
+entry. Software that was not installed with `mp` is skipped with a warning.
 
 ```
 ID      ITEM          DETAIL
@@ -354,6 +356,10 @@ mysql   OK      removed
 - **After it, a module that fails does not stop the others.** It stays recorded, and the last column names the step that
   failed. Run the same command again to finish; what is already done is no problem. The same goes after Ctrl-C, which
   ends the whole run with status 130.
+- **A running program** is listed as `running` when it runs from an install folder, and the question is then
+  `Programs are running. Remove anyway?` (D135). `-y` removes it with a warning. Programs of a package are not listed.
+- **The whole install folder is deleted**, also the files that an upgrade keeps, such as your settings. The plan lists
+  those as `your files`; copy them first when you need them.
 - **Shared packages** stay until the last module that recorded them is removed.
 - **A module that is no longer in the catalog** can be removed by its exact ID (D64). Its hooks are not available then.
 - **A recorded link that points somewhere else by now** is not from `mp`, so it stays, with a warning.
@@ -409,8 +415,12 @@ vscode  OK       1.107.0-1765000000
   that it is not installed.
 - **After it, a module that fails does not stop the others.** The last column names the step that failed. When it is
   `post-install.sh`, the message says how to run the hook again: `mp install --force` for `STRATEGY=package`, whose new
-  version is installed already, else the next `mp upgrade`. A `STRATEGY=binary` module has its old version back then.
-- **A running program does not stop the upgrade** of a `STRATEGY=binary` module. The next start uses the new version.
+  version is installed already, else the next `mp upgrade`. A module with an install folder has its old version back
+  then.
+- **A running `STRATEGY=archive` program stops its upgrade** (D133), because it may still open its old files. The error
+  names the processes: close them and try again. Some modules allow it, such as a program that is a single file (D134).
+  A program that the Java or Python of the system runs is not noticed.
+- **A running `STRATEGY=binary` program does not stop the upgrade.** The next start uses the new version.
 - A module on [hold](#mp-hold-and-mp-unhold) is skipped; a message names the command that ends the hold.
 - It upgrades the packages that are installed, from the repository that is configured. When the catalog has another
   package or repository now, `mp install --force` installs it.

@@ -224,14 +224,17 @@ __print_remove_help() {
     cat <<'EOF'
 Usage: mp remove <id|alias>... [-y] [--non-interactive] [--purge]
 
-Removes what 'mp install' recorded: the packages, the repository that mp added, and the install folder and links. Shows
-the plan, and starts after a confirmation. Software that was not installed with mp is skipped.
+Removes what 'mp install' recorded: the packages, the repository that mp added, and the install folder, links and menu
+entry. Shows the plan, and starts after a confirmation. Software that was not installed with mp is skipped.
 
 Options:
   -y, --yes          Do not ask for the confirmation, also not for the word PURGE
   --non-interactive  Do not ask anything; needs -y
   --purge            Also delete the configuration and data of the software; asks for the word PURGE
   -h, --help         Show this help
+
+The plan lists the programs that run from an install folder. The question then asks whether to remove them anyway; -y
+removes them with a warning.
 
 A module that is no longer in the catalog can be removed by its exact ID. A module on hold is not removed; 'mp unhold'
 ends the hold.
@@ -263,6 +266,8 @@ Options:
 
 Uses the answers of the last install, and never asks for new ones; 'mp install --force' does. Package lists that are
 more than 7 days old are updated first, so sudo may ask for the password before the confirmation.
+
+A program from an archive is not upgraded while it runs: close it first. Some modules allow it.
 
 A module on hold is skipped. When a named module has a problem before the confirmation, nothing is upgraded; without
 arguments, the others are. --non-interactive covers only the questions of mp: sudo, APT, debconf and dpkg may still ask.

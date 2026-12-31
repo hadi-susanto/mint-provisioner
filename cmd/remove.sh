@@ -169,10 +169,32 @@ __load_modules() {
     resolve_load load_catalog "$_invalid_name" "$_loaded_name"
 }
 
+# Adds the KEEP_PATH files of a module to the plan. They survive an upgrade, so the user may expect that here too.
+# Returns 1 when the module or its registry entry cannot be read (logged).
+__plan_kept() {
+    local module_id="$1"
+
+    local -A kept_config
+    local -A kept_registry
+    local path
+
+    module_load "$module_id" kept_config || return 1
+    registry_load "$module_id" kept_registry || return 1
+    answers_substitute "$module_id" kept_config --only KEEP_PATH || return 1
+
+    while IFS= read -r path; do
+        path="${kept_registry[INSTALL_PATH]:-}/$path"
+
+        if [[ -n "${kept_config[KEEP_PATH]:-}" && -n "${kept_registry[INSTALL_PATH]:-}" && -e "$path" ]]; then
+            __REMOVE_ROWS["$module_id"]+="your files"$'\t'"$path (deleted with the folder)"$'\n'
+        fi
+    done <<< "${kept_config[KEEP_PATH]:-}"
+}
+
 ##
 # __plan_module <id> <in_catalog> <purge>
 #
-# Adds the remove hooks and, with purge 1, the purge paths of a module to the plan.
+# Adds the files that an upgrade keeps, the remove hooks and, with purge 1, the purge paths of a module to the plan.
 #
 # Returns:
 #   1 when the recorded answers cannot be read or a purge path is refused (logged).
@@ -191,6 +213,7 @@ __plan_module() {
 
     if (( in_catalog )); then
         answers_load_recorded "$module_id" || return 1
+        __plan_kept "$module_id" || return 1
 
         for hook in pre-remove.sh post-remove.sh; do
             if hook_exists "$module_id" "$hook"; then
@@ -296,21 +319,52 @@ __print_plan() {
     table_render plan_rows
 }
 
+# Whether the plan has a program that runs from the install folder of a module: __is_running <id>.
+__is_running() {
+    [[ $'\n'"${__REMOVE_ROWS["$1"]:-}" == *$'\nrunning\t'* ]]
+}
+
+# Warns about each module that is removed while it runs, because -y skips the question (D135): __warn_running <id>...
+__warn_running() {
+    local module_id
+
+    for module_id in "$@"; do
+        if __is_running "$module_id"; then
+            log_warn "[$module_id] is running and is removed anyway"
+        fi
+    done
+}
+
 ##
 # __confirm <recorded_name> <ask> <purge>
 #
-# Asks whether to remove what the plan shows; with purge 1, for the word PURGE. With ask 0, there is nobody to ask.
+# Asks whether to remove what the plan shows; with purge 1, for the word PURGE. The question says when a program of a
+# module is running (D135). With ask 0, there is nobody to ask.
 #
 # Returns:
 #   1 when the user says no or cancels, 2 when nobody can be asked (logged).
 #
+# shellcheck disable=SC2178 # recorded_ref is a nameref
 __confirm() {
     local _recorded_name="$1"
     local _ask="$2"
     local _purge="$3"
 
+    local -n recorded_ref="$1"
+
     local remove_confirmed=0
+    local module_id
+    local _question="Remove?"
+    local _word_question="Type PURGE to delete all of this"
     local _status=0
+
+    for module_id in "${recorded_ref[@]}"; do
+        if __is_running "$module_id"; then
+            _question="Programs are running. Remove anyway?"
+            _word_question="Programs are running. $_word_question"
+            break
+        fi
+    done
 
     if (( _ask )); then
         # The plan went to a file or a pipe, so the user has not seen it (D81).
@@ -319,10 +373,10 @@ __confirm() {
         fi
 
         if (( _status == 0 && _purge )); then
-            ask_word "Type PURGE to delete all of this" PURGE || _status=$?
+            ask_word "$_word_question" PURGE || _status=$?
             remove_confirmed=$(( _status == 0 ))
         elif (( _status == 0 )); then
-            ask_confirm "Remove?" remove_confirmed --default 0 || _status=$?
+            ask_confirm "$_question" remove_confirmed --default 0 || _status=$?
         fi
     else
         _status=2
@@ -580,6 +634,8 @@ main() {
 
     if (( ! options[YES] )); then
         __confirm recorded "$ask" "${options[PURGE]}" || return $?
+    else
+        __warn_running "${recorded[@]}"
     fi
 
     __start recorded "${options[SILENT]}" || return $?

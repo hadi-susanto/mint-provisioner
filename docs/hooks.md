@@ -9,7 +9,7 @@ A hook is a script that a module ships next to its `module.conf`, for what a str
 | `installed.sh` | Whenever `mp` checks whether the module is installed | Exit 0 when it is installed, 1 when it is not; replaces the default check. Gets no answers (D74) |
 | `choices.sh` | To list the choices of a question | See [`questions.md`](questions.md#choicessh) |
 | `pre-install.sh` | In `mp install`, before the PPA or repository is added; in `mp upgrade`, before the packages are upgraded; in both, after the files are downloaded | Prepare the system, such as answering a `debconf` question in advance |
-| `post-install.sh` | In `mp install` and `mp upgrade`, after the packages are installed or upgraded | Extra steps |
+| `post-install.sh` | In `mp install` and `mp upgrade`, after the packages or files are installed or upgraded | Extra steps |
 | `pre-remove.sh` | In `mp remove`, before anything is removed | Prepare the removal, such as stopping a service |
 | `post-remove.sh` | In `mp remove`, after the packages, the repository and the purge paths are gone | Undo what `post-install.sh` did; with `--purge`, delete system data |
 
@@ -26,8 +26,9 @@ sudo usermod -aG docker "$USER"
 - It never prompts: its stdin is empty. Ask with [`questions.json`](questions.md) instead.
 - It runs as the user. `sudo` in the install and remove hooks does not ask for the password: a module with such a hook
   makes `mp` start `sudo` before the first change (D102). `installed.sh` and `choices.sh` never use it.
-- An exit status other than 0 fails the module. After a failed install hook its repository, or its old files and links,
-  are put back and it is not recorded; after a failed remove hook it stays recorded. The other modules continue.
+- An exit status other than 0 fails the module. After a failed install hook its repository, or its old files, links
+  and menu entry, are put back and it is not recorded; after a failed remove hook it stays recorded. The other modules
+  continue.
 - It cannot run `mp install`, `mp upgrade`, `mp remove`, `mp hold` or `mp unhold`, because its own run holds the lock
   (D14).
 - A program that it leaves running must close its output and descriptor 3, or `mp` waits for it:
@@ -44,6 +45,9 @@ sudo usermod -aG docker "$USER"
   `mp install --force` does, because the new version counts as installed by then. For any other strategy, the next
   `mp upgrade` does.
 - They do not run when APT or the Update Manager upgrades a package without `mp`.
+- `post-install.sh` of a `STRATEGY=archive` module may change the files in `MP_INSTALL_DIR/<id>`, and append to the menu
+  entry `mp-<id>.desktop` what `module.conf` has no key for, such as `MimeType`. Every upgrade writes both again before
+  the hook runs. The folder of the entry is `mp_applications_dir` in `lib/core/paths.sh`.
 
 ```bash
 if [[ "$MP_ACTION" == "install" ]]; then

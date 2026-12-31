@@ -23,7 +23,7 @@ source "$MP_LIB/integrate/link.sh"
 source "$MP_LIB/integrate/tree.sh"
 # shellcheck source=lib/strategy/archive.sh
 source "$MP_LIB/strategy/archive.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/strategy/binary.sh
 source "$MP_LIB/strategy/binary.sh"
 # shellcheck source=lib/strategy/deb.sh
 source "$MP_LIB/strategy/deb.sh"

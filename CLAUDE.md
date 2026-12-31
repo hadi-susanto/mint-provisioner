@@ -56,9 +56,11 @@ user docs whenever behavior changes. Implemented specs stay as history.
   links `mp` and `mp-ui` into `~/.local/bin` without sudo, never edits rc files, and uses sudo only to install its
   missing dependencies. `mp self-update` fast-forwards the clone.
 - **Modules install to `MP_INSTALL_DIR/<id>`** (default `~/.local/opt/<id>`), independent of the clone location, and
-  link into `MP_BIN_DIR`. An installed module stays in its recorded folder (D130), and files that `mp` did not record
-  are never replaced. `mp install --global` uses `/usr/local/opt/<id>` and `/usr/local/bin`, owned by root; a global
-  link never points into a home folder.
+  link into `MP_BIN_DIR`. A menu entry is `mp-<id>.desktop` in `~/.local/share/applications`. An installed module stays
+  in its recorded folder (D130), and files that `mp` did not record are never replaced. The folder of an `archive` module
+  is not replaced while its program runs, unless it has `UPGRADE_WHILE_RUNNING=1` (D133, D134).
+  `mp install --global` uses `/usr/local/opt/<id>` and `/usr/local/bin`, owned by root; a global link never points into
+  a home folder.
 - **Hooks are processes.** They pass variables to later hooks with `mp_set` (file descriptor 3) and files through
   `MP_WORK_DIR`. There is no run state directory.
 
