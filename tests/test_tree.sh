@@ -226,18 +226,6 @@ test_a_folder_that_cannot_be_written_is_an_error() {
     assert_contains "$RUN_STDERR" "[ERR ] [yq] cannot create $OPT"
 }
 
-# Starts a program in the install folder of yq: __start_program. Fills `program_pid` of the caller. It ends with the test.
-__start_program() {
-    cp -- "$(command -v sleep)" "$OPT/yq/tool"
-    "$OPT/yq/tool" 60 &
-    program_pid=$!
-
-    # Bash has forked, but maybe not started the program yet.
-    until [[ "$(readlink "/proc/$program_pid/exe")" == */yq/tool ]]; do
-        sleep 0.01
-    done
-}
-
 test_a_running_program_is_found() {
     local program_pid
     local -a running=(stale)
@@ -248,7 +236,7 @@ test_a_running_program_is_found() {
     assert_eq 0 "${#running[@]}"
     tree_check_running yq
 
-    __start_program
+    start_program "$OPT/yq/tool" program_pid
     tree_find_running "$OPT/yq" running
     assert_eq "tool ($program_pid)" "${running[*]}"
     run_cmd tree_check_running yq

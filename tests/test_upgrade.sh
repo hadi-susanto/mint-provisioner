@@ -981,18 +981,6 @@ __record_archive() {
         > "$REGISTRY/app.conf"
 }
 
-# Starts a program in the install folder of a module: __start_program <id>. Fills `program_pid` of the caller.
-__start_program() {
-    cp -- "$(command -v sleep)" "$MP_INSTALL_DIR/$1/daemon"
-    "$MP_INSTALL_DIR/$1/daemon" 60 &
-    program_pid=$!
-
-    # Bash has forked, but maybe not started the program yet.
-    until [[ "$(readlink "/proc/$program_pid/exe")" == */daemon ]]; do
-        sleep 0.01
-    done
-}
-
 # The new version has no menu entry any more.
 test_an_archive_is_upgraded_as_the_user() {
     __setup
@@ -1019,7 +1007,7 @@ test_a_running_archive() {
     __use_archive
     __record_archive
     __record htop htop
-    __start_program app
+    start_program "$MP_INSTALL_DIR/app/daemon" program_pid
 
     # Without arguments, only this module fails (D99).
     mp_run upgrade -y
@@ -1032,8 +1020,9 @@ test_a_running_archive() {
 
     # Started after the confirmation.
     rm -- "$MP_INSTALL_DIR/app/daemon"
-    __hook app pre-install.sh 'cp -- "$(command -v sleep)" "$MP_INSTALL_DIR/app/late"
-"$MP_INSTALL_DIR/app/late" 60 </dev/null >/dev/null 2>&1 3>&- &
+    __hook app pre-install.sh 'cp -- "$(command -v bash)" "$MP_INSTALL_DIR/app/late"
+mkfifo -- "$HOME/late.fifo"
+"$MP_INSTALL_DIR/app/late" -c "read -r -t 60 <> \"\$HOME/late.fifo\"" </dev/null >/dev/null 2>&1 3>&- &
 echo "$!" > "$HOME/late"
 until [[ "$(readlink "/proc/$!/exe")" == */late ]]; do sleep 0.01; done'
     mp_run upgrade app -y

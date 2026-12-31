@@ -902,18 +902,6 @@ __record_archive() {
         > "$REGISTRY/app.conf"
 }
 
-# Starts a program in the install folder of a module: __start_program <id>. Fills `program_pid` of the caller.
-__start_program() {
-    cp -- "$(command -v sleep)" "$MP_INSTALL_DIR/$1/daemon"
-    "$MP_INSTALL_DIR/$1/daemon" 60 &
-    program_pid=$!
-
-    # Bash has forked, but maybe not started the program yet.
-    until [[ "$(readlink "/proc/$program_pid/exe")" == */daemon ]]; do
-        sleep 0.01
-    done
-}
-
 test_an_archive_is_installed_as_the_user() {
     __setup
     __use_archive
@@ -961,7 +949,7 @@ test_a_reinstall_of_a_running_archive() {
     __setup
     __use_archive
     __record_archive
-    __start_program app
+    start_program "$MP_INSTALL_DIR/app/daemon" program_pid
 
     mp_run install app --force -y
     assert_status 1

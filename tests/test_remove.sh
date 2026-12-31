@@ -683,18 +683,6 @@ __record_archive() {
         > "$REGISTRY/app.conf"
 }
 
-# Starts a program in the install folder of a module: __start_program <id>. Fills `program_pid` of the caller.
-__start_program() {
-    cp -- "$(command -v sleep)" "$MP_INSTALL_DIR/$1/daemon"
-    "$MP_INSTALL_DIR/$1/daemon" 60 &
-    program_pid=$!
-
-    # Bash has forked, but maybe not started the program yet.
-    until [[ "$(readlink "/proc/$program_pid/exe")" == */daemon ]]; do
-        sleep 0.01
-    done
-}
-
 test_an_archive_is_removed_as_the_user() {
     __setup
     __use_archive
@@ -732,7 +720,7 @@ test_a_running_program_is_removed_only_with_a_yes() {
     __use_binary
     __record_binary
     __record htop
-    __start_program yq
+    start_program "$MP_INSTALL_DIR/yq/daemon" program_pid
 
     mp_run remove yq
     assert_status 2
@@ -762,7 +750,7 @@ test_a_running_program_is_removed_only_with_a_yes() {
     kill "$program_pid"
 
     __record_binary
-    __start_program yq
+    start_program "$MP_INSTALL_DIR/yq/daemon" program_pid
     mp_run remove yq htop -y
     assert_status 0
     assert_eq "[WARN] [yq] is running and is removed anyway" "$(grep running <<< "$RUN_STDERR")"

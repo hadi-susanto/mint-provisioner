@@ -332,13 +332,7 @@ test_a_running_program() {
     __setup
     __install_old
     __pack app.tar
-    cp -- "$(command -v sleep)" "$APP/daemon"
-    "$APP/daemon" 60 &
-    program_pid=$!
-
-    until [[ "$(readlink "/proc/$program_pid/exe")" == */daemon ]]; do
-        sleep 0.01
-    done
+    start_program "$APP/daemon" program_pid
 
     run_cmd strategy_check_install app config
     assert_status 1
