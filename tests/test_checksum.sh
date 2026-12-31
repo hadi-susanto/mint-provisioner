@@ -79,4 +79,21 @@ test_a_file_with_another_checksum_is_deleted() {
     assert_contains "$RUN_STDERR" "cannot read $SANDBOX/app.deb"
 }
 
+test_the_length_tells_the_algorithm() {
+    local sum
+
+    use_lib fetch/checksum.sh
+    printf 'text\n' > app.tgz
+    sum="$(sha512sum app.tgz | cut -d' ' -f1)"
+
+    run_cmd checksum_verify app.tgz "$sum"
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+
+    run_cmd checksum_verify app.tgz "$__A$__A"
+    assert_status 1
+    assert_eq "[ERR ] app.tgz has the checksum $sum instead of $__A$__A, so it is deleted" "$RUN_STDERR"
+    assert_no_file app.tgz
+}
+
 run_tests

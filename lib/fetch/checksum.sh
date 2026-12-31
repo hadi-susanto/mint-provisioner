@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# SHA256 checksums of downloaded files (D28).
+# Checksums of downloaded files (D28): SHA256, and SHA512 for projects that publish nothing better (D140).
 
 if [[ -n "${__MP_FETCH_CHECKSUM_LOADED:-}" ]]; then
     return 0
@@ -62,13 +62,13 @@ checksum_from_sums() {
 }
 
 ##
-# checksum_verify <file> <sha256>
+# checksum_verify <file> <checksum>
 #
 # Checks a downloaded file. One with another checksum is deleted, so that the next run does not resume it.
 #
 # Parameters:
-#   file      File to check.
-#   sha256    Expected checksum in lowercase.
+#   file        File to check.
+#   checksum    Expected checksum in lowercase. Its length tells the algorithm: 128 digits are SHA512, else SHA256.
 #
 # Returns:
 #   1 when the checksum differs, or the file cannot be read (logged).
@@ -77,9 +77,14 @@ checksum_verify() {
     local file="$1"
     local expected="$2"
 
+    local program=sha256sum
     local actual
 
-    if ! actual="$(sha256sum < "$file")"; then
+    if (( ${#expected} == 128 )); then
+        program=sha512sum
+    fi
+
+    if ! actual="$("$program" < "$file")"; then
         log_error "cannot read $file"
 
         return 1
