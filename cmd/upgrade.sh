@@ -385,7 +385,7 @@ __upgrade_module() {
     __UPGRADE_ID="$module_id"
 
     if ! __upgrade_steps "$module_id" upgrade_env upgrade_record "$2"; then
-        trap 'exit 130' INT
+        trap 'trap "" INT; exit 130' INT
 
         # Cleared after the undo: when Ctrl-C ends it, __cleanup runs it again (D132).
         strategy_undo "$module_id" "$__UPGRADE_WORK_DIR" || true
@@ -398,7 +398,7 @@ __upgrade_module() {
 
     # Still without Ctrl-C: nothing records a link that is left here.
     strategy_commit "$module_id" "$__UPGRADE_WORK_DIR"
-    trap 'exit 130' INT
+    trap 'trap "" INT; exit 130' INT
     source_delete_download "$module_id"
     detail_ref="${upgrade_record[VERSION]:-}"
     log_success "[$module_id] upgraded"
@@ -601,8 +601,9 @@ main() {
 
     trap __cleanup EXIT
 
-    # Without this trap, Bash goes on with the next module when a program turns Ctrl-C into a normal exit status.
-    trap 'exit 130' INT
+    # Without this trap, Bash goes on with the next module when a program turns Ctrl-C into a normal exit status. It
+    # ignores further signals first: one that arrives before the EXIT trap starts would end mp without a cleanup.
+    trap 'trap "" INT; exit 130' INT
 
     # Their problems are logged already.
     for module_id in "${invalid[@]}"; do

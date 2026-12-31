@@ -775,6 +775,32 @@ test_a_registry_that_cannot_be_written_undoes_the_binary() {
     __assert_binary old
 }
 
+# A user who presses Ctrl-C twice, or timeout, which passes it on: the first one must not lose its cleanup to the next.
+# shellcheck disable=SC2016 # expanded by the hook
+test_many_interrupts_do_not_skip_the_cleanup() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("installing")
+    local _
+
+    __setup
+    __hook htop post-install.sh 'source "$MP_LIB/core/hook-api.sh"
+mp_record_file "$HOME/hook-file"
+: > "$HOME/hook-file"
+(
+    trap "" INT
+    for (( i = 0; i < 1500; i++ )); do kill -INT 0; done
+) >/dev/null 2>&1 3>&- &
+sleep 5'
+
+    # Without the fix, several of these leave the file.
+    for _ in {1..12}; do
+        __dialog steps htop --force -y
+        assert_status 130
+        assert_contains "$RUN_STDOUT" "[htop] interrupted"
+        assert_no_file "$HOME/hook-file"
+    done
+}
+
 test_ctrl_c_before_the_registry_is_written() {
     __setup
     __use_binary
