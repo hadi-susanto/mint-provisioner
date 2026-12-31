@@ -5,12 +5,12 @@ change shell options, have a `__MP_<AREA>_<NAME>_LOADED` guard and no side effec
 
 | Folder | Owns |
 |---|---|
-| `core/` | Logging, running `jq`, the `KEY=value` conf parser, module loader and validation, ID and alias resolver, registry, questions and answers, hooks and the functions they use (`hook-api.sh`), lock, sudo, the purge paths of `mp remove --purge`, the summary of a run, and the only prompt library (`prompt.sh`) |
+| `core/` | Logging, running `jq`, the `KEY=value` conf parser, module loader and validation, ID and alias resolver, registry, questions and answers, hooks, the functions they use (`hook-api.sh`) and the files they create (`files.sh`), lock, sudo, the purge paths of `mp remove --purge`, the summary of a run, and the only prompt library (`prompt.sh`) |
 | `jq/` | The `jq` programs of the libraries and commands, one `<library>-<purpose>.jq` file each; not sourced |
 | `fetch/` | Artifact downloads (aria2c), text and API fetches (curl), SHA256 and SHA512 checks, and release lookups for GitHub and GitLab |
 | `pkg/` | Package tools: APT, PPAs, third-party APT repositories and keys, dpkg, pipx, git clones |
 | `integrate/` | Desktop entries, symlinks, PATH entries |
-| `strategy/` | One file per `STRATEGY` (`package`, `deb`, `archive`, `binary`, `pipx`, `git`): install, upgrade, removal and detection |
+| `strategy/` | One file per `STRATEGY` (`package`, `deb`, `archive`, `binary`, `pipx`, `git`): install, upgrade, removal and detection. `entries.sh` has the commands and the menu entry (`BIN`, `DESKTOP_*`) for those with an install folder |
 | `vendor/` | Finds releases for `SOURCE=external`: the shared `RESOLVER`s (`jetbrains`, `hashicorp`), and `resolve-hook.sh`, which runs the `resolve.sh` of a module |
 | `dispatch/` | Libraries that pick the strategy or source of a module: `strategy.sh` calls the functions of its `STRATEGY`, `detect.sh` tells whether it is installed, `source.sh` finds its installed and latest version, and `plan.sh` plans an install |
 

@@ -60,7 +60,9 @@ user docs whenever behavior changes. Implemented specs stay as history.
   in its recorded folder (D130), and files that `mp` did not record are never replaced. The folder of an `archive` module
   is not replaced while its program runs, unless it has `UPGRADE_WHILE_RUNNING=1` (D133, D134).
 - **Hooks are processes.** They pass variables to later hooks with `mp_set` (file descriptor 3) and files through
-  `MP_WORK_DIR`. There is no run state directory.
+  `MP_WORK_DIR`. There is no run state directory. A hook calls `mp_record_file` before it creates a file outside the
+  install folder (D150). `module.conf` names links and menu entries, also for files that `post-install.sh` creates
+  (D149).
 
 ## Layout
 
@@ -69,12 +71,13 @@ mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES,
 install.sh              curl | bash installer, standalone (sources no lib)
 cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks,
-                        hook API, lock, sudo, report, purge
+                        hook API, files of hooks, lock, sudo, report, purge
 lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH
-lib/strategy/           package, deb, archive, binary, pipx, git
+lib/strategy/           package, deb, archive, binary, pipx, git; entries (BIN and DESKTOP_* for those with an install
+                        folder)
 lib/vendor/             SOURCE=external: shared resolvers (jetbrains, hashicorp), resolve.sh of a module
 lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it
                         installed), source (installed and latest version), plan (install plan)
