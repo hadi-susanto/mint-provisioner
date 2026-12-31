@@ -16,10 +16,14 @@ source "$MP_LIB/core/module.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
 # shellcheck source=/dev/null
+source "$MP_LIB/integrate/desktop.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/integrate/link.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/integrate/tree.sh"
-# shellcheck source=lib/strategy/binary.sh
+# shellcheck source=lib/strategy/archive.sh
+source "$MP_LIB/strategy/archive.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/strategy/binary.sh"
 # shellcheck source=lib/strategy/deb.sh
 source "$MP_LIB/strategy/deb.sh"
@@ -41,7 +45,7 @@ source "$MP_LIB/strategy/package.sh"
 #
 strategy_check() {
     case "$2" in
-        package | deb | binary) ;;
+        package | deb | archive | binary) ;;
         *)
             log_error "[$1] strategy $2 is not supported yet"
 
@@ -96,6 +100,7 @@ strategy_detect() {
 
     case "${registry_ref[STRATEGY]}" in
         package | deb) package_detect "$module_id" "$2" ;;
+        archive) archive_detect "$2" ;;
         binary) binary_detect "$2" ;;
     esac
 }
@@ -187,8 +192,8 @@ strategy_check_held() {
 ##
 # strategy_check_install <id> <config_name>
 #
-# Checks what strategy_install would install, before the confirmation: nothing that it has to change may be on hold, and
-# no file that mp did not record may be in the way.
+# Checks what strategy_install would install, before the confirmation: nothing that it has to change may be on hold or,
+# for archive, running, and no file that mp did not record may be in the way.
 #
 # Parameters:
 #   id             Module ID.
@@ -203,6 +208,7 @@ strategy_check_install() {
     case "${config_ref[STRATEGY]}" in
         package) package_check_install "$1" "$2" ;;
         deb) deb_check_install "$1" "$2" ;;
+        archive) archive_check_install "$1" "$2" ;;
         binary) binary_check_install "$1" "$2" ;;
     esac
 }
@@ -223,6 +229,7 @@ strategy_check_install() {
 strategy_check_file() {
     case "$2" in
         deb) deb_check_file "$1" "$3" ;;
+        archive) archive_check_file "$1" "$3" ;;
         binary) binary_check_file "$1" "$3" ;;
     esac
 }
@@ -309,6 +316,7 @@ strategy_install() {
     case "${config_ref[STRATEGY]}" in
         package) package_install "$module_id" "$2" "$3" "$4" ;;
         deb) deb_install "$module_id" "$2" "$3" "$4" ;;
+        archive) archive_install "$module_id" "$2" "$3" "$4" ;;
         binary) binary_install "$module_id" "$2" "$3" "$4" ;;
     esac
 }
@@ -356,7 +364,7 @@ strategy_upgrade() {
 strategy_undo() {
     case "${MODULE_STRATEGY[$1]:-}" in
         package) package_undo "$1" "$2" ;;
-        binary) __strategy_undo_files "$1" "$2" ;;
+        archive | binary) __strategy_undo_files "$1" "$2" ;;
     esac
 }
 
@@ -378,6 +386,7 @@ strategy_commit() {
     local failed=0
 
     link_commit "$module_id" "$work_dir" || failed=1
+    desktop_commit "$module_id" "$work_dir" || failed=1
     tree_commit "$module_id" "$work_dir" || failed=1
 
     if (( failed )); then
@@ -419,8 +428,7 @@ strategy_remove_plan() {
         if ! registry_load "$module_id" plan_registry \
             || ! strategy_check "$module_id" "${plan_registry[STRATEGY]}" \
             || ! strategy_check_held "$module_id" plan_registry \
-            || { [[ -n "${plan_registry[INSTALL_PATH]:-}" ]] \
-                && ! registry_check_path "$module_id" "${plan_registry[INSTALL_PATH]}"; }; then
+            || ! __strategy_check_files "$module_id" plan_registry; then
             _failed=1
             continue
         fi
@@ -450,8 +458,8 @@ strategy_remove_plan() {
 # strategy_remove <id> <registry_name> [--purge]
 #
 # Removes what the registry recorded for a module, with the strategy recorded there: the catalog may have another one by
-# now, or no such module. The recorded links and the install folder follow, whatever the strategy. Work that is already
-# done is not an error.
+# now, or no such module. The recorded links, the menu entry and the install folder follow, whatever the strategy. Work
+# that is already done is not an error.
 #
 # Parameters:
 #   id               Module ID.
@@ -478,33 +486,54 @@ strategy_remove() {
 
     mapfile -t _links <<< "${registry_ref[LINK]:-}"
 
-    # Before the folder: a link to nothing would be left when the run ends in between.
+    # Before the folder: a link or a menu entry to nothing would be left when the run ends in between.
     for _link in "${_links[@]}"; do
         if [[ -n "$_link" ]]; then
             link_remove "$module_id" "$_link" "$_path" || return 1
         fi
     done
 
+    if [[ -n "${registry_ref[DESKTOP]:-}" ]]; then
+        desktop_remove "$module_id" "${registry_ref[DESKTOP]}" || return 1
+    fi
+
     if [[ -n "$_path" ]]; then
         tree_remove "$module_id" "$_path" || return 1
     fi
 }
 
-# Puts back the links and the install folder of a module: __strategy_undo_files <id> <work_dir>. Returns 1 when one
-# cannot be put back (logged).
+# Puts back the links, the menu entry and the install folder of a module: __strategy_undo_files <id> <work_dir>. Returns
+# 1 when one cannot be put back (logged).
 __strategy_undo_files() {
     local failed=0
 
     link_undo "$1" "$2" || failed=1
+    desktop_undo "$1" "$2" || failed=1
     tree_undo "$1" "$2" || failed=1
 
     return "$failed"
 }
 
-# Prints the rows of strategy_remove_plan for the recorded links and the install folder.
+# Checks the recorded paths that strategy_remove deletes without looking at them: __strategy_check_files <id>
+# <registry_name>. Returns 1 when one cannot be that of the module (logged).
+__strategy_check_files() {
+    local -n registry_ref="$2"
+
+    if [[ -n "${registry_ref[INSTALL_PATH]:-}" ]]; then
+        registry_check_path "$1" "${registry_ref[INSTALL_PATH]}" || return 1
+    fi
+
+    if [[ -n "${registry_ref[DESKTOP]:-}" ]]; then
+        desktop_check_path "$1" "${registry_ref[DESKTOP]}" || return 1
+    fi
+}
+
+# Prints the rows of strategy_remove_plan for the recorded links, the menu entry and the install folder, and for the
+# programs that run from it (D135).
 __strategy_file_rows() {
     local -n registry_ref="$1"
 
+    local -a strategy_running=()
     local _link
 
     while IFS= read -r _link; do
@@ -513,8 +542,17 @@ __strategy_file_rows() {
         fi
     done <<< "${registry_ref[LINK]:-}"
 
+    if [[ -n "${registry_ref[DESKTOP]:-}" ]]; then
+        printf 'menu entry\t%s\n' "${registry_ref[DESKTOP]}"
+    fi
+
     if [[ -n "${registry_ref[INSTALL_PATH]:-}" ]]; then
         printf 'folder\t%s\n' "${registry_ref[INSTALL_PATH]}"
+        tree_find_running "${registry_ref[INSTALL_PATH]}" strategy_running
+
+        if (( ${#strategy_running[@]} > 0 )); then
+            printf 'running\t%s\n' "${strategy_running[@]}"
+        fi
     fi
 }
 

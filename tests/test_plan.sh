@@ -179,11 +179,13 @@ test_targets_that_fail_are_left_out() {
 test_unsupported_strategy_is_an_error_also_with_installed_sh() {
     __copy_catalog basic
     __no_packages
+    sed -i 's/^SOURCE=.*/SOURCE=pypi/; s/^STRATEGY=.*/STRATEGY=pipx\nPIPX_PACKAGE=maven/
+        /^\(REPOSITORY\|ASSET\|ARCHIVE_ROOT\|BIN\|KEEP_PATH\)/d' "$MP_MODULES/apache-maven/module.conf"
 
     mp_run plan apache-maven htop --porcelain
     assert_status 1
     assert_eq $'htop\tinstall\tnative\tpackage\t-' "$RUN_STDOUT"
-    assert_contains "$RUN_STDERR" "[apache-maven] strategy archive is not supported yet"
+    assert_contains "$RUN_STDERR" "[apache-maven] strategy pipx is not supported yet"
 
     __installed_sh apache-maven 'exit 0'
     mp_run plan apache-maven --porcelain
@@ -440,6 +442,21 @@ test_plan_never_looks_up_a_release() {
     mp_run plan apache-maven --porcelain
     assert_status 0
     assert_eq $'apache-maven\tinstall\tgithub\tdeb\t-' "$RUN_STDOUT"
+}
+
+test_an_archive() {
+    __copy_catalog basic
+
+    mp_run plan apache-maven --porcelain
+    assert_status 0
+    assert_eq $'apache-maven\tinstall\tgithub\tarchive\t-' "$RUN_STDOUT"
+
+    mkdir -p -- "$MP_BIN_DIR"
+    printf 'mine\n' > "$MP_BIN_DIR/mvn"
+    mp_run plan apache-maven --porcelain
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[apache-maven] $MP_BIN_DIR/mvn exists already"
+    assert_mock_log ""
 }
 
 test_a_binary_with_a_conflict_or_a_hold() {
