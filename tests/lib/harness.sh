@@ -19,7 +19,7 @@ readonly HARNESS_TESTS_DIR HARNESS_REPO_DIR
 
 # Executables replaced by tests/mocks/mock in every sandbox. Calling one without a mock_reply fails the test.
 readonly -a HARNESS_MOCKS=(
-    sudo apt-get apt-cache apt-mark dpkg dpkg-query add-apt-repository curl aria2c wget git gpg pipx xdg-desktop-menu
+    sudo apt-get apt-cache apt-mark dpkg dpkg-query add-apt-repository curl aria2c wget git gpg xdg-desktop-menu
 )
 
 # Results of the last run_cmd, mp_run or run_tty call.

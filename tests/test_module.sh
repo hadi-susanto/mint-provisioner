@@ -189,19 +189,22 @@ test_load_reports_repeated_key_outside_its_pair() {
 
     __assert_invalid tool "[tool] module.conf: key PACKAGE is not valid with SOURCE=github STRATEGY=binary"
 
-    __write_module tool2 $'NAME=tool2\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=pipx\nPIPX_PACKAGE=t\nBIN=a\nBIN=b\n'
-    __assert_invalid tool2 "key BIN is not valid with SOURCE=pypi STRATEGY=pipx"
+    __write_module tool2 $'NAME=tool2\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=venv\nPIP_PACKAGE=t\nBIN=a\nKEEP_PATH=a\nKEEP_PATH=b\n'
+    __assert_invalid tool2 "key KEEP_PATH is not valid with SOURCE=pypi STRATEGY=venv"
 
-    __write_module tool3 $'NAME=tool3\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=pipx\nREPOSITORY=o/r\nASSET=a\nPIPX_PACKAGE=t\nBIN=a\n'
-    __assert_invalid tool3 "key BIN is not valid with SOURCE=github STRATEGY=pipx"
+    __write_module tool3 $'NAME=tool3\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=git\nSTRATEGY=venv\nREPOSITORY_URL=https://example.com/r\nPIP_PACKAGE=t\nBIN=a\nSHALLOW=0\n'
+    __assert_invalid tool3 "key SHALLOW is not valid with SOURCE=git STRATEGY=venv"
+
+    __write_module tool4 $'NAME=tool4\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=venv\nREPOSITORY=o/r\nASSET=a\nPIP_PACKAGE=t\nBIN=a\n'
+    __assert_invalid tool4 "invalid SOURCE/STRATEGY pair: github/venv"
 }
 
 test_load_reports_missing_required_keys() {
     __setup
     local -A config
 
-    __write_module pg $'NAME=pg\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=pipx\n'
-    __assert_invalid pg "[pg] module.conf: missing required key PIPX_PACKAGE"
+    __write_module pg $'NAME=pg\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=venv\nBIN=bin/pg\n'
+    __assert_invalid pg "[pg] module.conf: missing required key PIP_PACKAGE"
 
     __write_module code $'NAME=code\nCATEGORY=cli\nSOURCE=apt\nSTRATEGY=package\nPACKAGE=code\n'
     run_cmd module_load code config
@@ -279,8 +282,31 @@ test_load_checks_the_name_of_a_binary() {
         __assert_invalid tool "[tool] module.conf: DESKTOP_TERMINAL must be 1"
     done
 
-    __write_module tool "${lines/STRATEGY=binary/STRATEGY=script}"
-    __assert_invalid tool "[tool] module.conf: unknown STRATEGY script (valid: package, deb, archive, binary, pipx, git)"
+    for name in script pipx; do
+        __write_module tool "${lines/STRATEGY=binary/STRATEGY=$name}"
+        __assert_invalid tool \
+            "[tool] module.conf: unknown STRATEGY $name (valid: package, deb, archive, binary, venv, git)"
+    done
+}
+
+test_load_checks_a_python_application_from_git() {
+    __setup
+    local -A config
+    local lines=$'NAME=tool\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=git\nSTRATEGY=venv\nBIN=bin/tool\n'
+    local url="REPOSITORY_URL=https://example.com/o/tool.git"$'\n'
+
+    __write_module tool "$lines$url"$'RELEASE_TAG="v{VERSION}"\nPIP_PACKAGE="tool[gui]"\nPIP_PACKAGE=other\n'
+    run_cmd module_load tool config
+    assert_status 0
+
+    __write_module tool "$lines$url"$'RELEASE_TAG="v{VERSION}"\nBRANCH=main\nPIP_PACKAGE=tool\n'
+    __assert_invalid tool "[tool] module.conf: RELEASE_TAG and BRANCH cannot be set together"
+
+    __write_module tool "$lines$url"$'PIP_PACKAGE=tool\nPIP_PACKAGE=other==2\n'
+    __assert_invalid tool "[tool] module.conf: PIP_PACKAGE other==2 must be a name"
+
+    __write_module tool "$lines"$'PIP_PACKAGE=tool\n'
+    __assert_invalid tool "[tool] module.conf: missing required key REPOSITORY_URL"
 }
 
 # Writes a module with a repository and loads it: __load_repository <source> <repository>

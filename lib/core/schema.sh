@@ -12,7 +12,7 @@ readonly __MP_CORE_SCHEMA_LOADED=1
 
 # Valid SOURCE and STRATEGY values, in display order.
 declare -gra SCHEMA_SOURCES=(native ppa apt github gitlab external pypi git)
-declare -gra SCHEMA_STRATEGIES=(package deb archive binary pipx git)
+declare -gra SCHEMA_STRATEGIES=(package deb archive binary venv git)
 
 declare -gra __SCHEMA_COMMON_KEYS=(
     NAME DESCRIPTION CATEGORY TAG VENDOR HOMEPAGE ALIAS CLI SOURCE STRATEGY PURGE_PATH
@@ -29,7 +29,7 @@ declare -grA __SCHEMA_SOURCE_KEYS=(
     [gitlab]="REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64"
     [external]="RESOLVER PRODUCT"
     [pypi]=""
-    [git]="REPOSITORY_URL BRANCH SHALLOW"
+    [git]="REPOSITORY_URL RELEASE_TAG BRANCH"
 )
 declare -grA __SCHEMA_SOURCE_REQUIRED=(
     [native]="PACKAGE"
@@ -62,7 +62,7 @@ declare -grA __SCHEMA_STRATEGY_SOURCES=(
     [deb]="github gitlab external"
     [archive]="github gitlab external"
     [binary]="github gitlab external"
-    [pipx]="pypi github"
+    [venv]="pypi git"
     [git]="git"
 )
 declare -grA __SCHEMA_STRATEGY_KEYS=(
@@ -70,15 +70,15 @@ declare -grA __SCHEMA_STRATEGY_KEYS=(
     [deb]="DEB_PACKAGE"
     [archive]="ARCHIVE_ROOT $__SCHEMA_ENTRY_KEYS KEEP_PATH UPGRADE_WHILE_RUNNING"
     [binary]="$__SCHEMA_ENTRY_KEYS"
-    [pipx]="PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON"
-    [git]="$__SCHEMA_ENTRY_KEYS"
+    [venv]="PIP_PACKAGE $__SCHEMA_ENTRY_KEYS REQUIRES_PACKAGE"
+    [git]="SHALLOW $__SCHEMA_ENTRY_KEYS"
 )
 declare -grA __SCHEMA_STRATEGY_REQUIRED=(
     [package]=""
     [deb]="DEB_PACKAGE"
     [archive]=""
     [binary]="BIN"
-    [pipx]="PIPX_PACKAGE"
+    [venv]="PIP_PACKAGE BIN"
     [git]=""
 )
 declare -grA __SCHEMA_STRATEGY_REPEATABLE=(
@@ -86,7 +86,7 @@ declare -grA __SCHEMA_STRATEGY_REPEATABLE=(
     [deb]=""
     [archive]="$__SCHEMA_ENTRY_REPEATABLE KEEP_PATH"
     [binary]="$__SCHEMA_ENTRY_REPEATABLE"
-    [pipx]="PIPX_INJECT"
+    [venv]="PIP_PACKAGE $__SCHEMA_ENTRY_REPEATABLE REQUIRES_PACKAGE"
     [git]="$__SCHEMA_ENTRY_REPEATABLE"
 )
 
@@ -263,6 +263,60 @@ schema_resolver_problem() {
         printf 'unknown RESOLVER %s (valid: %s, %s)' "$resolver" "${__SCHEMA_RESOLVERS[@]}"
     elif [[ -z "$product" ]]; then
         printf 'missing required key PRODUCT (every RESOLVER needs it)'
+    fi
+}
+
+##
+# schema_git_problem <url> <release_tag> <branch>
+#
+# Checks the keys of SOURCE=git. None can have the answer to a question: the latest version is looked up without them.
+#
+# Parameters:
+#   url            REPOSITORY_URL value.
+#   release_tag    RELEASE_TAG value, or empty.
+#   branch         BRANCH value, or empty.
+#
+# Output:
+#   Prints the first problem, or nothing when the values are valid.
+#
+schema_git_problem() {
+    local url="$1"
+    local release_tag="$2"
+    local branch="$3"
+
+    local LC_ALL=C
+    local url_pattern='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~+%-]+)+/?$'
+    local tag_pattern='^[A-Za-z0-9._+/-]*[{]VERSION[}][A-Za-z0-9._+/-]*$'
+    local branch_pattern='^[A-Za-z0-9._+/-]+$'
+
+    if [[ ! "$url" =~ $url_pattern ]]; then
+        printf 'REPOSITORY_URL must be an address such as https://<host>/<path>'
+    elif [[ -n "$release_tag" && -n "$branch" ]]; then
+        printf 'RELEASE_TAG and BRANCH cannot be set together'
+    elif [[ -n "$release_tag" ]] && [[ ! "$release_tag" =~ $tag_pattern || "$release_tag" == -* ]]; then
+        printf 'RELEASE_TAG must have {VERSION} once, such as v{VERSION} (else letters, digits, ".", "_", "+", "/" and "-")'
+    elif [[ -n "$branch" ]] && [[ ! "$branch" =~ $branch_pattern || "$branch" == -* ]]; then
+        printf 'BRANCH must be the name of a branch (letters, digits, ".", "_", "+", "/" and "-")'
+    fi
+}
+
+##
+# schema_pip_problem <package>
+#
+# Checks one PIP_PACKAGE of STRATEGY=venv. A version, a URL or an option of pip is not a package name.
+#
+# Parameters:
+#   package    PIP_PACKAGE value.
+#
+# Output:
+#   Prints the problem, or nothing when the value is valid.
+#
+schema_pip_problem() {
+    local LC_ALL=C
+    local name='[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?'
+
+    if [[ ! "$1" =~ ^$name(\[$name(,$name)*\])?$ ]]; then
+        printf 'must be a name, with extras in brackets when needed, such as black or black[jupyter]'
     fi
 }
 

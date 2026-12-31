@@ -28,7 +28,9 @@ declare -gra __QUESTIONS_PLAIN_KEYS=(
 )
 
 # Keys that may hold the reserved placeholder {VERSION}.
-declare -gra __QUESTIONS_VERSION_KEYS=(ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA)
+declare -gra __QUESTIONS_VERSION_KEYS=(
+    ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA RELEASE_TAG
+)
 
 # Results of questions_load; see there. All but QUESTION_NAMES are keyed by <id>.<NAME>.
 declare -gA QUESTION_NAMES=()
@@ -238,8 +240,8 @@ questions_check_answer() {
 # questions_check_placeholders <id> <config_name>
 #
 # Checks that every "{" in a module.conf value starts a placeholder: {NAME} of a question of the module that is neither
-# a secret nor a multi, in a source or strategy key or PURGE_PATH, or {VERSION} in an asset key. PURGE_PATH takes only a
-# choice: a typed answer such as "*" would delete too much (D92).
+# a secret nor a multi, in a source or strategy key or PURGE_PATH, or {VERSION} in an asset key or RELEASE_TAG. PURGE_PATH
+# takes only a choice: a typed answer such as "*" would delete too much (D92).
 #
 # Parameters:
 #   id             Module ID, loaded with questions_load.
