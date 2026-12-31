@@ -142,7 +142,7 @@ and detection, upgrade and removal use that record (a package installed outside 
 |---|---|---|---|---|---|
 | `package` | `native`, `ppa`, `apt` | none | `apt-get install` | `apt-get install --only-upgrade` | `apt-get remove` (`purge` with `--purge`) and drop the PPA or repository that `mp` added |
 | `deb` | `github`, `gitlab`, `external` | `DEB_PACKAGE` (dpkg name, for removal) | Install the downloaded `.deb` | Same | `apt-get remove DEB_PACKAGE` |
-| `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` (repeatable, `<path>` or `<path>:<link name>`), `DESKTOP_EXEC`, `DESKTOP_ICON`, `DESKTOP_CATEGORIES`, `DESKTOP_WM_CLASS`, `KEEP_PATH` (repeatable, relative to the install dir) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP_PATH` paths over; refused while a process runs from the dir | Delete what the registry recorded |
+| `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` (repeatable, `<path>` or `<path>:<link name>`), `DESKTOP_EXEC`, `DESKTOP_ARG` (repeatable, one argument each), `DESKTOP_ICON`, `DESKTOP_CATEGORIES`, `DESKTOP_WM_CLASS`, `KEEP_PATH` (repeatable, relative to the install dir), `UPGRADE_WHILE_RUNNING` (`1`) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP_PATH` paths over; refused while a process runs from the dir, unless `UPGRADE_WHILE_RUNNING=1` (D133, D134) | Delete what the registry recorded |
 | `binary` | same as `deb`, without `ASSET_EXTRA`: the only download is the program (D131) | `BIN_NAME` | Place the binary, link it | Same; the old version stays until the new one is recorded (D103) | Delete what the registry recorded |
 | `pipx` | `pypi`, `github` | `PIPX_PACKAGE` (required), `PIPX_INJECT` (repeatable), `PIPX_PYTHON` | `pipx install <pkg>==<version>`, then injections | `pipx install --force` of the new version, injections again | `pipx uninstall` |
 | `git` | `git` | none (builds run in `post-install.sh`) | Clone | `pull --ff-only`, refusing tracked edits; roll back on a failed `post-install.sh` | Delete the clone |
@@ -435,7 +435,7 @@ empty for users) prefixes every system path `mp` writes, so no test can touch `/
 
 A registry file uses the `module.conf` format: `VERSION`, `INSTALLED_AT`, `SOURCE`, `STRATEGY`, `HOLD` (`1`,
 or absent; never for packages, D118), `INSTALL_PATH`, `SCOPE` (`global`, or absent), `PIPX`, `APT_SOURCE`, `APT_KEY`
-(also for a PPA, D83), and repeatable `PACKAGE`, `LINK`, `DESKTOP`, `FILE`, `PURGE_PATH`. `PURGE_PATH` is a copy from
+(also for a PPA, D83), `DESKTOP`, and repeatable `PACKAGE`, `LINK`, `FILE`, `PURGE_PATH`. `PURGE_PATH` is a copy from
 `module.conf`, used only by `mp remove --purge` of a module that is no longer in the catalog. The non-secret answers are
 in `<id>.answers.json` beside it, one JSON object of `NAME: "text"` pairs, because they may be empty or hold any
 character.
@@ -498,7 +498,8 @@ hand-written module count.
    them, so that the confirmation shows the versions that will be installed (D120).
 3. Compare the installed and latest versions. A module on hold is skipped (D123). For each outdated module, resolve the
    recorded answers, else the defaults. A recorded answer that is not valid any more is a problem (D121); a missing
-   secret is not (D100). Then look up the release of a module with files to download (D101).
+   secret is not (D100). A program that runs from the folder of an `archive` module is a problem, also in
+   `mp install --force` (D133). Then look up the release of a module with files to download (D101).
 4. When a named target has a problem, stop: nothing is upgraded. Without arguments, it fails alone and the others go on
    (D99).
 5. Print the versions and confirm (`-y` skips). Take the lock, and cache sudo when it is needed (D102), unless step 2
@@ -517,7 +518,8 @@ hand-written module count.
 2. Load every target and build the plan: what the strategy recorded, the other packages that APT would remove, the
    remove hooks and, with `--purge`, the matching purge paths. A module on hold fails (D119). When a target failed up to
    here, stop: nothing is removed (D90).
-3. Print the plan and confirm; `--purge` asks for the word `PURGE` (`-y` skips either).
+3. Print the plan and confirm; `--purge` asks for the word `PURGE` (`-y` skips either). The plan lists the programs that
+   run from an install folder, and the question says so (D135).
 4. Take the lock (D14). Cache sudo, when a recorded strategy or a remove hook needs it (D102).
 5. For each module: check again that it is not on hold, `pre-remove.sh`, strategy, the purge paths that were confirmed
    (D93), `post-remove.sh`, delete the registry files. A failed module keeps them, so a second run can finish it.

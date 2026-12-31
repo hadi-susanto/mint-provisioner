@@ -26,7 +26,7 @@ that cut across phases; a spec details only its own phase. These are contributor
 | 3d | `03d-releases.md` | `github`, `gitlab` sources; arm64 assets; tokens; parallel lookups | Implemented |
 | 3e | `03e-deb.md` | Downloads, checksums; `deb` strategy | Implemented |
 | 3f | `03f-binary.md` | Install folders with undo, links; `binary` strategy; sudo only when needed | Implemented |
-| 3g | `03g-archive.md` | Desktop entries; `archive` strategy | Draft |
+| 3g | `03g-archive.md` | Desktop entries; `archive` strategy; running programs | Implemented |
 | 3h | `03h-global.md` | `mp install --global` | Draft |
 | 4a | `04a-external.md` | `external` with `resolve.sh`, jetbrains and hashicorp resolvers | Draft |
 | 4b | `04b-script.md` | Hook records; `script` strategy | Draft |
