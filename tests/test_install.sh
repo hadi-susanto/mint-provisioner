@@ -1004,4 +1004,164 @@ test_a_failed_resolve_sh_installs_nothing() {
     __assert_untouched "failed resolve.sh"
 }
 
+readonly __PIN=/etc/apt/preferences.d/app.pref
+
+# Writes the pre-install.sh of htop, which creates a system file and the rest of the script: __use_pin <body>.
+# shellcheck disable=SC2016 # expanded by the hook
+__use_pin() {
+    __hook htop pre-install.sh 'mp_record_file '"$__PIN"'
+echo "new $MP_ACTION" > pin
+sudo install -D -m 644 -- pin "$MP_SYSTEM_ROOT'"$__PIN"'"
+'"$1"
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_the_file_of_a_hook_is_recorded() {
+    __setup
+    __use_pin 'echo "pre $(cat "$MP_SYSTEM_ROOT'"$__PIN"'")" >> "$MOCK_LOG"'
+    mp_run install htop -y
+    assert_status 0
+    assert_file "$ROOT$__PIN" --content "new install"
+    assert_eq "FILE=\"$__PIN\"" "$(grep FILE "$REGISTRY/htop.conf")"
+
+    # A reinstall starts without the old entry, and the hook writes its own file again.
+    printf 'changed\n' > "$ROOT$__PIN"
+    mp_run install htop -y --force
+    assert_status 0
+    assert_file "$ROOT$__PIN" --content "new install"
+    assert_eq "FILE=\"$__PIN\"" "$(grep FILE "$REGISTRY/htop.conf")"
+
+    # One that the hook does not name any more has to be found by mp remove.
+    rm -- "$MP_MODULES/htop/pre-install.sh"
+    mp_run install htop -y --force
+    assert_status 0
+    assert_eq "FILE=\"$__PIN\"" "$(grep FILE "$REGISTRY/htop.conf")"
+}
+
+test_the_file_of_a_failed_hook_is_deleted() {
+    __setup
+    __use_pin 'exit 1'
+    mp_run install htop -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "htop  FAILED  pre-install.sh"
+    assert_no_file "$ROOT$__PIN"
+
+    # Also when a later step fails.
+    __use_pin ''
+    __hook htop post-install.sh 'exit 1'
+    mp_run install htop -y
+    assert_status 1
+    assert_no_file "$ROOT$__PIN"
+    assert_no_file "$REGISTRY/htop.conf"
+
+    # That of an installed module stays.
+    __record htop
+    printf 'FILE=%s\n' "$__PIN" >> "$REGISTRY/htop.conf"
+    printf 'old\n' > "$ROOT$__PIN"
+    mp_run install htop -y --force
+    assert_status 1
+    assert_file "$ROOT$__PIN" --content "new install"
+}
+
+test_the_file_of_a_user_is_not_touched() {
+    __setup
+    __use_pin ''
+    mkdir -p -- "$ROOT${__PIN%/*}"
+    printf 'mine\n' > "$ROOT$__PIN"
+
+    mp_run install htop -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[WARN] [htop] $__PIN exists already"
+    assert_contains "$RUN_STDOUT" "htop  FAILED  pre-install.sh"
+    assert_file "$ROOT$__PIN" --content mine
+}
+
+# mp gets the variables of a hook only after it, so the undo needs the note in the work folder (D151).
+# shellcheck disable=SC2016 # expanded by the hook
+test_ctrl_c_in_a_hook_deletes_its_file() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("hook runs" $'\x03')
+
+    __setup
+    __use_pin 'cp pin "$HOME/seen"; echo "hook runs"; sleep 5'
+
+    __dialog steps htop -y
+
+    assert_status 130
+    assert_file "$HOME/seen"
+    assert_no_file "$ROOT$__PIN"
+    assert_no_file "$REGISTRY"
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_an_archive_whose_hook_writes_the_command() {
+    __setup
+    __use_archive
+    sed -i 's/^BIN=app/BIN=wrapper:app/; s/^DESKTOP_EXEC=.*/DESKTOP_EXEC=wrapper\nDESKTOP_TERMINAL=1/' \
+        "$MP_MODULES/app/module.conf"
+
+    # No hook could create it.
+    mp_run install app -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[app] the new version has no file BIN=wrapper"
+    assert_contains "$RUN_STDOUT" "app  FAILED  archive installation"
+
+    # The hook does not.
+    __record_archive
+    __hook app post-install.sh true
+    mp_run install app -y --force
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[app] the new version has no file DESKTOP_EXEC=wrapper"
+    assert_contains "$RUN_STDOUT" "app  FAILED  installed files"
+    assert_eq old "$("$MP_BIN_DIR/app")"
+    assert_eq old "$(cat -- "$MENU/mp-app.desktop")"
+
+    __hook app post-install.sh 'printf "#!/bin/sh\necho wrapped\n" > "$MP_INSTALL_DIR/app/wrapper"'
+    mp_run install app -y --force
+    assert_status 0
+    assert_eq wrapped "$("$MP_BIN_DIR/app")"
+    assert_contains "$(cat -- "$MENU/mp-app.desktop")" "Terminal=true"
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_a_binary_with_an_extra_file() {
+    __setup
+    __use_binary
+    printf 'ASSET_EXTRA=themes.zip\n' >> "$MP_MODULES/yq/module.conf"
+    printf 'themes\n' > "$SANDBOX/themes.zip"
+    mock_download https://example.com/themes.zip "$SANDBOX/themes.zip"
+    mock_reply curl 0 --args "*-- https://api.github.com/repos/o/yq/releases/latest" \
+        --stdout $'HTTP/2 200 \r\n\r\n''{"tag_name": "v2.0", "assets": [
+            {"name": "yq_amd64", "browser_download_url": "https://example.com/yq_amd64"},
+            {"name": "themes.zip", "browser_download_url": "https://example.com/themes.zip"}]}'
+    __hook yq post-install.sh 'cp -- "$MP_DOWNLOAD_DIR/themes.zip" "$MP_INSTALL_DIR/yq/themes"'
+
+    mp_run install yq -y
+
+    assert_status 0
+    __assert_binary new
+    assert_file "$MP_INSTALL_DIR/yq/themes" --content themes
+}
+
+# As kafdrop, whose download is a .jar that needs a wrapper (D155).
+# shellcheck disable=SC2016 # expanded by the hook
+test_a_hook_replaces_the_program_with_a_wrapper() {
+    __setup
+    __use_binary
+    __hook yq post-install.sh 'cd -- "$MP_INSTALL_DIR/yq"
+mv -- yq yq.jar
+printf "#!/bin/sh\necho wrapped\nexec %q\n" "$PWD/yq.jar" > yq'
+
+    mp_run install yq -y
+    assert_status 0
+    __assert_binary $'wrapped\nnew'
+
+    # A reinstall starts with a new folder, so the hook finds the download again.
+    mp_run install yq -y --force
+    assert_status 0
+    __assert_binary $'wrapped\nnew'
+    assert_eq $'yq\nyq.jar' "$(ls -A -- "$MP_INSTALL_DIR/yq")"
+}
+
 run_tests

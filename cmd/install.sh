@@ -318,6 +318,9 @@ __install_steps() {
     detail_ref="post-install.sh"
     hook_run_step "$module_id" post-install.sh "$_env_name" || return 1
 
+    detail_ref="installed files"
+    strategy_finish "$module_id" steps_config "$__INSTALL_WORK_DIR" "$3" || return 1
+
     detail_ref="registry"
     record_ref[INSTALLED_AT]="$(date -Iseconds)" || return 1
     record_ref[SOURCE]="${steps_config[SOURCE]}"

@@ -501,8 +501,8 @@ __remove_steps() {
 ##
 # __start <recorded_name> <silent>
 #
-# Takes the lock, and starts sudo when a module needs it: for its recorded strategy, or because it has a remove hook,
-# which may use it (D102).
+# Takes the lock, and starts sudo when a module needs it: for its recorded strategy, for a recorded system file of a
+# hook, or because it has a remove hook, which may use it (D102).
 #
 # Returns:
 #   1 when one is refused (logged).
@@ -521,11 +521,16 @@ __start() {
 
     for module_id in "${recorded_ref[@]}"; do
         # A broken entry is reported when the module is removed.
-        if registry_load "$module_id" start_registry 2>/dev/null \
-            && strategy_needs_sudo "${start_registry[STRATEGY]}"; then
-            _uses_apt=1
-            _needs_sudo=1
-        elif module_exists "$module_id" \
+        if registry_load "$module_id" start_registry 2>/dev/null; then
+            if strategy_needs_sudo "${start_registry[STRATEGY]}"; then
+                _uses_apt=1
+                _needs_sudo=1
+            elif strategy_files_need_sudo start_registry; then
+                _needs_sudo=1
+            fi
+        fi
+
+        if module_exists "$module_id" \
             && { hook_exists "$module_id" pre-remove.sh || hook_exists "$module_id" post-remove.sh; }; then
             _needs_sudo=1
         fi

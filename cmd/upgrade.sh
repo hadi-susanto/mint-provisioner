@@ -466,6 +466,10 @@ __upgrade_steps() {
         return 1
     fi
 
+    # The hook succeeded, but it may not have created a file that BIN or the menu entry names, such as a wrapper.
+    detail_ref="installed files"
+    strategy_finish "$module_id" steps_config "$__UPGRADE_WORK_DIR" "$3" || return 1
+
     __UPGRADE_HOOK_DUE=0
     detail_ref="registry"
     record_ref[INSTALLED_AT]="$(date -Iseconds)" || return 1

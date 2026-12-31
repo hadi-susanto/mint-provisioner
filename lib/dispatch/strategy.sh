@@ -10,6 +10,8 @@ fi
 readonly __MP_DISPATCH_STRATEGY_LOADED=1
 
 # shellcheck source=/dev/null
+source "$MP_LIB/core/files.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/module.sh"
@@ -27,6 +29,8 @@ source "$MP_LIB/strategy/archive.sh"
 source "$MP_LIB/strategy/binary.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/strategy/deb.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/strategy/entries.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/strategy/package.sh"
 
@@ -146,6 +150,35 @@ strategy_version() {
 #
 strategy_needs_sudo() {
     [[ "$1" == @(package|deb) ]]
+}
+
+##
+# strategy_files_need_sudo <registry_name>
+#
+# Checks whether a recorded module has a file outside the home folder that one of its hooks created. Removing it needs
+# sudo, also without a remove hook.
+#
+# Parameters:
+#   registry_name    Associative array filled by registry_load.
+#
+# Returns:
+#   1 when it has none.
+#
+strategy_files_need_sudo() {
+    local -n registry_ref="$1"
+
+    local -a _files=()
+    local _file
+
+    mapfile -t _files <<< "${registry_ref[FILE]:-}"
+
+    for _file in "${_files[@]}"; do
+        if [[ -n "$_file" ]] && files_needs_sudo "$_file"; then
+            return 0
+        fi
+    done
+
+    return 1
 }
 
 ##
@@ -348,11 +381,41 @@ strategy_upgrade() {
 }
 
 ##
+# strategy_finish <id> <config_name> <work_dir> <record_name>
+#
+# Finishes an install or an upgrade after post-install.sh: checks the files that the links and the menu entry need, which
+# the hook may have created (D149), and records the files that the hooks created elsewhere. After a failure, the caller
+# calls strategy_undo.
+#
+# Parameters:
+#   id             Module ID.
+#   config_name    As for strategy_install.
+#   work_dir       The work directory given to strategy_install or strategy_upgrade.
+#   record_name    Associative array that the strategy filled. It gets FILE.
+#
+# Returns:
+#   1 when a file is missing, or the registry entry is broken (logged).
+#
+# shellcheck disable=SC2178 # record_ref is a nameref
+strategy_finish() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local _work_dir="$3"
+    local -n record_ref="$4"
+
+    case "${config_ref[STRATEGY]}" in
+        archive | binary) entries_check_files "$module_id" "$2" "${record_ref[INSTALL_PATH]}" || return 1 ;;
+    esac
+
+    files_record "$module_id" "$_work_dir" "$4"
+}
+
+##
 # strategy_undo <id> <work_dir>
 #
-# Puts back what strategy_install or strategy_upgrade changed, as far as the strategy can. Does nothing for deb, whose
-# package stays (D22), and for a strategy that is not supported yet, because nothing was changed then. Can run again
-# after an interruption (D132).
+# Puts back what strategy_install or strategy_upgrade changed, as far as the strategy can, and deletes the new files of
+# the hooks. The package of deb stays (D22). Each step does nothing when nothing was changed. Can run again after an
+# interruption (D132).
 #
 # Parameters:
 #   id          ID of a module that module_load_all or resolve_load has loaded.
@@ -362,10 +425,23 @@ strategy_upgrade() {
 #   1 when something cannot be put back (logged).
 #
 strategy_undo() {
-    case "${MODULE_STRATEGY[$1]:-}" in
-        package) package_undo "$1" "$2" ;;
-        archive | binary) __strategy_undo_files "$1" "$2" ;;
-    esac
+    local module_id="$1"
+    local work_dir="$2"
+
+    local failed=0
+
+    if [[ "${MODULE_STRATEGY[$module_id]:-}" == "package" ]]; then
+        package_undo "$module_id" "$work_dir" || failed=1
+    fi
+
+    # Not only for the strategies that need them: each does nothing without its notes in the work directory. The files
+    # of hooks exist with every strategy, also package.
+    link_undo "$module_id" "$work_dir" || failed=1
+    desktop_undo "$module_id" "$work_dir" || failed=1
+    files_undo "$module_id" "$work_dir" || failed=1
+    tree_undo "$module_id" "$work_dir" || failed=1
+
+    return "$failed"
 }
 
 ##
@@ -458,8 +534,8 @@ strategy_remove_plan() {
 # strategy_remove <id> <registry_name> [--purge]
 #
 # Removes what the registry recorded for a module, with the strategy recorded there: the catalog may have another one by
-# now, or no such module. The recorded links, the menu entry and the install folder follow, whatever the strategy. Work
-# that is already done is not an error.
+# now, or no such module. The recorded links, the menu entry, the files of hooks and the install folder follow, whatever
+# the strategy (D104). Work that is already done is not an error.
 #
 # Parameters:
 #   id               Module ID.
@@ -475,8 +551,10 @@ strategy_remove() {
     local -n registry_ref="$2"
 
     local -a _links=()
+    local -a _files=()
     local _path="${registry_ref[INSTALL_PATH]:-}"
     local _link
+    local _file
 
     strategy_check "$module_id" "${registry_ref[STRATEGY]}" || return 1
 
@@ -485,6 +563,7 @@ strategy_remove() {
     esac
 
     mapfile -t _links <<< "${registry_ref[LINK]:-}"
+    mapfile -t _files <<< "${registry_ref[FILE]:-}"
 
     # Before the folder: a link or a menu entry to nothing would be left when the run ends in between.
     for _link in "${_links[@]}"; do
@@ -497,44 +576,51 @@ strategy_remove() {
         desktop_remove "$module_id" "${registry_ref[DESKTOP]}" || return 1
     fi
 
+    for _file in "${_files[@]}"; do
+        if [[ -n "$_file" ]]; then
+            files_remove "$module_id" "$_file" || return 1
+        fi
+    done
+
     if [[ -n "$_path" ]]; then
         tree_remove "$module_id" "$_path" || return 1
     fi
 }
 
-# Puts back the links, the menu entry and the install folder of a module: __strategy_undo_files <id> <work_dir>. Returns
-# 1 when one cannot be put back (logged).
-__strategy_undo_files() {
-    local failed=0
-
-    link_undo "$1" "$2" || failed=1
-    desktop_undo "$1" "$2" || failed=1
-    tree_undo "$1" "$2" || failed=1
-
-    return "$failed"
-}
-
 # Checks the recorded paths that strategy_remove deletes without looking at them: __strategy_check_files <id>
 # <registry_name>. Returns 1 when one cannot be that of the module (logged).
 __strategy_check_files() {
+    local module_id="$1"
     local -n registry_ref="$2"
 
+    local -a _files=()
+    local _file
+
+    mapfile -t _files <<< "${registry_ref[FILE]:-}"
+
+    for _file in "${_files[@]}"; do
+        if [[ -n "$_file" ]]; then
+            files_check_path "$module_id" "$_file" || return 1
+        fi
+    done
+
     if [[ -n "${registry_ref[INSTALL_PATH]:-}" ]]; then
-        registry_check_path "$1" "${registry_ref[INSTALL_PATH]}" || return 1
+        registry_check_path "$module_id" "${registry_ref[INSTALL_PATH]}" || return 1
     fi
 
     if [[ -n "${registry_ref[DESKTOP]:-}" ]]; then
-        desktop_check_path "$1" "${registry_ref[DESKTOP]}" || return 1
+        desktop_check_path "$module_id" "${registry_ref[DESKTOP]}" || return 1
     fi
 }
 
-# Prints the rows of strategy_remove_plan for the recorded links, the menu entry and the install folder, and for the
-# programs that run from it (D135).
+# Prints the rows of strategy_remove_plan for the recorded links, the menu entry, the files of hooks and the install
+# folder, and for the programs that run from it (D135).
 __strategy_file_rows() {
     local -n registry_ref="$1"
 
     local -a strategy_running=()
     local _link
+    local _file
 
     while IFS= read -r _link; do
         if [[ -n "$_link" ]]; then
@@ -545,6 +631,12 @@ __strategy_file_rows() {
     if [[ -n "${registry_ref[DESKTOP]:-}" ]]; then
         printf 'menu entry\t%s\n' "${registry_ref[DESKTOP]}"
     fi
+
+    while IFS= read -r _file; do
+        if [[ -n "$_file" ]]; then
+            printf 'file\t%s\n' "$_file"
+        fi
+    done <<< "${registry_ref[FILE]:-}"
 
     if [[ -n "${registry_ref[INSTALL_PATH]:-}" ]]; then
         printf 'folder\t%s\n' "${registry_ref[INSTALL_PATH]}"

@@ -1067,4 +1067,50 @@ ext  OK      2.0" "$RUN_STDOUT"
     assert_eq "" "$(find "$TMPDIR" -mindepth 1)" "work directories are deleted"
 }
 
+# shellcheck disable=SC2016 # expanded by the hook
+test_the_file_of_a_hook_is_written_again() {
+    local pin=/etc/apt/preferences.d/app.pref
+    local real="$SANDBOX/root$pin"
+
+    __setup
+    __use_binary
+    __record_binary "FILE=$pin" "FILE=$HOME/kept"
+    mkdir -p -- "${real%/*}"
+    printf 'old\n' | tee "$HOME/kept" > "$real"
+    __hook yq post-install.sh "mp_record_file $pin; mp_record_file \"\$HOME/new\"; echo new | tee pin > \"\$HOME/new\"
+        sudo install -m 644 -- pin \"\$MP_SYSTEM_ROOT$pin\"; [[ ! -e \$HOME/fail ]]"
+
+    # A failure deletes only the new one.
+    printf 'x\n' > "$HOME/fail"
+    mp_run upgrade yq -y
+    assert_status 1
+    assert_no_file "$HOME/new"
+    assert_file "$HOME/kept"
+    assert_file "$real" --content new
+    __assert_binary old
+
+    rm -- "$HOME/fail"
+    mp_run upgrade yq -y
+    assert_status 0
+    __assert_binary new
+    assert_eq "FILE=\"$pin\"
+FILE=\"$HOME/kept\"
+FILE=\"$HOME/new\"" "$(grep FILE "$REGISTRY/yq.conf")"
+}
+
+test_a_file_that_the_hook_does_not_create() {
+    __setup
+    __use_binary
+    __record_binary
+    printf 'BIN=wrapper\n' >> "$MP_MODULES/yq/module.conf"
+    __hook yq post-install.sh true
+
+    mp_run upgrade yq -y
+
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "yq  FAILED  installed files"
+    assert_contains "$RUN_STDERR" "[yq] the new version has no file BIN=wrapper"
+    __assert_binary old
+}
+
 run_tests

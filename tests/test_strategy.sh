@@ -186,13 +186,13 @@ test_remove_of_a_strategy_that_does_not_exist_yet() {
     done
 }
 
-# Adds an install folder, a link and a menu entry to a registry entry, and creates them: __record_files <id>.
+# Adds an install folder, a link, a menu entry and the file of a hook to a registry entry, and creates them: __record_files <id>.
 __record_files() {
     MENU="$HOME/.local/share/applications"
     mkdir -p -- "$MP_INSTALL_DIR/$1" "$MP_BIN_DIR" "$MENU"
     ln -s -- "$MP_INSTALL_DIR/$1/run" "$MP_BIN_DIR/$1"
-    printf 'x\n' > "$MENU/mp-$1.desktop"
-    printf '%s\n' "INSTALL_PATH=$MP_INSTALL_DIR/$1" "LINK=$MP_BIN_DIR/$1" "DESKTOP=$MENU/mp-$1.desktop" \
+    printf 'x\n' | tee "$HOME/$1.pref" > "$MENU/mp-$1.desktop"
+    printf '%s\n' "INSTALL_PATH=$MP_INSTALL_DIR/$1" "LINK=$MP_BIN_DIR/$1" "DESKTOP=$MENU/mp-$1.desktop" "FILE=$HOME/$1.pref" \
         >> "$MP_STATE_DIR/registry/$1.conf"
 }
 
@@ -220,7 +220,7 @@ test_recorded_files_are_removed_for_every_strategy() {
         registry_load app entry
         strategy_remove_plan ids rows
         assert_contains "${rows[app]}" \
-            $'link\t'"$MP_BIN_DIR/app"$'\nmenu entry\t'"$MENU/mp-app.desktop"$'\nfolder\t'"$MP_INSTALL_DIR/app"$'\n' \
+            $'link\t'"$MP_BIN_DIR/app"$'\nmenu entry\t'"$MENU/mp-app.desktop"$'\nfile\t'"$HOME/app.pref"$'\nfolder\t'"$MP_INSTALL_DIR/app"$'\n' \
             "$strategy"
         assert_not_contains "${rows[app]}" running
 
@@ -232,11 +232,13 @@ test_recorded_files_are_removed_for_every_strategy() {
             assert_status 1
             assert_eq "$MP_INSTALL_DIR/app/run" "$(readlink -- "$MP_BIN_DIR/app")"
             assert_file "$MENU/mp-app.desktop"
+            assert_file "$HOME/app.pref"
         fi
 
         remove_status=0
         strategy_remove app entry
         assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")$(ls -A -- "$MENU")" "$strategy"
+        assert_no_file "$HOME/app.pref"
         strategy_remove app entry
     done
 }
@@ -379,6 +381,33 @@ test_other_strategies_are_held_by_the_registry() {
     done
 
     assert_mock_log ""
+}
+
+# shellcheck disable=SC2034,SC2329 # read through namerefs; the library calls the function
+test_the_files_of_hooks_are_recorded_and_undone_for_every_strategy() {
+    local strategy
+    local work="$SANDBOX/work"
+    local -A config
+    local -A record
+    local -A MODULE_STRATEGY
+
+    use_lib dispatch/strategy.sh
+    package_undo() { return 0; }
+
+    for strategy in package deb archive binary; do
+        mkdir -p -- "$work" "$SANDBOX/app"
+        config=([STRATEGY]="$strategy")
+        record=([INSTALL_PATH]="$SANDBOX/app")
+        MODULE_STRATEGY=([app]="$strategy")
+        files_note app "$work" "$HOME/file"
+        printf 'x\n' > "$HOME/file"
+
+        strategy_finish app config "$work" record
+        assert_eq "$HOME/file" "${record[FILE]}" "$strategy"
+        strategy_undo app "$work"
+        assert_no_file "$HOME/file"
+        rm -r -- "$work"
+    done
 }
 
 run_tests

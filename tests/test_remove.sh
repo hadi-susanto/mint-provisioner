@@ -758,4 +758,49 @@ test_a_running_program_is_removed_only_with_a_yes() {
     kill "$program_pid"
 }
 
+test_the_files_of_hooks_are_removed() {
+    local pin=/etc/apt/preferences.d/app.pref
+
+    __setup
+    __use_binary
+    __record_binary
+    mkdir -p -- "$ROOT${pin%/*}"
+    printf 'FILE=%s\n' "$HOME/entry" >> "$REGISTRY/yq.conf"
+    printf 'x\n' | tee "$HOME/entry" > "$ROOT$pin"
+
+    # No password for a file in the home folder.
+    mp_run remove yq -y
+    assert_status 0
+    assert_eq "ID  ITEM    DETAIL
+yq  link    $MP_BIN_DIR/yq
+yq  file    $HOME/entry
+yq  folder  $MP_INSTALL_DIR/yq
+ID  RESULT  DETAIL
+yq  OK      removed" "$RUN_STDOUT"
+    assert_no_file "$HOME/entry"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+
+    # But for a system file, also of a module that left the catalog.
+    __record_binary
+    printf 'FILE=%s\n' "$pin" >> "$REGISTRY/yq.conf"
+    rm -r -- "$MP_MODULES/yq"
+    mp_run remove yq -y --non-interactive
+    assert_status 0
+    assert_eq $'sudo -n true\nsudo rm -f -- '"$ROOT$pin" "$(grep ^sudo "$MOCK_LOG")"
+    assert_no_file "$ROOT$pin"
+    assert_not_contains "$RUN_STDERR" APT
+    assert_eq "" "$(__recorded)"
+}
+
+test_a_damaged_file_path_removes_nothing() {
+    __setup
+    __record htop FILE=/etc/../passwd
+
+    mp_run remove htop -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[htop] not a valid path of a file: /etc/../passwd"
+    __assert_untouched "damaged FILE"
+}
+
 run_tests
