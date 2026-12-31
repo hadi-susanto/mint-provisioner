@@ -662,4 +662,100 @@ test_a_hold_of_a_binary_during_the_confirmation() {
     assert_eq old "$("$MP_BIN_DIR/yq")"
 }
 
+# Adds the module app to the catalog, an archive.
+__use_archive() {
+    mkdir -- "$MP_MODULES/app"
+    printf '%s\n' NAME=App DESCRIPTION=x CATEGORY=dev SOURCE=github STRATEGY=archive REPOSITORY=o/app ASSET=app.tgz \
+        BIN=app DESKTOP_EXEC=app KEEP_PATH=settings KEEP_PATH=gone > "$MP_MODULES/app/module.conf"
+}
+
+# Installs and records version 1.0 of app, with a menu entry.
+__record_archive() {
+    MENU="$HOME/.local/share/applications"
+    mkdir -p -- "$REGISTRY" "$MP_INSTALL_DIR/app" "$MP_BIN_DIR" "$MENU"
+    printf '#!/bin/sh\necho old\n' > "$MP_INSTALL_DIR/app/app"
+    chmod +x -- "$MP_INSTALL_DIR/app/app"
+    printf 'mine\n' > "$MP_INSTALL_DIR/app/settings"
+    ln -s -- "$MP_INSTALL_DIR/app/app" "$MP_BIN_DIR/app"
+    printf 'old\n' > "$MENU/mp-app.desktop"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=archive \
+        "INSTALL_PATH=$MP_INSTALL_DIR/app" "LINK=$MP_BIN_DIR/app" "DESKTOP=$MENU/mp-app.desktop" \
+        > "$REGISTRY/app.conf"
+}
+
+test_an_archive_is_removed_as_the_user() {
+    __setup
+    __use_archive
+    __record_archive
+    printf 'changed by a hook\n' >> "$MENU/mp-app.desktop"
+
+    mp_run remove app -y
+
+    assert_status 0
+    assert_eq "ID   ITEM        DETAIL
+app  link        $MP_BIN_DIR/app
+app  menu entry  $MENU/mp-app.desktop
+app  folder      $MP_INSTALL_DIR/app
+app  your files  $MP_INSTALL_DIR/app/settings (deleted with the folder)
+ID   RESULT  DETAIL
+app  OK      removed" "$RUN_STDOUT"
+    assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")$(ls -A -- "$MENU")"
+    assert_eq "" "$(__recorded)"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+
+    # Without the module, nobody knows which files are the user's.
+    rm -r -- "$MP_MODULES/app"
+    __record_archive
+    mp_run remove app -y
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" "your files"
+}
+
+# shellcheck disable=SC2034 # steps is read through a nameref
+test_a_running_program_is_removed_only_with_a_yes() {
+    local program_pid
+    local -a steps
+
+    __setup
+    __use_binary
+    __record_binary
+    __record htop
+    start_program "$MP_INSTALL_DIR/yq/daemon" program_pid
+
+    mp_run remove yq
+    assert_status 2
+    assert_contains "$RUN_STDERR" "use -y to remove without it"
+
+    steps=("Programs are running. Remove anyway? [y/N] " $'n\n')
+    __dialog steps yq htop
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "yq    running  daemon ($program_pid)"
+    assert_contains "$RUN_STDOUT" "nothing was removed"
+    assert_eq old "$("$MP_BIN_DIR/yq")"
+
+    steps=("Programs are running. Type PURGE to delete all of this: " $'no\n')
+    __dialog steps yq --purge
+    assert_status 1
+    assert_eq old "$("$MP_BIN_DIR/yq")"
+
+    # The question is the usual one for the other modules.
+    steps=("Remove? [y/N] " $'n\n')
+    __dialog steps htop
+    assert_not_contains "$RUN_STDOUT" running
+
+    steps=("Programs are running. Remove anyway? [y/N] " $'y\n')
+    __dialog steps yq
+    assert_status 0
+    assert_no_file "$MP_INSTALL_DIR/yq"
+    kill "$program_pid"
+
+    __record_binary
+    start_program "$MP_INSTALL_DIR/yq/daemon" program_pid
+    mp_run remove yq htop -y
+    assert_status 0
+    assert_eq "[WARN] [yq] is running and is removed anyway" "$(grep running <<< "$RUN_STDERR")"
+    assert_no_file "$MP_INSTALL_DIR/yq"
+    kill "$program_pid"
+}
+
 run_tests

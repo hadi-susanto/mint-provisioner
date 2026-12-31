@@ -118,4 +118,21 @@ test_relative_xdg_and_home_fail() {
     assert_eq "[ERR ] HOME must be an absolute path: home" "$RUN_STDERR"
 }
 
+test_the_applications_folder_follows_xdg_alone() {
+    use_lib core/paths.sh
+
+    run_cmd mp_applications_dir
+    assert_eq "$HOME/.local/share/applications" "$RUN_STDOUT"
+    assert_no_file "$HOME/.local/share/applications"
+
+    export XDG_DATA_HOME=/xdg
+    run_cmd mp_applications_dir
+    assert_eq "/xdg/applications" "$RUN_STDOUT"
+
+    unset XDG_DATA_HOME HOME
+    run_cmd mp_applications_dir
+    assert_status 1
+    assert_eq "[ERR ] HOME is not set; set it or XDG_DATA_HOME" "$RUN_STDERR"
+}
+
 run_tests

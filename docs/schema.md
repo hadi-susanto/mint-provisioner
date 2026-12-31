@@ -169,18 +169,24 @@ must have a name that ends in `.deb`.
 
 ### `archive`
 
-Status: phase 03. Valid sources: `github`, `gitlab`, `external`. Extracts into `MP_INSTALL_DIR/<id>`, links the
-commands, writes a desktop entry; upgrades by a staged extract and a directory swap.
+Valid sources: `github`, `gitlab`, `external`. Extracts the archive into the folder of the module, links its commands
+and writes a menu entry, `mp-<id>.desktop`. A `.zip` file needs `unzip`; `tar` gets every other file and must know its
+format (D136). The old version stays until the new one is recorded.
+
+Every path is relative to the install folder and must stay inside it. A file of `BIN`, `DESKTOP_EXEC` or `DESKTOP_ICON`
+that the archive does not have fails the module, and the installed version stays.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
-| `ARCHIVE_ROOT` | | | Path inside the archive to use as the install root; `*` strips a single top-level folder |
-| `BIN` | | yes | Command to link: `<path>` or `<path>:<link name>`, relative to the install folder |
-| `DESKTOP_EXEC` | | | Desktop entry `Exec`, relative to the install folder |
-| `DESKTOP_ICON` | | | Desktop entry icon, relative to the install folder |
-| `DESKTOP_CATEGORIES` | | | Desktop entry `Categories` |
-| `DESKTOP_WM_CLASS` | | | Desktop entry `StartupWMClass` |
-| `KEEP_PATH` | | yes | Path relative to the install folder, copied from the old tree into the new one on upgrade |
+| `ARCHIVE_ROOT` | | | Folder inside the archive to use as the install folder; `*` is the single folder at its top, and nothing else may be there |
+| `BIN` | | yes | Command to link: `<path>` or `<path>:<link name>`; made executable |
+| `DESKTOP_EXEC` | | | Program that the menu entry starts; made executable. Without it there is no menu entry |
+| `DESKTOP_ARG` | | yes | One argument for it. It may contain spaces: `mp` adds the quotes that the menu entry needs. `%f`, `%F`, `%u` or `%U` as a whole argument stands for the files or URLs to open; any other `%` is literal |
+| `DESKTOP_ICON` | | | Icon file of the menu entry |
+| `DESKTOP_CATEGORIES` | | | `Categories` of the menu entry, such as `Development;IDE;` |
+| `DESKTOP_WM_CLASS` | | | `StartupWMClass` of the menu entry |
+| `KEEP_PATH` | | yes | File or folder that an upgrade and a reinstall copy from the old version over the new one. `mp remove` deletes it |
+| `UPGRADE_WHILE_RUNNING` | | | `1` allows an upgrade and a reinstall while the program runs; otherwise they are refused (D133). Only for a program that does not open its other files later, such as a single file with a `README` beside it |
 
 ### `binary`
 
@@ -249,7 +255,7 @@ STRATEGY=package
 PACKAGE="{CHANNEL}"
 ```
 
-A GitHub release archive (phase 03):
+A GitHub release archive:
 
 ```ini
 NAME="Apache Maven"

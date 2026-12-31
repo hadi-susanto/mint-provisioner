@@ -47,10 +47,10 @@ test_detect_errors() {
     use_lib dispatch/detect.sh
     use_catalog basic
 
-    __record htop archive
+    __record htop pipx
     run_cmd detect_module htop
     assert_status 2
-    assert_contains "$RUN_STDERR" "[htop] strategy archive is not supported yet"
+    assert_contains "$RUN_STDERR" "[htop] strategy pipx is not supported yet"
 
     printf 'BOGUS\n' > "$MP_STATE_DIR/registry/htop.conf"
     run_cmd detect_module htop

@@ -78,10 +78,24 @@ mp_bin_dir() {
 }
 
 ##
+# mp_applications_dir
+#
+# Output:
+#   Prints applications in XDG_DATA_HOME (default ~/.local/share), where the desktop looks for the menu entries of the
+#   user. It has no variable of its own, because the desktop would not find them anywhere else.
+#
+# Returns:
+#   1 when HOME is needed but not set, or the result is not an absolute path.
+#
+mp_applications_dir() {
+    __paths_print "" XDG_DATA_HOME .local/share /applications
+}
+
+##
 # __paths_print <override> <xdg> <home_path> <suffix>
 #
-# Prints the first that is set and not empty: the variable named override, the variable named xdg (when a name is
-# given) followed by suffix, or $HOME/<home_path> followed by suffix.
+# Prints the first that is set and not empty: the variable named override (when a name is given), the variable named xdg
+# (when a name is given) followed by suffix, or $HOME/<home_path> followed by suffix.
 #
 # Returns:
 #   1 when HOME is needed but not set, or the result is not an absolute path.
@@ -95,7 +109,7 @@ __paths_print() {
     local origin
     local result
 
-    if [[ -n "${!override:-}" ]]; then
+    if [[ -n "$override" && -n "${!override:-}" ]]; then
         origin="$override"
         result="${!override}"
     elif [[ -n "$xdg" && -n "${!xdg:-}" ]]; then
@@ -105,7 +119,7 @@ __paths_print() {
         origin="HOME"
         result="$HOME/$home_path$suffix"
     else
-        log_error "HOME is not set; set it or $override"
+        log_error "HOME is not set; set it or ${override:-$xdg}"
 
         return 1
     fi

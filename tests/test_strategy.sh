@@ -26,13 +26,13 @@ test_a_strategy_that_does_not_exist_yet_is_an_error() {
 
     use_lib dispatch/strategy.sh
 
-    for strategy in package deb binary; do
+    for strategy in package deb archive binary; do
         run_cmd strategy_check htop "$strategy"
         assert_status 0
         assert_eq "" "$RUN_STDERR"
     done
 
-    for strategy in archive pipx git script; do
+    for strategy in pipx git script; do
         registry=([STRATEGY]="$strategy")
 
         run_cmd strategy_check htop "$strategy"
@@ -82,15 +82,15 @@ test_install_and_undo_reach_the_strategy_of_the_module() {
 
 # shellcheck disable=SC2034 # read through namerefs
 test_install_and_undo_of_a_strategy_that_does_not_exist_yet() {
-    local -A config=([STRATEGY]=archive)
+    local -A config=([STRATEGY]=pipx)
     local -A record=()
 
     use_lib dispatch/strategy.sh
-    local -A MODULE_STRATEGY=([maven]=archive)
+    local -A MODULE_STRATEGY=([maven]=pipx)
 
     run_cmd strategy_install maven config /work record
     assert_status 1
-    assert_eq "[ERR ] [maven] strategy archive is not supported yet" "$RUN_STDERR"
+    assert_eq "[ERR ] [maven] strategy pipx is not supported yet" "$RUN_STDERR"
 
     run_cmd strategy_undo maven /work
     assert_status 0
@@ -116,10 +116,10 @@ test_an_upgrade_is_an_install_except_for_packages() {
     assert_status 0
     assert_eq "install htop config /work record" "$RUN_STDOUT"
 
-    config[STRATEGY]=archive
+    config[STRATEGY]=pipx
     run_cmd strategy_upgrade htop config /work record
     assert_status 1
-    assert_eq "[ERR ] [htop] strategy archive is not supported yet" "$RUN_STDERR"
+    assert_eq "[ERR ] [htop] strategy pipx is not supported yet" "$RUN_STDERR"
 }
 
 test_which_strategies_record_the_version() {
@@ -171,7 +171,7 @@ test_remove_of_a_strategy_that_does_not_exist_yet() {
 
     use_lib dispatch/strategy.sh
 
-    for strategy in archive pipx git script; do
+    for strategy in pipx git script; do
         entry=([STRATEGY]="$strategy")
         __record app "$strategy"
 
@@ -186,11 +186,14 @@ test_remove_of_a_strategy_that_does_not_exist_yet() {
     done
 }
 
-# Adds an install folder and a link to a registry entry, and creates both: __record_files <id>.
+# Adds an install folder, a link and a menu entry to a registry entry, and creates them: __record_files <id>.
 __record_files() {
-    mkdir -p -- "$MP_INSTALL_DIR/$1" "$MP_BIN_DIR"
+    MENU="$HOME/.local/share/applications"
+    mkdir -p -- "$MP_INSTALL_DIR/$1" "$MP_BIN_DIR" "$MENU"
     ln -s -- "$MP_INSTALL_DIR/$1/run" "$MP_BIN_DIR/$1"
-    printf '%s\n' "INSTALL_PATH=$MP_INSTALL_DIR/$1" "LINK=$MP_BIN_DIR/$1" >> "$MP_STATE_DIR/registry/$1.conf"
+    printf 'x\n' > "$MENU/mp-$1.desktop"
+    printf '%s\n' "INSTALL_PATH=$MP_INSTALL_DIR/$1" "LINK=$MP_BIN_DIR/$1" "DESKTOP=$MENU/mp-$1.desktop" \
+        >> "$MP_STATE_DIR/registry/$1.conf"
 }
 
 # shellcheck disable=SC2034,SC2154,SC2329 # read through namerefs; the library calls the functions
@@ -211,27 +214,45 @@ test_recorded_files_are_removed_for_every_strategy() {
 
     mock_reply dpkg-query 0 --stdout $'install\n'
 
-    for strategy in package deb binary; do
+    for strategy in package deb archive binary; do
         __record app "$strategy"
         __record_files app
         registry_load app entry
         strategy_remove_plan ids rows
-        assert_contains "${rows[app]}" $'link\t'"$MP_BIN_DIR/app"$'\nfolder\t'"$MP_INSTALL_DIR/app"$'\n' "$strategy"
+        assert_contains "${rows[app]}" \
+            $'link\t'"$MP_BIN_DIR/app"$'\nmenu entry\t'"$MENU/mp-app.desktop"$'\nfolder\t'"$MP_INSTALL_DIR/app"$'\n' \
+            "$strategy"
+        assert_not_contains "${rows[app]}" running
 
         # They stay when the strategy fails.
-        if [[ "$strategy" != "binary" ]]; then
+        if [[ "$strategy" == @(package|deb) ]]; then
             assert_contains "${rows[app]}" $'package\tx\nlink' "$strategy"
             remove_status=1
             run_cmd strategy_remove app entry
             assert_status 1
             assert_eq "$MP_INSTALL_DIR/app/run" "$(readlink -- "$MP_BIN_DIR/app")"
+            assert_file "$MENU/mp-app.desktop"
         fi
 
         remove_status=0
         strategy_remove app entry
-        assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")" "$strategy"
+        assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")$(ls -A -- "$MENU")" "$strategy"
         strategy_remove app entry
     done
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_a_damaged_menu_entry_is_refused_before_the_confirmation() {
+    local -A rows
+    local -a ids=(app)
+
+    use_lib dispatch/strategy.sh
+    __record app archive
+    printf 'DESKTOP=%s\n' "$HOME/.local/share/applications/firefox.desktop" >> "$MP_STATE_DIR/registry/app.conf"
+
+    run_cmd strategy_remove_plan ids rows
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[app] the recorded DESKTOP is not a menu entry of this module"
 }
 
 # shellcheck disable=SC2329 # called by the library
@@ -244,10 +265,11 @@ test_a_commit_that_fails_is_only_a_warning() {
     assert_eq "" "$RUN_STDERR"
 
     link_commit() { return 1; }
+    desktop_commit() { printf 'desktop %s %s\n' "$1" "$2"; }
     tree_commit() { printf 'tree %s %s\n' "$1" "$2"; }
     run_cmd strategy_commit app /work
     assert_status 0
-    assert_eq "tree app /work" "$RUN_STDOUT"
+    assert_eq $'desktop app /work\ntree app /work' "$RUN_STDOUT"
     assert_eq "[WARN] [app] is installed, but not everything of its old version could be deleted" "$RUN_STDERR"
 }
 

@@ -257,6 +257,36 @@ build_deb() {
 }
 
 ##
+# start_program <file> <pid_name>
+#
+# Starts a program that runs until the test ends it, at most 60 seconds. It is a copy of bash: on newer systems sleep
+# is one program with all other coreutils, which does not run under another name.
+#
+# Parameters:
+#   file        File to write and run.
+#   pid_name    Variable that gets the process ID.
+#
+start_program() {
+    local -n harness_pid_ref="$2"
+
+    local harness_fifo="$SANDBOX/program.fifo"
+
+    if [[ ! -p "$harness_fifo" ]]; then
+        mkfifo -- "$harness_fifo"
+    fi
+
+    cp -- "$(command -v bash)" "$1"
+    # shellcheck disable=SC2016 # the started program expands it
+    "$1" -c 'read -r -t 60 <> "$1"' _ "$harness_fifo" &
+    harness_pid_ref=$!
+
+    # Bash has forked, but maybe not started the program yet.
+    until [[ "$(readlink "/proc/$harness_pid_ref/exe")" == "$(realpath -- "$1")" ]]; do
+        sleep 0.01
+    done
+}
+
+##
 # mock_hold <package>...
 #
 # Makes dpkg_held find packages on hold. Lookups of many packages at once (dpkg_load) keep their own reply.

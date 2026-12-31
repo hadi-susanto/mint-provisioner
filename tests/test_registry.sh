@@ -460,13 +460,16 @@ test_files_of_a_module_are_recorded() {
     __fill_valid
     record[INSTALL_PATH]=/opt/yq
     record[LINK]=$'/bin/yq\n/bin/yq2'
+    record[DESKTOP]=/menu/mp-yq.desktop
     registry_write yq record answers
 
     assert_eq 'INSTALL_PATH="/opt/yq"
 LINK="/bin/yq"
-LINK="/bin/yq2"' "$(grep -E 'PATH|LINK' "$REGISTRY/yq.conf")"
+LINK="/bin/yq2"
+DESKTOP="/menu/mp-yq.desktop"' "$(grep -E 'PATH|LINK|DESKTOP' "$REGISTRY/yq.conf")"
     registry_load yq loaded
     assert_eq $'/bin/yq\n/bin/yq2' "${loaded[LINK]}"
+    assert_eq /menu/mp-yq.desktop "${loaded[DESKTOP]}"
 }
 
 test_the_install_folder_is_the_recorded_one() {
