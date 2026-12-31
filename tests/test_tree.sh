@@ -226,4 +226,64 @@ test_a_folder_that_cannot_be_written_is_an_error() {
     assert_contains "$RUN_STDERR" "[ERR ] [yq] cannot create $OPT"
 }
 
+# Starts a program in the install folder of yq: __start_program. Fills `program_pid` of the caller. It ends with the test.
+__start_program() {
+    cp -- "$(command -v sleep)" "$OPT/yq/tool"
+    "$OPT/yq/tool" 60 &
+    program_pid=$!
+
+    # Bash has forked, but maybe not started the program yet.
+    until [[ "$(readlink "/proc/$program_pid/exe")" == */yq/tool ]]; do
+        sleep 0.01
+    done
+}
+
+test_a_running_program_is_found() {
+    local program_pid
+    local -a running=(stale)
+
+    __setup
+    __install_old
+    tree_find_running "$OPT/yq" running
+    assert_eq 0 "${#running[@]}"
+    tree_check_running yq
+
+    __start_program
+    tree_find_running "$OPT/yq" running
+    assert_eq "tool ($program_pid)" "${running[*]}"
+    run_cmd tree_check_running yq
+    assert_status 1
+    assert_eq "[ERR ] [yq] is running, so its files cannot be replaced; close it, then try again: tool ($program_pid)" \
+        "$RUN_STDERR"
+
+    # /proc shows the real path, and another folder may start with the same name.
+    ln -s -- "$OPT" "$SANDBOX/link"
+    tree_find_running "$SANDBOX/link/yq" running
+    assert_eq "tool ($program_pid)" "${running[*]}"
+    mkdir -- "$OPT/y"
+    tree_find_running "$OPT/y" running
+    assert_eq 0 "${#running[@]}"
+    kill "$program_pid"
+}
+
+test_what_does_not_count_as_running() {
+    local -a running=()
+    local shell_pid
+
+    __setup
+    tree_check_running yq
+    tree_find_running "$OPT/yq" running
+    assert_eq 0 "${#running[@]}"
+
+    # A shell with its working directory in the folder.
+    __install_old
+    (cd -- "$OPT/yq" && exec sleep 60) &
+    shell_pid=$!
+    until [[ "$(readlink "/proc/$shell_pid/cwd")" == */yq ]]; do
+        sleep 0.01
+    done
+    tree_check_running yq
+    kill "$shell_pid"
+}
+
 run_tests

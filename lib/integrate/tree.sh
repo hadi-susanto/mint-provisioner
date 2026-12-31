@@ -250,6 +250,81 @@ tree_remove() {
     fi
 }
 
+##
+# tree_find_running <path> <result_name>
+#
+# Finds the programs that run from a folder: the processes of the user whose executable is in it. A working directory in
+# the folder does not count, or an open terminal would. Neither does a script that an interpreter of the system runs.
+#
+# Parameters:
+#   path           The folder. It may be gone.
+#   result_name    Indexed array to fill, reset first, with "<name> (<process ID>)".
+#
+# shellcheck disable=SC2034,SC2178 # running_ref fills the caller's array
+tree_find_running() {
+    local -n running_ref="$2"
+
+    local -a _lines=()
+    local _folder
+    local _line
+    local _program
+
+    running_ref=()
+
+    # /proc has the path without symlinks.
+    _folder="$(realpath -e -- "$1" 2>/dev/null)" || return 0
+
+    # Each line is "/proc/<process ID> <executable>". That of another user cannot be read, and a process may end
+    # meanwhile.
+    mapfile -d '' -t _lines < <(find /proc/[0-9]* -maxdepth 1 -name exe -printf '%h %l\0' 2>/dev/null)
+
+    for _line in "${_lines[@]}"; do
+        _program="${_line#* }"
+
+        if [[ "$_program" == "$_folder"/* ]]; then
+            _program="${_program##*/}"
+            _line="${_line%% *}"
+            running_ref+=("${_program//[[:cntrl:]]/ } (${_line##*/})")
+        fi
+    done
+}
+
+##
+# tree_check_running <id>
+#
+# Checks that no program runs from the recorded install folder of a module, so that it can be replaced (D133).
+#
+# Parameters:
+#   id    Module ID.
+#
+# Returns:
+#   1 when one does, or the registry entry is broken (logged).
+#
+tree_check_running() {
+    local module_id="$1"
+
+    local -A tree_registry=()
+    local -a tree_running=()
+    local programs
+
+    if registry_exists "$module_id"; then
+        registry_load "$module_id" tree_registry || return 1
+    fi
+
+    if [[ -z "${tree_registry[INSTALL_PATH]:-}" ]]; then
+        return 0
+    fi
+
+    tree_find_running "${tree_registry[INSTALL_PATH]}" tree_running
+
+    if (( ${#tree_running[@]} > 0 )); then
+        printf -v programs '%s, ' "${tree_running[@]}"
+        log_error "[$module_id] is running, so its files cannot be replaced; close it, then try again: ${programs%, }"
+
+        return 1
+    fi
+}
+
 # Checks that the install folder does not exist, or is recorded for this module. Returns 1 otherwise (logged).
 __tree_check_owner() {
     local module_id="$1"
