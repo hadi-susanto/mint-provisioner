@@ -37,9 +37,13 @@ source "$MP_LIB/fetch/gitlab.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/fetch/http.sh"
 # shellcheck source=/dev/null
+source "$MP_LIB/fetch/pypi.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/pkg/apt.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/pkg/dpkg.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/pkg/git.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/vendor/hashicorp.sh"
 # shellcheck source=/dev/null
@@ -79,30 +83,6 @@ declare -g __SOURCE_PROGRESS=0
 
 # 1 when this run already warned about old package lists.
 declare -g __SOURCE_WARNED=0
-
-##
-# source_check <id> <source>
-#
-# Checks that a source exists already. Not needed any more once all of them do (04), because module_load refuses unknown
-# ones.
-#
-# Parameters:
-#   id        Module ID, for errors.
-#   source    Value of SOURCE.
-#
-# Returns:
-#   1 when the source is not supported yet (logged).
-#
-source_check() {
-    case "$2" in
-        native | ppa | apt | github | gitlab | external) ;;
-        *)
-            log_error "[$1] source $2 is not supported yet"
-
-            return 1
-            ;;
-    esac
-}
 
 ##
 # source_find_states <ids_name> [--jobs <n>]
@@ -253,9 +233,13 @@ source_latest() {
             __source_find_external "$module_id" "$2" latest_release || _status=1
             found_version="${latest_release[VERSION]:-}"
             ;;
+        pypi | git)
+            __source_find_ref "$module_id" "$2" latest_release || _status=1
+            found_version="${latest_release[VERSION]:-}"
+            ;;
         *)
-            # A source that does not exist yet. An APT source never gets here (see above).
-            source_check "$module_id" "${config_ref[SOURCE]}" || true
+            # An APT source never gets here (see above).
+            log_error "source_latest: unexpected source ${config_ref[SOURCE]}"
             _status=1
             ;;
     esac
@@ -270,9 +254,10 @@ source_latest() {
 }
 
 ##
-# source_has_files <id>
+# source_needs_resolve <id>
 #
-# Checks whether mp downloads files for a module. For native, ppa and apt, APT does.
+# Checks whether source_resolve has to find the version of a module, and its files, before the confirmation. For native,
+# ppa and apt, APT does that later.
 #
 # Parameters:
 #   id    ID of a module that module_load_all or resolve_load has loaded.
@@ -280,16 +265,16 @@ source_latest() {
 # Returns:
 #   1 when it does not.
 #
-source_has_files() {
+source_needs_resolve() {
     [[ "${MODULE_SOURCE[$1]}" != @(native|ppa|apt) ]]
 }
 
 ##
 # source_resolve <id> <config_name>
 #
-# Finds the files that installing the latest version downloads, and keeps them for source_download, so that it takes
-# what the user confirmed. Also checks what would otherwise fail after the confirmation: that aria2c is installed, and
-# that the strategy can install the file. Changes nothing. A source whose files APT downloads has none.
+# Finds the latest version and the files that installing it downloads, and keeps them for source_download, so that it
+# takes what the user confirmed. Also checks what would otherwise fail after the confirmation: that aria2c or git is
+# installed, and that the strategy can install the file. Changes nothing. A source whose files APT downloads has none.
 #
 # Parameters:
 #   id             Module ID.
@@ -304,6 +289,8 @@ source_has_files() {
 #                                                                nothing.
 #                       EXTRA_URL, EXTRA_FILE, EXTRA_CHECKSUM    The same for further files, newline-joined in one
 #                                                                order.
+#                       REQUIREMENT                              For pypi and git, instead of the files: what pip has
+#                                                                to install for this version.
 #
 # Returns:
 #   1 when the version or a file cannot be found, there is none for this architecture, or it cannot be installed
@@ -321,15 +308,19 @@ source_resolve() {
     local _key
     local _found=1
 
-    for _key in VERSION URL FILE CHECKSUM EXTRA_URL EXTRA_FILE EXTRA_CHECKSUM; do
+    for _key in VERSION URL FILE CHECKSUM EXTRA_URL EXTRA_FILE EXTRA_CHECKSUM REQUIREMENT; do
         unset 'SOURCE_RELEASE[$module_id.$_key]'
     done
 
     case "${config_ref[SOURCE]}" in
         native | ppa | apt) return 0 ;;
+        pypi | git)
+            __source_resolve_requirement "$module_id" "$2"
+
+            return $?
+            ;;
     esac
 
-    source_check "$module_id" "${config_ref[SOURCE]}" || return 1
     download_require "$module_id" || return 1
 
     if [[ "${config_ref[SOURCE]}" == "external" ]]; then
@@ -360,14 +351,14 @@ source_resolve() {
 ##
 # source_download <id> <config_name>
 #
-# Downloads and verifies the files that source_resolve found, into the cache. Does nothing for a source without files. A
-# file that is complete there already is not downloaded again when it has a checksum. After a failure, the files stay
-# for the next run (D26).
+# Downloads and verifies the files that source_resolve found, into the cache. A pypi or git module has none, because pip
+# downloads the packages, and for an APT source this does nothing. A file that is complete there already is not
+# downloaded again when it has a checksum. After a failure, the files stay for the next run (D26).
 #
 # Parameters:
 #   id             ID of a module after source_resolve.
 #   config_name    Associative array filled by module_load. It gets VERSION, DOWNLOAD_DIR and DOWNLOAD_FILE, the path of
-#                  the asset. module.conf cannot have these keys.
+#                  the asset; for pypi and git, VERSION and REQUIREMENT. module.conf cannot have these keys.
 #
 # Returns:
 #   1 when a file cannot be downloaded or has another checksum (logged).
@@ -387,6 +378,13 @@ source_download() {
     local _index
 
     if [[ -z "$_version" ]]; then
+        return 0
+    fi
+
+    if [[ -n "${SOURCE_RELEASE[$module_id.REQUIREMENT]:-}" ]]; then
+        config_ref[VERSION]="$_version"
+        config_ref[REQUIREMENT]="${SOURCE_RELEASE[$module_id.REQUIREMENT]}"
+
         return 0
     fi
 
@@ -597,8 +595,8 @@ __source_read_record() {
     __SOURCE_VERSIONS[$module_id]="${registry[VERSION]:-}"
 }
 
-# Checks that a recorded module is still installed and its source is supported. Returns 1 when that already decides its
-# state; otherwise the state stays unset until the lookup.
+# Checks that a recorded module is still installed. Returns 1 when that already decides its state; otherwise the state
+# stays unset until the lookup.
 __source_detect() {
     local module_id="$1"
 
@@ -612,7 +610,7 @@ __source_detect() {
         return 1
     fi
 
-    if (( status != 0 )) || ! source_check "$module_id" "${MODULE_SOURCE[$module_id]}"; then
+    if (( status != 0 )); then
         SOURCE_STATE[$module_id]=error
 
         return 1
@@ -907,6 +905,81 @@ __source_take() {
     read -r index < "$__SOURCE_WORK_DIR/next" || return 1
     printf '%s\n' "$(( index + 1 ))" > "$__SOURCE_WORK_DIR/next" || return 1
     printf '%s\n' "$index"
+}
+
+##
+# __source_find_ref <id> <config_name> <release_name>
+#
+# Finds the latest version of a pypi or git module.
+#
+# Parameters:
+#   id              Module ID, for errors.
+#   config_name     Associative array filled by module_load.
+#   release_name    Associative array to fill, reset first: VERSION, and for git REF, the tag or commit to install.
+#
+# Returns:
+#   1 when it cannot be found (logged).
+#
+# shellcheck disable=SC2034,SC2178 # config_ref is a nameref, and release_ref fills the caller's array
+__source_find_ref() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local -n release_ref="$3"
+
+    local -A git_release=()
+    local found_value
+    local _package
+
+    release_ref=()
+
+    if [[ "${config_ref[SOURCE]}" == "pypi" ]]; then
+        # The first package is the application (D158). Its extras are not a part of the name.
+        _package="${config_ref[PIP_PACKAGE]%%$'\n'*}"
+        pypi_latest_version "${_package%%[*}" found_value || return 1
+        release_ref[VERSION]="$found_value"
+    elif [[ -n "${config_ref[RELEASE_TAG]:-}" ]]; then
+        git_latest_tag "$module_id" "${config_ref[REPOSITORY_URL]}" "${config_ref[RELEASE_TAG]}" git_release || return 1
+        release_ref[VERSION]="${git_release[VERSION]}"
+        release_ref[REF]="${git_release[TAG]}"
+    else
+        git_latest_commit "$module_id" "${config_ref[REPOSITORY_URL]}" "${config_ref[BRANCH]:-}" found_value || return 1
+        release_ref[VERSION]="$found_value"
+        release_ref[REF]="$found_value"
+    fi
+}
+
+##
+# __source_resolve_requirement <id> <config_name>
+#
+# Does the work of source_resolve for pypi and git, whose packages pip downloads. A branch gives the commit and not its
+# name, so pip installs what the user confirmed (D101).
+#
+# Returns:
+#   1 when the version cannot be found (logged).
+#
+# shellcheck disable=SC2178 # config_ref is a nameref
+__source_resolve_requirement() {
+    local module_id="$1"
+    local -n config_ref="$2"
+
+    local -A pip_release=()
+    local _package="${config_ref[PIP_PACKAGE]%%$'\n'*}"
+
+    log_info "[$module_id] looking up the latest release"
+
+    if ! __source_find_ref "$module_id" "$2" pip_release; then
+        log_error "[$module_id] cannot find the latest version"
+
+        return 1
+    fi
+
+    SOURCE_RELEASE[$module_id.VERSION]="${pip_release[VERSION]}"
+
+    if [[ "${config_ref[SOURCE]}" == "pypi" ]]; then
+        SOURCE_RELEASE[$module_id.REQUIREMENT]="$_package==${pip_release[VERSION]}"
+    else
+        SOURCE_RELEASE[$module_id.REQUIREMENT]="$_package @ git+${config_ref[REPOSITORY_URL]}@${pip_release[REF]}"
+    fi
 }
 
 ##

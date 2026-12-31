@@ -1,0 +1,4 @@
+HTTP/2 200 
+content-type: application/json
+
+{ "info": { "name": "pgcli", "version": "4.8.1", "requires_python": ">=3.11", "yanked": false } }

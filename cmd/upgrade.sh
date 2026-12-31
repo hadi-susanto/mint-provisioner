@@ -251,7 +251,7 @@ __find_files() {
     # shellcheck disable=SC2034 # filled and read through namerefs
     local -A files_config
 
-    source_has_files "$module_id" || return 0
+    source_needs_resolve "$module_id" || return 0
     __load_config "$module_id" files_config || return 1
     strategy_check_install "$module_id" files_config || return 2
     source_resolve "$module_id" files_config
@@ -272,7 +272,7 @@ __load_config() {
 
     local -a _only=(--only PURGE_PATH)
 
-    if source_has_files "$module_id"; then
+    if source_needs_resolve "$module_id"; then
         _only=()
     fi
 
