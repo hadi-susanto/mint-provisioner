@@ -49,7 +49,7 @@ user docs whenever behavior changes. Implemented specs stay as history.
   by the pure-Bash parser. Repeatable keys (`TAG`, `ALIAS`) repeat the line; never put comma lists in one value.
 - **Generated docs.** `docs/catalog/` comes from `tools/gen-catalog`; no document holds a hand-written module count.
 - **Two download tools, no fallback.** `aria2c` downloads artifacts; `curl -fsSL` reads text (APIs, checksums, keys).
-  `mp` verifies SHA256 itself. A missing tool is an error only for modules that need it. There is no SourceForge source.
+  `mp` verifies SHA256 and SHA512 itself. A missing tool is an error only for modules that need it. There is no SourceForge source.
 - **Tokens stay in `lib/fetch/http.sh`.** It is the only code that reads the tokens for GitHub and GitLab, and sends
   each only to the API of its own host, never as an argument or into a log (D115).
 - **`install.sh` is standalone.** It sources no `lib/`, clones to `--dir`/`MP_DIR`/`~/.local/share/mint-provisioner`,
@@ -59,8 +59,6 @@ user docs whenever behavior changes. Implemented specs stay as history.
   link into `MP_BIN_DIR`. A menu entry is `mp-<id>.desktop` in `~/.local/share/applications`. An installed module stays
   in its recorded folder (D130), and files that `mp` did not record are never replaced. The folder of an `archive` module
   is not replaced while its program runs, unless it has `UPGRADE_WHILE_RUNNING=1` (D133, D134).
-  `mp install --global` uses `/usr/local/opt/<id>` and `/usr/local/bin`, owned by root; a global link never points into
-  a home folder.
 - **Hooks are processes.** They pass variables to later hooks with `mp_set` (file descriptor 3) and files through
   `MP_WORK_DIR`. There is no run state directory.
 
@@ -77,7 +75,7 @@ lib/fetch/              download (aria2c), text fetch (curl), checksums, github,
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
 lib/integrate/          desktop entries, symlinks, PATH, fonts
 lib/strategy/           package, deb, archive, binary, pipx, git, script
-lib/vendor/             shared resolvers (jetbrains, hashicorp)
+lib/vendor/             SOURCE=external: shared resolvers (jetbrains, hashicorp), resolve.sh of a module
 lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it
                         installed), source (installed and latest version), plan (install plan)
 categories/             one <category-id>.conf per category: NAME, DESCRIPTION, ICON

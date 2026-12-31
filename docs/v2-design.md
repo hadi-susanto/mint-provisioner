@@ -127,11 +127,10 @@ and detection, upgrade and removal use that record (a package installed outside 
 
 `external` resolution:
 
-- `RESOLVER=jetbrains` (with `PRODUCT_CODE=IIU`, optional `RELEASE_TYPE=release|eap`) or `RESOLVER=hashicorp` (with
-  `PRODUCT=vault`) selects a shared resolver in `lib/vendor/`. JetBrains products then use `STRATEGY=archive` with
-  `ARCHIVE_ROOT="*"`.
+- `RESOLVER=jetbrains` (with `PRODUCT=IIU`) or `RESOLVER=hashicorp` (with `PRODUCT=vault`) selects a shared resolver in
+  `lib/vendor/`. JetBrains products then use `STRATEGY=archive` with `ARCHIVE_ROOT="*"`.
 - Without `RESOLVER`, the module ships `resolve.sh`, a read-only script that prints `KEY=value` lines: `VERSION`,
-  `URL`, optional `SHA256`, and optional `EXTRA_URL` (repeatable). The same output serves `mp outdated` and the
+  `URL`, and optional `SHA256` or `SHA512` (D140). It gets no answers. The same output serves `mp outdated` and the
   download, so v1's separate `latest.sh` and resolver files merge into one.
 
 ## Strategies
@@ -157,13 +156,13 @@ module's `PURGE_PATH` matches. A package that another recorded module has too st
 
 `aria2c` and `curl` have separate jobs; there is no fallback between them.
 
-- **`aria2c` downloads every artifact** (`.deb`, archives, binaries, `ASSET_EXTRA`, `EXTRA_URL`): several connections,
+- **`aria2c` downloads every artifact** (`.deb`, archives, binaries, `ASSET_EXTRA`): several connections,
   redirects. Files land in `MP_CACHE_DIR/<id>/<version>/`, are deleted after success, and stay after a failure (D26). A
   file is resumed only when a checksum can prove the result (D129).
 - **`curl -fsSL` reads text**: GitHub and GitLab API responses, checksum files, APT keys, and anything a resolver reads.
   `aria2c` cannot write to stdout, so it never replaces these.
-- **Checksums are verified by `mp`** with `sha256sum`, not by `aria2c --checksum`, so every source gets the same check
-  and the same error message.
+- **Checksums are verified by `mp`** with `sha256sum` or `sha512sum`, not by `aria2c --checksum`, so every source gets
+  the same check and the same error message.
 - A missing tool is an error only for a module that needs it: `aria2c` when it downloads a file, `curl` when it reads
   text. `mp doctor` checks both.
 - APT downloads its own packages. `mp` runs `apt-fast` instead of `apt-get` for installs and upgrades when the user has
@@ -186,7 +185,7 @@ A module ships a script only to add behavior. All hooks are optional except the 
 
 | Hook | Runs | Purpose |
 |---|---|---|
-| `resolve.sh` | `SOURCE=external` without `RESOLVER` | Print `VERSION`, `URL`, `SHA256`, `EXTRA_URL` |
+| `resolve.sh` | `SOURCE=external` without `RESOLVER` | Print `VERSION`, `URL`, and `SHA256` or `SHA512` |
 | `choices.sh` | Before listing or asking a `choice` or `multi` question that has no `choices` | Receives the question name; prints `value<TAB>label` lines (for example the Nerd Font family list) |
 | `installed.sh` | Detection | Exit 0 when installed, 1 when not; replaces the default check. Gets no `ANSWER_<NAME>` (D74) |
 | `pre-install.sh` | After download, before the strategy, on install and upgrade | Prepare (for example a vendor-specific key) |
@@ -194,10 +193,10 @@ A module ships a script only to add behavior. All hooks are optional except the 
 | `pre-remove.sh`, `post-remove.sh` | Around removal | Extra cleanup, repeatable because a failed removal runs them again (D95). `MP_PURGE` is `1` with `--purge`; only then `post-remove.sh` deletes system data, such as a database (D92) |
 | `install.sh`, `upgrade.sh`, `remove.sh` | `STRATEGY=script` only | Full control |
 
-Hooks run with strict mode and receive `MP_ID`, `MP_ACTION`, `MP_PURGE`, `MP_VERSION`, `MP_DOWNLOAD_DIR`,
-`MP_WORK_DIR`, `MP_MODULE_DIR`, `MP_SCOPE`, `MP_INSTALL_DIR`, `MP_BIN_DIR`, `MP_SYSTEM_ROOT` and one `ANSWER_<NAME>` per
+Hooks run with strict mode and receive `MP_ID`, `MP_ACTION`, `MP_PURGE`, `MP_VERSION`, `MP_DOWNLOAD_DIR`, `MP_ARCH`,
+`MP_WORK_DIR`, `MP_MODULE_DIR`, `MP_INSTALL_DIR`, `MP_BIN_DIR`, `MP_SYSTEM_ROOT` and one `ANSWER_<NAME>` per
 question. Their stdin is empty and every path is absolute. They source libraries through `MP_LIB` and read the module's
-own files through `MP_MODULE_DIR`. `choices.sh` and `resolve.sh` are stopped after 10 seconds.
+own files through `MP_MODULE_DIR`. `choices.sh` is stopped after 10 seconds, `resolve.sh` after 60.
 
 Hooks of one module share data in two ways, and neither outlives the run:
 
@@ -327,12 +326,6 @@ core and are skipped with `-y`; without a terminal and without `-y` they exit 2.
 Common options: `-y`, `--non-interactive`, `--set`, `--set-file`, `--answers`, `--force`. `--non-interactive` covers
 only the questions of `mp`; APT, `debconf` and `dpkg` may still ask, and `mp` warns about it (D82).
 
-`mp install --global` installs a module for every user: root-owned files in `/usr/local/opt/<id>`, links in
-`/usr/local/bin` and desktop entries in `/usr/local/share/applications`. `MP_INSTALL_DIR` may name another folder
-outside home; inside home it is refused, so a global link never points into a home folder. The registry records the
-scope, so upgrade and remove need no option. APT packages are always system-wide. `pipx`, `git` and `script` modules
-refuse it.
-
 `mp self-update` runs `git pull --ff-only` on the clone at `MP_ROOT` and prints the old and new commit. It refuses
 when the clone has tracked edits or cannot fast-forward, and never touches installed modules, links or state.
 Re-running `install.sh` does the same fast-forward.
@@ -345,7 +338,7 @@ Columns are only ever appended. `mp list --porcelain`: `id`, `category`, `name`,
 current `default`, because questions do not fit in rows; `default` is left out when `choices.sh` no longer lists it
 (D69). Without `--json` it prints a table. `mp plan --porcelain`:
 `id`, `action` (`install`, `reinstall`, `skip`), `source`, `strategy`, `answers` (one compact JSON object, values in the
-JSON type of their question, secrets as `"***"`, missing answers as `null`), `scope`. These two formats are the
+JSON type of their question, secrets as `"***"`, missing answers as `null`). These two formats are the
 only interfaces other programs may rely on.
 
 ## `mp-ui`
@@ -426,7 +419,7 @@ directory creation), and every directory comes from a function that honors an ov
 | `MP_CONFIG_DIR` | `$XDG_CONFIG_HOME/mint-provisioner` | Optional `mp.conf` and answers files |
 | `MP_STATE_DIR` | `$XDG_STATE_HOME/mint-provisioner` | `registry/<id>.conf`, `registry/<id>.answers.json`, `mp.lock` |
 | `MP_CACHE_DIR` | `$XDG_CACHE_HOME/mint-provisioner` | Downloads |
-| `MP_BIN_DIR` | `~/.local/bin` | Links to `mp`, `mp-ui` and module commands; `--global` modules link into `/usr/local/bin` instead |
+| `MP_BIN_DIR` | `~/.local/bin` | Links to `mp`, `mp-ui` and module commands |
 | `MP_INSTALL_DIR` | `~/.local/opt` | Where `archive`, `binary` and `git` modules install, one folder per module (`~/.local/opt/<id>`). Independent of the clone location. An installed module stays in its recorded folder (D130). |
 
 `MP_MODULES` and `MP_CATEGORIES` default to the clone's `modules/` and `categories/`; `mp` keeps a preset value, so
@@ -434,7 +427,7 @@ tests and local catalogs can point elsewhere. A value that is not a folder is an
 empty for users) prefixes every system path `mp` writes, so no test can touch `/etc`.
 
 A registry file uses the `module.conf` format: `VERSION`, `INSTALLED_AT`, `SOURCE`, `STRATEGY`, `HOLD` (`1`,
-or absent; never for packages, D118), `INSTALL_PATH`, `SCOPE` (`global`, or absent), `PIPX`, `APT_SOURCE`, `APT_KEY`
+or absent; never for packages, D118), `INSTALL_PATH`, `PIPX`, `APT_SOURCE`, `APT_KEY`
 (also for a PPA, D83), `DESKTOP`, and repeatable `PACKAGE`, `LINK`, `FILE`, `PURGE_PATH`. `PURGE_PATH` is a copy from
 `module.conf`, used only by `mp remove --purge` of a module that is no longer in the catalog. The non-secret answers are
 in `<id>.answers.json` beside it, one JSON object of `NAME: "text"` pairs, because they may be empty or hold any
@@ -532,7 +525,7 @@ Each milestone is a phase with its own spec in `docs/specs/` (see `docs/specs/RE
 1. Core: conf parser, logging, args, test harness, contract tests, `mp list`, `mp info`.
 2. APT family: `native`, `ppa`, `apt` sources; `package` strategy; questions and answers; `mp install`, `plan`,
    `remove`.
-3. Downloads: `github` and `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade`; `--global`.
+3. Downloads: `github` and `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade`.
 4. `external` with `resolve.sh`, the jetbrains and hashicorp resolvers; `pipx`, `git`, `script` strategies.
 5. Port the v1 catalog in batches by strategy, each batch with its contract tests green.
 6. `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main`.
