@@ -252,7 +252,7 @@ __install_module() {
     __INSTALL_ID="$module_id"
 
     if ! __install_steps "$module_id" install_env install_record "$2"; then
-        trap 'exit 130' INT
+        trap 'trap "" INT; exit 130' INT
 
         # Cleared after the undo: when Ctrl-C ends it, __cleanup runs it again (D132).
         strategy_undo "$module_id" "$__INSTALL_WORK_DIR" || true
@@ -265,7 +265,7 @@ __install_module() {
 
     # Still without Ctrl-C: nothing records a link that is left here.
     strategy_commit "$module_id" "$__INSTALL_WORK_DIR"
-    trap 'exit 130' INT
+    trap 'trap "" INT; exit 130' INT
     source_delete_download "$module_id"
     detail_ref="${install_record[VERSION]:-}"
     log_success "[$module_id] installed"
@@ -317,6 +317,9 @@ __install_steps() {
 
     detail_ref="post-install.sh"
     hook_run_step "$module_id" post-install.sh "$_env_name" || return 1
+
+    detail_ref="installed files"
+    strategy_finish "$module_id" steps_config "$__INSTALL_WORK_DIR" "$3" || return 1
 
     detail_ref="registry"
     record_ref[INSTALLED_AT]="$(date -Iseconds)" || return 1
@@ -422,8 +425,9 @@ main() {
     resolve_targets ids invalid "${args[@]}" || return $?
     trap __cleanup EXIT
 
-    # Without this trap, Bash goes on with the next module when a program turns Ctrl-C into a normal exit status.
-    trap 'exit 130' INT
+    # Without this trap, Bash goes on with the next module when a program turns Ctrl-C into a normal exit status. It
+    # ignores further signals first: one that arrives before the EXIT trap starts would end mp without a cleanup.
+    trap 'trap "" INT; exit 130' INT
 
     # A target that does not load is not ignored: status keeps the failure, and the check after plan_build ends the run.
     # The steps in between change nothing. They run so that the problems of the options and of the other targets are

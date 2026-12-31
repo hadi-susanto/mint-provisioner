@@ -35,8 +35,8 @@ user docs whenever behavior changes. Implemented specs stay as history.
 - **Flat IDs.** A module ID is its folder name under `modules/`. Category, vendor and tags are `module.conf` fields;
   nothing else (paths, registry, docs) may depend on them.
 - **Modules resolve by ID or alias only.** Any other argument, a category name included, is "module not found"
-  (exit 2) before any work starts. Only `mp remove` (not for `script`), `mp hold` and `mp unhold` also accept a recorded
-  ID that left the catalog.
+  (exit 2) before any work starts. Only `mp remove`, `mp hold` and `mp unhold` also accept a recorded ID that left the
+  catalog.
 - **Config is data.** `module.conf`, `categories/*.conf` and `registry/<id>.conf` are parsed line by line
   against an allowlist of keys. Never `source` or `eval` them. Errors are reported as `file:line`.
 - **One prompt backend.** Only `lib/core/prompt.sh` reads input, and only `mp` decides when to ask. Every answer is
@@ -60,7 +60,9 @@ user docs whenever behavior changes. Implemented specs stay as history.
   in its recorded folder (D130), and files that `mp` did not record are never replaced. The folder of an `archive` module
   is not replaced while its program runs, unless it has `UPGRADE_WHILE_RUNNING=1` (D133, D134).
 - **Hooks are processes.** They pass variables to later hooks with `mp_set` (file descriptor 3) and files through
-  `MP_WORK_DIR`. There is no run state directory.
+  `MP_WORK_DIR`. There is no run state directory. A hook calls `mp_record_file` before it creates a file outside the
+  install folder (D150). `module.conf` names links and menu entries, also for files that `post-install.sh` creates
+  (D149).
 
 ## Layout
 
@@ -69,12 +71,13 @@ mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES,
 install.sh              curl | bash installer, standalone (sources no lib)
 cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks,
-                        hook API, lock, sudo, report, purge
+                        hook API, files of hooks, lock, sudo, report, purge
 lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
-lib/integrate/          desktop entries, symlinks, PATH, fonts
-lib/strategy/           package, deb, archive, binary, pipx, git, script
+lib/integrate/          desktop entries, symlinks, PATH
+lib/strategy/           package, deb, archive, binary, pipx, git; entries (BIN and DESKTOP_* for those with an install
+                        folder)
 lib/vendor/             SOURCE=external: shared resolvers (jetbrains, hashicorp), resolve.sh of a module
 lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it
                         installed), source (installed and latest version), plan (install plan)

@@ -14,7 +14,6 @@ modules/
     installed.sh
     pre-install.sh  post-install.sh
     pre-remove.sh   post-remove.sh
-    install.sh  upgrade.sh  remove.sh     STRATEGY=script only
     lib.sh               optional helpers used only by this module's hooks
 ```
 

@@ -12,7 +12,7 @@ __setup() {
     WORK="$SANDBOX/work"
     PATH="$PATH:$MP_BIN_DIR"
     record=()
-    config=([SOURCE]=github [STRATEGY]=binary [BIN_NAME]=yq [VERSION]=2.0 [DOWNLOAD_FILE]="$FILE")
+    config=([SOURCE]=github [STRATEGY]=binary [BIN]=yq [VERSION]=2.0 [DOWNLOAD_FILE]="$FILE")
     mkdir -p -- "$WORK" "$MP_STATE_DIR/registry"
     printf '#!/bin/sh\necho 2.0\n' > "$FILE"
 }
@@ -98,7 +98,7 @@ test_a_failure_before_the_folder_is_replaced() {
     assert_eq 1.0 "$("$MP_BIN_DIR/yq")"
 }
 
-# The registry alone tells the name of the program: the catalog may have another BIN_NAME, or no such module.
+# The recorded folder tells it: the first link may be that of a wrapper.
 test_detect() {
     local -A record
     local -A config
@@ -114,14 +114,11 @@ test_detect() {
     run_cmd strategy_detect yq entry
     assert_status 0
 
-    chmod -x -- "$MP_INSTALL_DIR/yq/yq3"
-    run_cmd strategy_detect yq entry
-    assert_status 1
     rm -r -- "$MP_INSTALL_DIR/yq"
     run_cmd strategy_detect yq entry
     assert_status 1
 
-    unset 'entry[LINK]'
+    unset 'entry[INSTALL_PATH]'
     run_cmd strategy_detect yq entry
     assert_status 1
     assert_eq "" "$RUN_STDERR"
@@ -157,10 +154,10 @@ test_problems_before_the_confirmation() {
     assert_contains "$RUN_STDERR" "[yq] $MP_BIN_DIR/yq exists already"
 
     # As the answer of a question may make it.
-    config[BIN_NAME]=../yq
+    config[BIN]=../yq
     run_cmd strategy_check_install yq config
     assert_status 1
-    assert_contains "$RUN_STDERR" "[ERR ] [yq] BIN_NAME=../yq must be a file name"
+    assert_contains "$RUN_STDERR" "[ERR ] [yq] the program BIN=../yq must be a file name"
 }
 
 # shellcheck disable=SC2034 # read through namerefs
@@ -181,6 +178,58 @@ test_only_a_program_is_accepted() {
         run_cmd strategy_check_file yq binary "$file"
         assert_status 0
     done
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_more_commands_and_a_menu_entry() {
+    local -A record
+    local -A config
+    local -A MODULE_STRATEGY=([yq]=binary)
+    local entry="$HOME/.local/share/applications/mp-yq.desktop"
+
+    __setup
+    __install_old
+    config+=([NAME]=Yq [DESCRIPTION]=x [DESKTOP_EXEC]=wrapper [DESKTOP_TERMINAL]=1)
+    config[BIN]=$'program:yq\nwrapper'
+
+    # Without a hook, nothing can create it.
+    run_cmd strategy_install yq config "$WORK" record
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] [yq] the new version has no file BIN=wrapper"
+    strategy_undo yq "$WORK"
+    assert_eq 1.0 "$("$MP_BIN_DIR/yq")"
+
+    mkdir -p -- "$MP_MODULES/yq"
+    printf 'exit 0\n' > "$MP_MODULES/yq/post-install.sh"
+    strategy_check_install yq config
+    strategy_install yq config "$WORK" record
+    assert_eq program "$(ls -A -- "$MP_INSTALL_DIR/yq")"
+    assert_eq 2.0 "$("$MP_BIN_DIR/yq")"
+    assert_eq "$MP_BIN_DIR/yq"$'\n'"$MP_BIN_DIR/wrapper $entry" "${record[LINK]} ${record[DESKTOP]}"
+    assert_contains "$(cat -- "$entry")" "Terminal=true"
+
+    strategy_undo yq "$WORK"
+    assert_eq 1.0 "$("$MP_BIN_DIR/yq")"
+    assert_eq yq "$(ls -A -- "$MP_BIN_DIR")"
+    assert_no_file "$entry"
+}
+
+# shellcheck disable=SC2034 # read through namerefs
+test_a_menu_entry_that_the_new_version_does_not_have() {
+    local -A record
+    local -A config
+    local entry="$HOME/.local/share/applications/mp-yq.desktop"
+
+    __setup
+    __install_old
+    printf 'DESKTOP=%s\n' "$entry" >> "$MP_STATE_DIR/registry/yq.conf"
+    mkdir -p -- "${entry%/*}"
+    printf 'old\n' > "$entry"
+    registry_load yq record
+    strategy_upgrade yq config "$WORK" record
+    assert_eq unset "${record[DESKTOP]-unset}"
+    strategy_commit yq "$WORK"
+    assert_no_file "$entry"
 }
 
 run_tests

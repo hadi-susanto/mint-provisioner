@@ -29,7 +29,7 @@ that cut across phases; a spec details only its own phase. These are contributor
 | 3g | `03g-archive.md` | Desktop entries; `archive` strategy; running programs | Implemented |
 | 3h | `03h-global.md` | `mp install --global` | Deferred to 7, maybe dropped |
 | 4a | `04a-external.md` | `external` with `resolve.sh`, jetbrains and hashicorp resolvers | Implemented |
-| 4b | `04b-script.md` | Hook records; `script` strategy | Draft |
+| 4b | `04b-hook-records.md` | `mp_record_file`; `BIN` and menu entries for every strategy with an install folder; no `script` strategy | Implemented |
 | 4c | `04c-pipx.md` | `pypi` source; `pipx` strategy | Draft |
 | 4d | `04d-git.md` | `git` source and strategy | Draft |
 | 5 | `05-catalog-port.md` | Port the v1 catalog in batches by strategy | Draft |

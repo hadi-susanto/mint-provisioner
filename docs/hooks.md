@@ -2,8 +2,6 @@
 
 A hook is a script that a module ships next to its `module.conf`, for what a strategy cannot do. Most modules need none.
 
-**Status:** the hooks of the table run. The hooks of `STRATEGY=script` follow in 04b.
-
 | Hook | Runs | Purpose |
 |---|---|---|
 | `installed.sh` | Whenever `mp` checks whether the module is installed | Exit 0 when it is installed, 1 when it is not; replaces the default check. Gets no answers (D74) |
@@ -28,7 +26,8 @@ sudo usermod -aG docker "$USER"
 - It runs as the user. `sudo` in the install and remove hooks does not ask for the password: a module with such a hook
   makes `mp` start `sudo` before the first change (D102). `installed.sh`, `choices.sh` and `resolve.sh` never use it.
 - An exit status other than 0 fails the module. After a failed install hook its repository, or its old files, links
-  and menu entry, are put back and it is not recorded; after a failed remove hook it stays recorded. The other modules
+  and menu entry, are put back, the new files that it [recorded](#files-outside-the-install-folder) are deleted, and it
+  is not recorded; after a failed remove hook it stays recorded. The other modules
   continue.
 - It cannot run `mp install`, `mp upgrade`, `mp remove`, `mp hold` or `mp unhold`, because its own run holds the lock
   (D14).
@@ -83,8 +82,8 @@ main "$@"
   `mp install --force` does, because the new version counts as installed by then. For any other strategy, the next
   `mp upgrade` does.
 - They do not run when APT or the Update Manager upgrades a package without `mp`.
-- `post-install.sh` of a `STRATEGY=archive` module may change the files in `MP_INSTALL_DIR/<id>`, and append to the menu
-  entry `mp-<id>.desktop` what `module.conf` has no key for, such as `MimeType`. Every upgrade writes both again before
+- `post-install.sh` of a module with an install folder may change the files in `MP_INSTALL_DIR/<id>`, and append to the
+  menu entry `mp-<id>.desktop` what `module.conf` has no key for, such as `MimeType`. Every upgrade writes both again before
   the hook runs. The folder of the entry is `mp_applications_dir` in `lib/core/paths.sh`.
 
 ```bash
@@ -92,6 +91,42 @@ if [[ "$MP_ACTION" == "install" ]]; then
     set_root_password "$ANSWER_ROOT_PASSWORD"
 fi
 ```
+
+## Commands and menu entry
+
+A hook does not create links or menu entries. It creates the file, such as a wrapper, in `MP_INSTALL_DIR/<id>`, and
+`BIN` or `DESKTOP_EXEC` in `module.conf` names it (see [`schema.md`](schema.md#commands-and-menu-entry)). `mp` creates
+the link before `post-install.sh`, and checks afterwards that the file exists. A hook that needs the program calls it
+by its path in the install folder.
+
+## Files outside the install folder
+
+A hook that creates a file anywhere else calls `mp_record_file <path>` first. Then `mp` deletes the file when the module
+fails, also after Ctrl-C, and in `mp remove`. It works in `pre-install.sh` and `post-install.sh`, for every strategy.
+
+```bash
+#!/usr/bin/env bash
+# pre-install.sh
+set -euo pipefail
+
+source "$MP_LIB/core/hook-api.sh"
+
+# The user's own file stays, and the installation goes on.
+if mp_record_file /etc/default/google-chrome; then
+    printf 'repo_add_once="false"\n' | sudo tee "$MP_SYSTEM_ROOT/etc/default/google-chrome" >/dev/null
+fi
+```
+
+| Status | Meaning |
+|---|---|
+| 0 | Nothing is there, or the file of this module from an earlier time: write it |
+| 1 | Something is there that `mp` did not create for this module. `mp` warns, and the hook must not change it (D150). For a file that the module needs, call the function without `if`: the hook then ends, and the module fails |
+| 2 | The call is not valid, such as a relative path, a folder, or a call in another hook |
+
+- Give a system path without `MP_SYSTEM_ROOT`, and write to the path with it. A path in the home folder has none.
+- Write the file again every time, so that an upgrade brings corrections. Changes of the user in it are lost.
+- After a failed upgrade, a file that existed before keeps what the hook wrote.
+- A plain `mp remove` deletes the file. Do not record data or settings that the user wants to keep.
 
 ## Remove hooks
 
@@ -161,7 +196,7 @@ printf 'The port was %s\n' "$HOOK_OLD_PORT"
 
 ## How it works
 
-This part is for contributors. The code is in `lib/core/hooks.sh` and `lib/core/hook-api.sh`.
+This part is for contributors. The code is in `lib/core/hooks.sh`, `lib/core/hook-api.sh` and `lib/core/files.sh`.
 
 ```text
 pre-install.sh --mp_set, descriptor 3--> mp (array in memory) --HOOK_<NAME>--> post-install.sh
@@ -169,3 +204,6 @@ pre-install.sh --mp_set, descriptor 3--> mp (array in memory) --HOOK_<NAME>--> p
 
 `hook_run --vars` opens descriptor 3 on a pipe and adds what arrives to the module's environment (D57). The values are
 data: never evaluated and never logged. Without `--vars` the descriptor is closed.
+
+`mp_record_file` does not use the descriptor: after Ctrl-C, `mp` exits before it stores what a hook sent. The function
+appends the path to `.files/written` in `MP_WORK_DIR`, which the undo reads (D151).

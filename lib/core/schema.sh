@@ -12,7 +12,7 @@ readonly __MP_CORE_SCHEMA_LOADED=1
 
 # Valid SOURCE and STRATEGY values, in display order.
 declare -gra SCHEMA_SOURCES=(native ppa apt github gitlab external pypi git)
-declare -gra SCHEMA_STRATEGIES=(package deb archive binary pipx git script)
+declare -gra SCHEMA_STRATEGIES=(package deb archive binary pipx git)
 
 declare -gra __SCHEMA_COMMON_KEYS=(
     NAME DESCRIPTION CATEGORY TAG VENDOR HOMEPAGE ALIAS CLI SOURCE STRATEGY PURGE_PATH
@@ -52,7 +52,11 @@ declare -grA __SCHEMA_SOURCE_REPEATABLE=(
     [git]=""
 )
 
-# Space-separated key lists per strategy; "*" in the sources list means any source.
+# Keys of every strategy with an install folder: its commands and its menu entry (D149).
+readonly __SCHEMA_ENTRY_KEYS="BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS DESKTOP_TERMINAL"
+readonly __SCHEMA_ENTRY_REPEATABLE="BIN DESKTOP_ARG"
+
+# Space-separated lists per strategy: its valid sources, and its keys.
 declare -grA __SCHEMA_STRATEGY_SOURCES=(
     [package]="native ppa apt"
     [deb]="github gitlab external"
@@ -60,39 +64,30 @@ declare -grA __SCHEMA_STRATEGY_SOURCES=(
     [binary]="github gitlab external"
     [pipx]="pypi github"
     [git]="git"
-    [script]="*"
 )
 declare -grA __SCHEMA_STRATEGY_KEYS=(
     [package]=""
     [deb]="DEB_PACKAGE"
-    [archive]="ARCHIVE_ROOT BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS KEEP_PATH UPGRADE_WHILE_RUNNING"
-    [binary]="BIN_NAME"
+    [archive]="ARCHIVE_ROOT $__SCHEMA_ENTRY_KEYS KEEP_PATH UPGRADE_WHILE_RUNNING"
+    [binary]="$__SCHEMA_ENTRY_KEYS"
     [pipx]="PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON"
-    [git]=""
-    [script]=""
+    [git]="$__SCHEMA_ENTRY_KEYS"
 )
 declare -grA __SCHEMA_STRATEGY_REQUIRED=(
     [package]=""
     [deb]="DEB_PACKAGE"
     [archive]=""
-    [binary]="BIN_NAME"
+    [binary]="BIN"
     [pipx]="PIPX_PACKAGE"
     [git]=""
-    [script]=""
 )
 declare -grA __SCHEMA_STRATEGY_REPEATABLE=(
     [package]=""
     [deb]=""
-    [archive]="BIN DESKTOP_ARG KEEP_PATH"
-    [binary]=""
+    [archive]="$__SCHEMA_ENTRY_REPEATABLE KEEP_PATH"
+    [binary]="$__SCHEMA_ENTRY_REPEATABLE"
     [pipx]="PIPX_INJECT"
-    [git]=""
-    [script]=""
-)
-
-# Keys of a source that a strategy cannot use. The only download of a binary is the program itself (D131).
-declare -grA __SCHEMA_STRATEGY_REFUSED=(
-    [binary]="ASSET_EXTRA"
+    [git]="$__SCHEMA_ENTRY_REPEATABLE"
 )
 
 # Valid RESOLVER values of SOURCE=external, in display order.
@@ -153,7 +148,6 @@ schema_keys() {
     local source="$1"
     local strategy="$2"
     local -a words
-    local key
 
     SCHEMA_ALLOWED=()
     SCHEMA_REPEATABLE=()
@@ -165,7 +159,7 @@ schema_keys() {
 
     read -r -a words <<< "${__SCHEMA_STRATEGY_SOURCES[$strategy]}"
 
-    if [[ "${words[0]}" != "*" ]] && ! __schema_contains "$source" "${words[@]}"; then
+    if ! __schema_contains "$source" "${words[@]}"; then
         return 1
     fi
 
@@ -183,28 +177,37 @@ schema_keys() {
     read -r -a words <<< \
         "${__SCHEMA_SOURCE_REQUIRED[$source]} ${__SCHEMA_STRATEGY_REQUIRED[$strategy]}"
     SCHEMA_REQUIRED+=("${words[@]}")
-
-    read -r -a words <<< "${__SCHEMA_STRATEGY_REFUSED[$strategy]:-}"
-
-    for key in "${words[@]}"; do
-        __schema_drop SCHEMA_ALLOWED "$key"
-        __schema_drop SCHEMA_REPEATABLE "$key"
-    done
 }
 
 ##
-# schema_bin_name_problem <name>
+# schema_bin_program <bin>
 #
-# Checks BIN_NAME, which becomes a file in the install folder and a link in the bin folder: a path would put them
-# somewhere else.
+# Finds the program of STRATEGY=binary: the path in the first BIN names the downloaded file (D155).
 #
 # Parameters:
-#   name    BIN_NAME value, with the placeholders replaced.
+#   bin    BIN values, newline-joined.
+#
+# Output:
+#   Prints the path, without the link name.
+#
+schema_bin_program() {
+    local first="${1%%$'\n'*}"
+
+    printf '%s\n' "${first%%:*}"
+}
+
+##
+# schema_bin_program_problem <name>
+#
+# Checks the name of the program of STRATEGY=binary: a path would put the downloaded file somewhere else.
+#
+# Parameters:
+#   name    What schema_bin_program found, with the placeholders replaced.
 #
 # Output:
 #   Prints the problem, or nothing when the name is valid.
 #
-schema_bin_name_problem() {
+schema_bin_program_problem() {
     local LC_ALL=C
 
     if [[ ! "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
@@ -339,22 +342,6 @@ __schema_contains() {
     done
 
     return 1
-}
-
-# Removes a key from the array named by $1.
-# shellcheck disable=SC2178 # list_ref is a nameref
-__schema_drop() {
-    local -n list_ref="$1"
-
-    local _index
-
-    for _index in "${!list_ref[@]}"; do
-        if [[ "${list_ref[_index]}" == "$2" ]]; then
-            unset 'list_ref[_index]'
-        fi
-    done
-
-    list_ref=("${list_ref[@]}")
 }
 
 # Appends a key to the array named by $1 unless the set named by $2 already holds it.

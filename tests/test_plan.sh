@@ -463,7 +463,7 @@ test_a_binary_with_a_conflict_or_a_hold() {
     __copy_catalog questions
     mkdir -p -- "$MP_MODULES/yq" "$MP_INSTALL_DIR/yq"
     printf '%s\n' NAME=yq DESCRIPTION=x CATEGORY=dev SOURCE=github STRATEGY=binary REPOSITORY=o/yq ASSET=yq_amd64 \
-        BIN_NAME=yq > "$MP_MODULES/yq/module.conf"
+        BIN=yq > "$MP_MODULES/yq/module.conf"
 
     mp_run plan yq --porcelain
     assert_status 1

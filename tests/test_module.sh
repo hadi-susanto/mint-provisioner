@@ -171,13 +171,13 @@ test_load_reports_key_not_valid_for_the_pair() {
     __setup
     local -A config
 
-    __valid_module htop $'ASSET="htop-*.deb"\nBIN_NAME=htop\n'
+    __valid_module htop $'ASSET="htop-*.deb"\nBIN=htop\n'
 
     run_cmd module_load htop config
 
     assert_status 1
     assert_contains "$RUN_STDERR" "[ERR ] [htop] module.conf: key ASSET is not valid with SOURCE=native STRATEGY=package (allowed: NAME, DESCRIPTION, CATEGORY, TAG, VENDOR, HOMEPAGE, ALIAS, CLI, SOURCE, STRATEGY, PURGE_PATH, PACKAGE)"
-    assert_contains "$RUN_STDERR" "[ERR ] [htop] module.conf: key BIN_NAME is not valid with SOURCE=native STRATEGY=package"
+    assert_contains "$RUN_STDERR" "[ERR ] [htop] module.conf: key BIN is not valid with SOURCE=native STRATEGY=package"
     assert_not_contains "$RUN_STDERR" "module.conf:7"
 }
 
@@ -185,12 +185,12 @@ test_load_reports_repeated_key_outside_its_pair() {
     __setup
     local -A config
 
-    __write_module tool $'NAME=tool\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=binary\nREPOSITORY=o/r\nASSET=a\nBIN_NAME=t\nPACKAGE=x\nPACKAGE=y\n'
+    __write_module tool $'NAME=tool\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=binary\nREPOSITORY=o/r\nASSET=a\nBIN=t\nPACKAGE=x\nPACKAGE=y\n'
 
     __assert_invalid tool "[tool] module.conf: key PACKAGE is not valid with SOURCE=github STRATEGY=binary"
 
-    __write_module tool2 $'NAME=tool2\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=script\nBIN=a\nBIN=b\n'
-    __assert_invalid tool2 "key BIN is not valid with SOURCE=pypi STRATEGY=script"
+    __write_module tool2 $'NAME=tool2\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=pipx\nPIPX_PACKAGE=t\nBIN=a\nBIN=b\n'
+    __assert_invalid tool2 "key BIN is not valid with SOURCE=pypi STRATEGY=pipx"
 
     __write_module tool3 $'NAME=tool3\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=pipx\nREPOSITORY=o/r\nASSET=a\nPIPX_PACKAGE=t\nBIN=a\n'
     __assert_invalid tool3 "key BIN is not valid with SOURCE=github STRATEGY=pipx"
@@ -246,19 +246,41 @@ test_load_checks_the_name_of_a_binary() {
     local lines=$'NAME=tool\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=binary\nREPOSITORY=o/r\nASSET=a\n'
 
     for name in bin/yq ../yq .. .yq -yq "y q"; do
-        __write_module tool "${lines}BIN_NAME=\"$name\""$'\n'
-        __assert_invalid tool "[tool] module.conf: BIN_NAME must be a file name"
+        __write_module tool "${lines}BIN=\"$name\""$'\n'
+        __assert_invalid tool "[tool] module.conf: the program BIN=$name must be a file name"
     done
 
     # The answer decides about the last one, so binary_check_install checks it.
     for name in yq kubectl-convert g++ yq_4.1 "{CHANNEL}"; do
-        __write_module tool "${lines}BIN_NAME=\"$name\""$'\n'
+        __write_module tool "${lines}BIN=\"$name\""$'\n'
         run_cmd module_load tool config
         assert_status 0
     done
 
-    __write_module tool "${lines}BIN_NAME=yq"$'\nASSET_EXTRA=x\n'
-    __assert_invalid tool "[tool] module.conf: key ASSET_EXTRA is not valid with SOURCE=github STRATEGY=binary"
+    # Only the first one is the program, and its link may have another name.
+    __write_module tool "${lines}"$'BIN=yq:yq4\nBIN=lib/wrapper\n'
+    run_cmd module_load tool config
+    assert_status 0
+
+    __write_module tool "$lines"
+    __assert_invalid tool "[tool] module.conf: missing required key BIN"
+
+    # For post-install.sh (D147).
+    __write_module tool "${lines}BIN=yq"$'\nASSET_EXTRA=x\n'
+    run_cmd module_load tool config
+    assert_status 0
+
+    __write_module tool "${lines}BIN=yq"$'\nDESKTOP_EXEC=yq\nDESKTOP_TERMINAL=1\n'
+    run_cmd module_load tool config
+    assert_status 0
+
+    for name in 0 true "{CHANNEL}"; do
+        __write_module tool "${lines}BIN=yq"$'\nDESKTOP_TERMINAL='"$name"$'\n'
+        __assert_invalid tool "[tool] module.conf: DESKTOP_TERMINAL must be 1"
+    done
+
+    __write_module tool "${lines/STRATEGY=binary/STRATEGY=script}"
+    __assert_invalid tool "[tool] module.conf: unknown STRATEGY script (valid: package, deb, archive, binary, pipx, git)"
 }
 
 # Writes a module with a repository and loads it: __load_repository <source> <repository>
@@ -270,7 +292,7 @@ SOURCE=$1
 STRATEGY=binary
 REPOSITORY=\"$2\"
 ASSET=a
-BIN_NAME=t
+BIN=t
 "
     run_cmd module_load tool config
 }

@@ -354,6 +354,27 @@ __tree_check_owner() {
     fi
 }
 
+##
+# tree_is_inside <folder> <path>
+#
+# Checks that a path in a folder stays in it, also through the links that an archive may hold (D137).
+#
+# Parameters:
+#   folder    Folder that exists.
+#   path      Path relative to it, which need not exist.
+#
+# Returns:
+#   1 when it does not.
+#
+tree_is_inside() {
+    local folder
+    local resolved
+
+    folder="$(realpath -e -- "$1")" && resolved="$(realpath -m -- "$1/$2")" || return 1
+
+    [[ "$resolved/" == "$folder"/* ]]
+}
+
 # Whether something has this path, also a link to nothing.
 __tree_exists() {
     [[ -e "$1" || -L "$1" ]]

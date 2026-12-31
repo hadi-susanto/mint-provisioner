@@ -144,8 +144,9 @@ main() {
 
     trap 'source_cleanup; hook_cleanup' EXIT
 
-    # Without this trap, Bash goes on with the next module when a program turns Ctrl-C into a normal exit status.
-    trap 'exit 130' INT
+    # Without this trap, Bash goes on with the next module when a program turns Ctrl-C into a normal exit status. It
+    # ignores further signals first: one that arrives before the EXIT trap starts would end mp without a cleanup.
+    trap 'trap "" INT; exit 130' INT
 
     # Their problems are logged already.
     for module_id in "${invalid[@]}"; do
