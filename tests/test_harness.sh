@@ -119,6 +119,16 @@ test_newest_matching_reply_wins() {
     assert_eq "new" "$RUN_STDOUT"
 }
 
+test_the_architecture_has_a_default_reply() {
+    run_cmd dpkg --print-architecture
+    assert_status 0
+    assert_eq amd64 "$RUN_STDOUT"
+
+    mock_reply dpkg 0 --args "--print-architecture" --stdout $'arm64\n'
+    run_cmd dpkg --print-architecture
+    assert_eq arm64 "$RUN_STDOUT"
+}
+
 test_mock_download_writes_the_file() {
     printf 'a\0b\n' > file
     mkdir dl

@@ -2,11 +2,12 @@
 
 A hook is a script that a module ships next to its `module.conf`, for what a strategy cannot do. Most modules need none.
 
-**Status:** the hooks of the table run. `resolve.sh` and the hooks of `STRATEGY=script` follow in 04.
+**Status:** the hooks of the table run. The hooks of `STRATEGY=script` follow in 04b.
 
 | Hook | Runs | Purpose |
 |---|---|---|
 | `installed.sh` | Whenever `mp` checks whether the module is installed | Exit 0 when it is installed, 1 when it is not; replaces the default check. Gets no answers (D74) |
+| `resolve.sh` | For `SOURCE=external` without `RESOLVER`, whenever `mp` looks for the latest version | Print the version, URL and checksum of the latest release; see [below](#resolvesh). Gets no answers |
 | `choices.sh` | To list the choices of a question | See [`questions.md`](questions.md#choicessh) |
 | `pre-install.sh` | In `mp install`, before the PPA or repository is added; in `mp upgrade`, before the packages are upgraded; in both, after the files are downloaded | Prepare the system, such as answering a `debconf` question in advance |
 | `post-install.sh` | In `mp install` and `mp upgrade`, after the packages or files are installed or upgraded | Extra steps |
@@ -25,7 +26,7 @@ sudo usermod -aG docker "$USER"
 - A hook is its own Bash process and starts with `set -euo pipefail`. It cannot change `mp` or another hook.
 - It never prompts: its stdin is empty. Ask with [`questions.json`](questions.md) instead.
 - It runs as the user. `sudo` in the install and remove hooks does not ask for the password: a module with such a hook
-  makes `mp` start `sudo` before the first change (D102). `installed.sh` and `choices.sh` never use it.
+  makes `mp` start `sudo` before the first change (D102). `installed.sh`, `choices.sh` and `resolve.sh` never use it.
 - An exit status other than 0 fails the module. After a failed install hook its repository, or its old files, links
   and menu entry, are put back and it is not recorded; after a failed remove hook it stays recorded. The other modules
   continue.
@@ -33,6 +34,43 @@ sudo usermod -aG docker "$USER"
   (D14).
 - A program that it leaves running must close its output and descriptor 3, or `mp` waits for it:
   `my-daemon </dev/null >/dev/null 2>&1 3>&- &`.
+
+## `resolve.sh`
+
+Finds the latest release of a vendor that no `SOURCE` and no `RESOLVER` covers (see [`schema.md`](schema.md#external)).
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+source "$MP_LIB/fetch/http.sh"
+
+main() {
+    local version
+    local checksum
+    local url
+
+    http_get https://dl.k8s.io/release/stable.txt version || return 1
+    url="https://dl.k8s.io/release/$version/bin/linux/$MP_ARCH/kubectl"
+    http_get "$url.sha256" checksum || return 1
+    printf 'VERSION=%s\nURL=%s\nSHA256=%s\n' "${version#v}" "$url" "$checksum"
+}
+
+main "$@"
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `VERSION` | yes | Letters, digits, `.`, `_`, `+`, `~` and `-`, starting with a letter or digit |
+| `URL` | yes | `https://` address of the file, whose last part becomes the file name. It must name the file of exactly this version, not a "latest" address: that file could change before the download |
+| `SHA256` or `SHA512` | | The checksum. Without one, `mp` warns and does not verify the file |
+
+- Stdout holds only these lines, in the format of `module.conf`. Messages go to stderr.
+- **It only reads.** It runs in `mp outdated`, `mp upgrade` and `mp info`, and in `mp install` before the confirmation, so
+  it writes nothing outside `MP_WORK_DIR`.
+- When there is no file for `MP_ARCH`, it says so on stderr and fails.
+- It is stopped after 60 seconds.
+- The contract tests run it with the replies in `tests/fixtures/resolve/<id>.conf`.
 
 ## Install hooks in an upgrade
 
@@ -83,10 +121,11 @@ Every path is absolute.
 | Variable | Value |
 |---|---|
 | `MP_ID` | Module ID |
-| `MP_ACTION` | `install` (also for a reinstall), `upgrade`, `remove`, `detect` in `installed.sh`, `choices` in `choices.sh` |
+| `MP_ACTION` | `install` (also for a reinstall), `upgrade`, `remove`, `detect` in `installed.sh`, `choices` in `choices.sh`, `resolve` in `resolve.sh` |
 | `MP_PURGE` | `0`; `1` only in the remove hooks, with `--purge` |
 | `MP_VERSION` | In the install hooks, the version of the downloaded release; empty for a module without a download |
 | `MP_DOWNLOAD_DIR` | In the install hooks, the folder with the downloaded files, `ASSET_EXTRA` included; empty for a module without a download. `mp` deletes it at the end |
+| `MP_ARCH` | Architecture of the system as `dpkg` names it, such as `amd64` or `arm64` |
 | `MP_LIB` | The libraries of `mp` |
 | `MP_MODULE_DIR` | The module's folder, for files it ships |
 | `MP_WORK_DIR` | A private temporary folder and the current directory of the hook; `mp` deletes it at the end |
@@ -116,7 +155,7 @@ printf 'The port was %s\n' "$HOOK_OLD_PORT"
 
 - The last value of a name wins.
 - Call it in the hook itself, not inside `sudo bash -c`, because `sudo` closes the descriptor it uses.
-- It is an error in `installed.sh` and `choices.sh`, which have no later hook.
+- It is an error in `installed.sh`, `choices.sh` and `resolve.sh`, which have no later hook.
 
 **Files:** every hook of the module starts in the same `MP_WORK_DIR`.
 

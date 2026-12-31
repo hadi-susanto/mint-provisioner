@@ -21,9 +21,10 @@ source "$MP_LIB/core/hooks.sh"
 # Seconds choices.sh may take.
 readonly __QUESTIONS_CHOICES_TIMEOUT=10
 
-# Common module.conf keys that commands show or use before any answer is known, so they hold no placeholder.
+# Keys of module.conf that commands show or use before any answer is known, so they hold no placeholder. PRODUCT is one:
+# a version check runs without the answers.
 declare -gra __QUESTIONS_PLAIN_KEYS=(
-    NAME DESCRIPTION CATEGORY TAG VENDOR HOMEPAGE ALIAS CLI SOURCE STRATEGY
+    NAME DESCRIPTION CATEGORY TAG VENDOR HOMEPAGE ALIAS CLI SOURCE STRATEGY PRODUCT
 )
 
 # Keys that may hold the reserved placeholder {VERSION}.

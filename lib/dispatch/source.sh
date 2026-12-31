@@ -13,6 +13,8 @@ readonly __MP_DISPATCH_SOURCE_LOADED=1
 # shellcheck source=/dev/null
 source "$MP_LIB/core/color.sh"
 # shellcheck source=/dev/null
+source "$MP_LIB/core/hooks.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/core/lock.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
@@ -38,6 +40,12 @@ source "$MP_LIB/fetch/http.sh"
 source "$MP_LIB/pkg/apt.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/pkg/dpkg.sh"
+# shellcheck source=lib/vendor/hashicorp.sh
+source "$MP_LIB/vendor/hashicorp.sh"
+# shellcheck source=lib/vendor/jetbrains.sh
+source "$MP_LIB/vendor/jetbrains.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/vendor/resolve-hook.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/dispatch/strategy.sh"
 # shellcheck source=lib/dispatch/detect.sh
@@ -87,7 +95,7 @@ declare -g __SOURCE_WARNED=0
 #
 source_check() {
     case "$2" in
-        native | ppa | apt | github | gitlab) ;;
+        native | ppa | apt | github | gitlab | external) ;;
         *)
             log_error "[$1] source $2 is not supported yet"
 
@@ -175,6 +183,13 @@ source_find_states() {
 
         case "${MODULE_SOURCE[$module_id]}" in
             native | ppa | apt) _apt+=("$module_id") ;;
+            external)
+                if __source_prepare_hook "$module_id"; then
+                    _network+=("$module_id")
+                else
+                    SOURCE_STATE[$module_id]=error
+                fi
+                ;;
             *) _network+=("$module_id") ;;
         esac
     done
@@ -201,8 +216,8 @@ source_find_states() {
 #
 # Finds the latest version of a module whose source needs the network. Not for native, ppa and apt:
 # source_find_states looks those up together with __source_compare_apt, because one apt-cache call for all packages is
-# much faster than one for each module (D113). It runs in a worker, so it must not call hook_env. A later source is one
-# more line here.
+# much faster than one for each module (D113). It runs in a worker, whose folders of hook_env nobody deletes, so
+# source_find_states calls hook_env before. A later source is one more line here.
 #
 # Parameters:
 #   id               Module ID, for errors.
@@ -220,7 +235,7 @@ source_latest() {
     local -n registry_ref="$3"
     local -n result_ref="$4"
 
-    local -A latest_release
+    local -A latest_release=()
     local found_version=""
     local _status=0
 
@@ -232,6 +247,10 @@ source_latest() {
             ;;
         gitlab)
             gitlab_latest_release "${config_ref[REPOSITORY]}" latest_release || _status=1
+            found_version="${latest_release[VERSION]:-}"
+            ;;
+        external)
+            __source_find_external "$module_id" "$2" latest_release || _status=1
             found_version="${latest_release[VERSION]:-}"
             ;;
         *)
@@ -279,10 +298,12 @@ source_has_files() {
 # Results (library-owned; callers must not modify them):
 #   SOURCE_RELEASE    Keyed by <id>.<KEY>. The entries of this module are replaced; it has none for an APT source and
 #                     after a failure. The keys are:
-#                       VERSION                                The version.
-#                       URL, FILE, SHA256                      The asset for the architecture of the system (D125), its
-#                                                              file name, and its checksum or nothing.
-#                       EXTRA_URL, EXTRA_FILE, EXTRA_SHA256    The same for further files, newline-joined in one order.
+#                       VERSION                                  The version.
+#                       URL, FILE, CHECKSUM                      The asset for the architecture of the system (D125),
+#                                                                its file name, and its SHA256 or SHA512 checksum or
+#                                                                nothing.
+#                       EXTRA_URL, EXTRA_FILE, EXTRA_CHECKSUM    The same for further files, newline-joined in one
+#                                                                order.
 #
 # Returns:
 #   1 when the version or a file cannot be found, there is none for this architecture, or it cannot be installed
@@ -300,7 +321,7 @@ source_resolve() {
     local _key
     local _found=1
 
-    for _key in VERSION URL FILE SHA256 EXTRA_URL EXTRA_FILE EXTRA_SHA256; do
+    for _key in VERSION URL FILE CHECKSUM EXTRA_URL EXTRA_FILE EXTRA_CHECKSUM; do
         unset 'SOURCE_RELEASE[$module_id.$_key]'
     done
 
@@ -310,6 +331,13 @@ source_resolve() {
 
     source_check "$module_id" "${config_ref[SOURCE]}" || return 1
     download_require "$module_id" || return 1
+
+    if [[ "${config_ref[SOURCE]}" == "external" ]]; then
+        __source_resolve_external "$module_id" "$2"
+
+        return $?
+    fi
+
     __source_find_keys "$module_id" "$2" resolve_asset resolve_sums || return 1
 
     # mp install shows nothing else until the plan, and a slow server takes a while.
@@ -364,14 +392,14 @@ source_download() {
 
     _urls=("${SOURCE_RELEASE[$module_id.URL]}")
     _files=("${SOURCE_RELEASE[$module_id.FILE]}")
-    _sums=("${SOURCE_RELEASE[$module_id.SHA256]}")
+    _sums=("${SOURCE_RELEASE[$module_id.CHECKSUM]}")
 
     if [[ -n "${SOURCE_RELEASE[$module_id.EXTRA_URL]:-}" ]]; then
         mapfile -t _more <<< "${SOURCE_RELEASE[$module_id.EXTRA_URL]}"
         _urls+=("${_more[@]}")
         mapfile -t _more <<< "${SOURCE_RELEASE[$module_id.EXTRA_FILE]}"
         _files+=("${_more[@]}")
-        mapfile -t _more <<< "${SOURCE_RELEASE[$module_id.EXTRA_SHA256]}"
+        mapfile -t _more <<< "${SOURCE_RELEASE[$module_id.EXTRA_CHECKSUM]}"
         _sums+=("${_more[@]}")
     fi
 
@@ -529,6 +557,19 @@ source_explain_missing() {
 
     if (( _status == 0 )); then
         text_ref="was not installed by mp; 'mp install --force $module_id' installs it with mp"
+    fi
+}
+
+# Creates the folder in which the resolve.sh of a module runs in a worker, so that hook_cleanup of this shell deletes
+# it. Returns 1 when that fails (logged).
+# shellcheck disable=SC2034 # filled through a nameref, and not needed here
+__source_prepare_hook() {
+    local module_id="$1"
+
+    local -A hook_folder_env
+
+    if hook_exists "$module_id" resolve.sh; then
+        hook_env "$module_id" resolve hook_folder_env || return 1
     fi
 }
 
@@ -913,6 +954,154 @@ __source_find_keys() {
 }
 
 ##
+# __source_find_external <id> <config_name> <release_name>
+#
+# Finds the latest release of a SOURCE=external module, with its RESOLVER or its resolve.sh, and checks what they found.
+# A new resolver is a library, a value in schema.sh and one line here.
+#
+# Parameters:
+#   id              Module ID, for errors.
+#   config_name     Associative array filled by module_load.
+#   release_name    Associative array to fill, reset first: VERSION, URL, and at most one of SHA256, SHA512 and
+#                   SUMS_URL.
+#
+# Returns:
+#   1 when the release cannot be found, or a value is not valid (logged).
+#
+# shellcheck disable=SC2178 # config_ref is a nameref
+__source_find_external() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local _release_name="$3"
+
+    local source_architecture
+
+    system_architecture source_architecture || return 1
+
+    case "${config_ref[RESOLVER]:-}" in
+        jetbrains)
+            jetbrains_latest_release "$module_id" "${config_ref[PRODUCT]}" "$source_architecture" \
+                "$_release_name" || return 1
+            ;;
+        hashicorp)
+            hashicorp_latest_release "$module_id" "${config_ref[PRODUCT]}" "$source_architecture" \
+                "$_release_name" || return 1
+            ;;
+        *) resolve_hook_latest_release "$module_id" "$_release_name" || return 1 ;;
+    esac
+
+    __source_check_external "$module_id" "$_release_name"
+}
+
+# Checks the values of a release that __source_find_external found: __source_check_external <id> <release_name>. Returns
+# 1 when one is not valid (logged).
+# shellcheck disable=SC2178 # release_ref is a nameref
+__source_check_external() {
+    local module_id="$1"
+    local -n release_ref="$2"
+
+    local LC_ALL=C
+    local _key
+    local _digits
+
+    # It becomes a folder in the cache.
+    if [[ ! "${release_ref[VERSION]}" =~ ^[A-Za-z0-9][A-Za-z0-9._+~-]*$ ]]; then
+        log_error "[$module_id] the latest release has a VERSION that is not valid"
+
+        return 1
+    fi
+
+    for _key in URL SUMS_URL; do
+        if [[ -n "${release_ref[$_key]:-}" && ! "${release_ref[$_key]}" =~ ^https://[^[:space:][:cntrl:]]+$ ]]; then
+            log_error "[$module_id] the $_key of ${release_ref[VERSION]} is not a https:// address"
+
+            return 1
+        fi
+    done
+
+    for _key in SHA256 SHA512; do
+        _digits=64
+
+        if [[ "$_key" == "SHA512" ]]; then
+            _digits=128
+        fi
+
+        if [[ -n "${release_ref[$_key]:-}" && ! "${release_ref[$_key]}" =~ ^[0-9A-Fa-f]{$_digits}$ ]]; then
+            log_error "[$module_id] the $_key of ${release_ref[VERSION]} does not have $_digits hexadecimal digits"
+
+            return 1
+        fi
+    done
+}
+
+##
+# __source_resolve_external <id> <config_name>
+#
+# Does the work of source_resolve for SOURCE=external.
+#
+# Returns:
+#   1 when the release or its checksum cannot be found, or the strategy cannot install the file (logged).
+#
+# shellcheck disable=SC2178 # config_ref is a nameref
+__source_resolve_external() {
+    local module_id="$1"
+    local -n config_ref="$2"
+
+    local -A external_release=()
+    local external_file
+    local external_sum
+    local sums_text
+
+    log_info "[$module_id] looking up the latest release"
+
+    if ! __source_find_external "$module_id" "$2" external_release; then
+        log_error "[$module_id] cannot find the latest version"
+
+        return 1
+    fi
+
+    http_file_name "${external_release[URL]}" external_file
+
+    if ! __source_is_file_name "$external_file"; then
+        log_error "[$module_id] ${external_release[URL]} does not end in a file name"
+
+        return 1
+    fi
+
+    strategy_check_file "$module_id" "${config_ref[STRATEGY]}" "$external_file" || return 1
+    external_sum="${external_release[SHA256]:-${external_release[SHA512]:-}}"
+    external_sum="${external_sum,,}"
+
+    if [[ -n "${external_release[SUMS_URL]:-}" ]]; then
+        if ! http_get "${external_release[SUMS_URL]}" sums_text; then
+            log_error "[$module_id] cannot read the checksums in ${external_release[SUMS_URL]}"
+
+            return 1
+        fi
+
+        if ! checksum_from_sums "$sums_text" "$external_file" external_sum; then
+            log_error "[$module_id] ${external_release[SUMS_URL]} has no checksum of $external_file"
+
+            return 1
+        fi
+    fi
+
+    if [[ -z "$external_sum" ]]; then
+        log_warn "[$module_id] $external_file: no checksum published"
+    fi
+
+    SOURCE_RELEASE[$module_id.VERSION]="${external_release[VERSION]}"
+    SOURCE_RELEASE[$module_id.URL]="${external_release[URL]}"
+    SOURCE_RELEASE[$module_id.FILE]="$external_file"
+    SOURCE_RELEASE[$module_id.CHECKSUM]="$external_sum"
+}
+
+# Checks that a text from the network can be a file in the cache: __source_is_file_name <text>. Returns 1 when not.
+__source_is_file_name() {
+    [[ -n "$1" && "$1" != @(.|..) && "$1" != *[/[:cntrl:]]* ]]
+}
+
+##
 # __source_fill_files <id> <config_name> <release_name> <asset_key> <sums_key>
 #
 # Finds the assets of a release and their checksums, and fills SOURCE_RELEASE.
@@ -991,13 +1180,13 @@ __source_fill_files() {
     SOURCE_RELEASE[$module_id.VERSION]="${release_ref[VERSION]}"
     SOURCE_RELEASE[$module_id.URL]="${_urls[0]}"
     SOURCE_RELEASE[$module_id.FILE]="${_files[0]}"
-    SOURCE_RELEASE[$module_id.SHA256]="${_sums[0]}"
+    SOURCE_RELEASE[$module_id.CHECKSUM]="${_sums[0]}"
 
     if (( ${#_files[@]} > 1 )); then
         local IFS=$'\n'
         SOURCE_RELEASE[$module_id.EXTRA_URL]="${_urls[*]:1}"
         SOURCE_RELEASE[$module_id.EXTRA_FILE]="${_files[*]:1}"
-        SOURCE_RELEASE[$module_id.EXTRA_SHA256]="${_sums[*]:1}"
+        SOURCE_RELEASE[$module_id.EXTRA_CHECKSUM]="${_sums[*]:1}"
     fi
 }
 
@@ -1077,8 +1266,7 @@ __source_match_asset() {
         return 1
     fi
 
-    # It becomes a path in the cache.
-    if [[ "${match_ref[0]}" == @(.|..) || "${match_ref[0]}" == *[/[:cntrl:]]* ]]; then
+    if ! __source_is_file_name "${match_ref[0]}"; then
         log_error "[$module_id] the release ${release_ref[TAG]} has an asset whose name is not a file name"
         match_ref=()
 

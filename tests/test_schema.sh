@@ -51,7 +51,7 @@ test_download_strategies() {
     __assert_schema github binary "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 BIN_NAME" "" \
         "REPOSITORY ASSET BIN_NAME"
     __assert_schema external archive \
-        "RESOLVER PRODUCT_CODE RELEASE_TYPE PRODUCT ARCHIVE_ROOT BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS KEEP_PATH UPGRADE_WHILE_RUNNING" \
+        "RESOLVER PRODUCT ARCHIVE_ROOT BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS KEEP_PATH UPGRADE_WHILE_RUNNING" \
         "BIN DESKTOP_ARG KEEP_PATH" ""
 }
 
@@ -223,7 +223,7 @@ test_all_keys_lists_each_key_once_in_order() {
 
     schema_all_keys keys repeatable
 
-    assert_eq "$__COMMON PACKAGE PPA REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA RESOLVER PRODUCT_CODE RELEASE_TYPE PRODUCT REPOSITORY_URL BRANCH SHALLOW DEB_PACKAGE ARCHIVE_ROOT BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS KEEP_PATH UPGRADE_WHILE_RUNNING BIN_NAME PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON" "${keys[*]}"
+    assert_eq "$__COMMON PACKAGE PPA REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA RESOLVER PRODUCT REPOSITORY_URL BRANCH SHALLOW DEB_PACKAGE ARCHIVE_ROOT BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS KEEP_PATH UPGRADE_WHILE_RUNNING BIN_NAME PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON" "${keys[*]}"
     assert_eq "TAG ALIAS PURGE_PATH ASSET_EXTRA PACKAGE PIPX_INJECT BIN DESKTOP_ARG KEEP_PATH" "${repeatable[*]}"
 }
 
@@ -381,6 +381,17 @@ test_docs_match_the_schema_keys() {
         assert_eq "$(__schema_rows source_base)" "$(__doc_keys Strategies "$strategy")" \
             "strategy $strategy differs from docs/schema.md"
     done
+}
+
+test_a_resolver_must_have_a_product() {
+    use_lib core/schema.sh
+
+    assert_eq "" "$(schema_resolver_problem "" "")"
+    assert_eq "" "$(schema_resolver_problem jetbrains IIU)"
+    assert_eq "" "$(schema_resolver_problem hashicorp vault)"
+    assert_eq "unknown RESOLVER snap (valid: jetbrains, hashicorp)" "$(schema_resolver_problem snap vault)"
+    assert_eq "missing required key PRODUCT (every RESOLVER needs it)" "$(schema_resolver_problem jetbrains "")"
+    assert_eq "key PRODUCT is only valid with a RESOLVER" "$(schema_resolver_problem "" vault)"
 }
 
 run_tests

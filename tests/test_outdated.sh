@@ -247,4 +247,22 @@ test_number_of_jobs() {
     assert_status 2
 }
 
+test_an_external_module() {
+    __setup
+    mkdir -p -- "$MP_MODULES/ext" "$MP_INSTALL_DIR/ext"
+    printf '%s\n' NAME=Ext DESCRIPTION=x CATEGORY=dev SOURCE=external STRATEGY=archive > "$MP_MODULES/ext/module.conf"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nprintf "VERSION=2.0\\nURL=https://x/a\\n"\n' \
+        > "$MP_MODULES/ext/resolve.sh"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=external STRATEGY=archive \
+        "INSTALL_PATH=$MP_INSTALL_DIR/ext" > "$MP_STATE_DIR/registry/ext.conf"
+
+    mp_run outdated --porcelain
+
+    assert_status 0
+    assert_eq $'ext\t1.0\t2.0' "$RUN_STDOUT"
+    assert_eq "" "$RUN_STDERR"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+    assert_eq "" "$(find "$TMPDIR" -mindepth 1)" "work directories are deleted"
+}
+
 run_tests

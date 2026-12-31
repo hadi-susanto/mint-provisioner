@@ -19,6 +19,8 @@ source "$MP_LIB/core/paths.sh"
 source "$MP_LIB/core/registry.sh"
 # shellcheck source=lib/core/lock.sh
 source "$MP_LIB/core/lock.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/system.sh"
 
 # Work directory of each module that had one in this run, keyed by module ID.
 declare -gA __HOOKS_WORK_DIRS=()
@@ -48,13 +50,14 @@ hook_exists() {
 #
 # Parameters:
 #   id          Module ID.
-#   action      Value of MP_ACTION: install, upgrade, remove, choices or detect.
+#   action      Value of MP_ACTION: install, upgrade, remove, choices, detect or resolve.
 #   env_name    Associative array to fill, reset first. Every path in it is absolute. MP_VERSION and MP_DOWNLOAD_DIR
 #               are empty; the caller sets them after a download.
 #   --purge     Sets MP_PURGE to 1.
 #
 # Returns:
-#   1 when the ID is invalid, the registry entry is broken, or a directory is not known or cannot be created.
+#   1 when the ID is invalid, the registry entry is broken, the architecture is not known, or a directory is not known
+#     or cannot be created.
 #   2 when an option is unknown.
 #
 # shellcheck disable=SC2034 # env_ref fills the caller's array
@@ -65,6 +68,7 @@ hook_env() {
     shift 3
 
     local _purge=0
+    local hook_architecture
     local hook_install_dir
     local _bin_dir
 
@@ -95,6 +99,7 @@ hook_env() {
         return 1
     fi
 
+    system_architecture hook_architecture || return $?
     registry_install_dir "$module_id" hook_install_dir || return $?
     _bin_dir="$(mp_bin_dir)" || return $?
     __hook_make_work_dir "$module_id" || return $?
@@ -105,6 +110,7 @@ hook_env() {
         [MP_PURGE]="$_purge"
         [MP_VERSION]=""
         [MP_DOWNLOAD_DIR]=""
+        [MP_ARCH]="$hook_architecture"
         [MP_LIB]="$(__hook_absolute "$MP_LIB")"
         [MP_MODULE_DIR]="$(__hook_absolute "$MP_MODULES/$module_id")"
         [MP_WORK_DIR]="${__HOOKS_WORK_DIRS[$module_id]}"

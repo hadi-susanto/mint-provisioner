@@ -292,3 +292,127 @@ contract_questions() {
         return 1
     fi
 }
+
+##
+# contract_resolvers <catalog>
+#
+# Checks, for every valid module, that a SOURCE=external module has either a RESOLVER or a resolve.sh, and that no other
+# module has a resolve.sh. No hook runs.
+#
+# Returns:
+#   1 when a module breaks a rule.
+#
+contract_resolvers() {
+    local catalog="$1"
+    local -x MP_MODULES="$catalog/modules"
+    local -x MP_CATEGORIES="$catalog/categories"
+    local -a valid
+    # shellcheck disable=SC2034 # filled through a nameref
+    local -a invalid
+    local -A config
+    local module_id
+    local problem
+    local failed=0
+
+    use_lib core/module.sh core/hooks.sh
+    module_load_all valid invalid 2>/dev/null || return $?
+
+    for module_id in "${valid[@]}"; do
+        module_load "$module_id" config || return $?
+        problem=""
+
+        if hook_exists "$module_id" resolve.sh; then
+            if [[ "${config[SOURCE]}" != "external" ]]; then
+                problem="has a resolve.sh, but only SOURCE=external uses it"
+            elif [[ -n "${config[RESOLVER]:-}" ]]; then
+                problem="has a RESOLVER and a resolve.sh"
+            fi
+        elif [[ "${config[SOURCE]}" == "external" && -z "${config[RESOLVER]:-}" ]]; then
+            problem="needs a RESOLVER or a resolve.sh"
+        fi
+
+        if [[ -n "$problem" ]]; then
+            printf 'contract: modules/%s %s\n' "$module_id" "$problem" >&2
+            failed=1
+        fi
+    done
+
+    if (( failed )); then
+        return 1
+    fi
+}
+
+##
+# contract_resolve_hooks <catalog> <replies>
+#
+# Runs the resolve.sh of every module on amd64, with canned replies, and checks that source_resolve accepts what it
+# prints and that it writes nothing outside its work directory.
+#
+# Parameters:
+#   catalog    Catalog folder.
+#   replies    Folder with <id>.conf for each of these modules: one "<url> <file in fixtures/http>" line for each reply.
+#
+# Returns:
+#   1 when a hook breaks a rule or has no replies.
+#
+contract_resolve_hooks() {
+    local catalog="$1"
+    local replies="$2"
+    local -x MP_MODULES="$catalog/modules"
+    local -x MP_CATEGORIES="$catalog/categories"
+    local -a valid
+    # shellcheck disable=SC2034 # filled through a nameref
+    local -a invalid
+    # shellcheck disable=SC2034 # filled and read through namerefs
+    local -A config
+    local module_id
+    local url
+    local fixture
+    local before
+    local failed=0
+
+    use_lib dispatch/source.sh
+    module_load_all valid invalid 2>/dev/null || return $?
+
+    for module_id in "${valid[@]}"; do
+        hook_exists "$module_id" resolve.sh || continue
+
+        if [[ ! -f "$replies/$module_id.conf" ]]; then
+            printf 'contract: modules/%s has a resolve.sh, but no replies in tests/fixtures/resolve/%s.conf\n' \
+                "$module_id" "$module_id" >&2
+            failed=1
+            continue
+        fi
+
+        while read -r url fixture; do
+            mock_http "$url" 0 "$fixture"
+        done < "$replies/$module_id.conf"
+
+        module_load "$module_id" config || return $?
+        before="$(__contract_files "$catalog")"
+
+        if ! source_resolve "$module_id" config 2> "$SANDBOX/resolve.log"; then
+            cat -- "$SANDBOX/resolve.log" >&2
+            printf 'contract: modules/%s: resolve.sh finds no release that can be installed\n' "$module_id" >&2
+            failed=1
+        fi
+
+        if [[ "$(__contract_files "$catalog")" != "$before" ]]; then
+            printf 'contract: modules/%s: resolve.sh writes outside MP_WORK_DIR\n' "$module_id" >&2
+            failed=1
+        fi
+    done
+
+    hook_cleanup
+
+    if (( failed )); then
+        return 1
+    fi
+}
+
+# Lists the files that a resolve.sh must not touch, with size and time: __contract_files <catalog>
+__contract_files() {
+    find "$1" "$HOME" "$TMPDIR" "$MP_CONFIG_DIR" "$MP_STATE_DIR" "$MP_CACHE_DIR" "$MP_INSTALL_DIR" "$MP_BIN_DIR" \
+        "$MP_SYSTEM_ROOT" -name 'mp-*' -path "$TMPDIR/*" -prune -o -type f -printf '%p %s %T@\n' 2>/dev/null \
+        | LC_ALL=C sort
+}

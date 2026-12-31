@@ -965,4 +965,43 @@ test_a_reinstall_of_a_running_archive() {
     kill "$program_pid"
 }
 
+# Adds the module ext: an archive that its resolve.sh finds, with version 2.0 and a SHA512 checksum.
+__use_external() {
+    mkdir -p -- "$MP_MODULES/ext" "$SANDBOX/source/ext-2.0"
+    printf '%s\n' NAME=Ext DESCRIPTION=x CATEGORY=dev SOURCE=external STRATEGY=archive 'ARCHIVE_ROOT="*"' BIN=ext \
+        > "$MP_MODULES/ext/module.conf"
+    printf '#!/bin/sh\necho new\n' > "$SANDBOX/source/ext-2.0/ext"
+    tar -C "$SANDBOX/source" -czf "$SANDBOX/ext.tgz" ext-2.0
+    mock_download https://example.com/2.0/linux64 "$SANDBOX/ext.tgz"
+    __hook ext resolve.sh "printf '%s\n' VERSION=2.0 URL=https://example.com/2.0/linux64 \\
+    SHA512=$(sha512sum "$SANDBOX/ext.tgz" | cut -d' ' -f1)"
+}
+
+test_an_external_module_is_installed_as_the_user() {
+    __setup
+    __use_external
+
+    mp_run install ext -y
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "ext  OK      2.0"
+    assert_eq new "$("$MP_BIN_DIR/ext")"
+    assert_contains "$(cat -- "$REGISTRY/ext.conf")" 'SOURCE="external"'
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+    assert_eq "" "$(find "$TMPDIR" -mindepth 1)" "work directories are deleted"
+}
+
+test_a_failed_resolve_sh_installs_nothing() {
+    __setup
+    __use_external
+    __hook ext resolve.sh 'echo "no file for this system" >&2; exit 1'
+
+    mp_run install ext htop -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "no file for this system"
+    assert_contains "$RUN_STDERR" "[ext] resolve.sh failed with status 1"
+    __assert_untouched "failed resolve.sh"
+}
+
 run_tests

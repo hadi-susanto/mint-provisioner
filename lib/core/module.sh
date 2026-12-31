@@ -332,9 +332,10 @@ __module_check_keys() {
 # __module_check_values <id> <conf_name>
 #
 # Checks value formats: ALIAS, TAG, VENDOR and CATEGORY are IDs (D5), HOMEPAGE starts with https://, no value holds a
-# tab, CATEGORY has a category file, REPOSITORY is a path on GitHub or GitLab, REPO_COMPONENT fits REPO_SUITE, and
-# BIN_NAME is a file name. A suite or a BIN_NAME with a placeholder is checked by apt_repo_add or binary_check_install,
-# once the answers are known. REPOSITORY cannot have one: the latest version is looked up without the answers.
+# tab, CATEGORY has a category file, REPOSITORY is a path on GitHub or GitLab, REPO_COMPONENT fits REPO_SUITE, RESOLVER
+# is known and has a PRODUCT, and BIN_NAME is a file name. A suite or a BIN_NAME with a placeholder is checked by
+# apt_repo_add or binary_check_install, once the answers are known. REPOSITORY cannot have one: the latest version is
+# looked up without the answers.
 #
 # Returns:
 #   1 when any value is wrong (logged).
@@ -394,6 +395,15 @@ __module_check_values() {
 
     if [[ -n "${config_ref[REPO_SUITE]+set}" && "${config_ref[REPO_SUITE]}" != *"{"* ]]; then
         _problem="$(schema_component_problem "${config_ref[REPO_SUITE]}" "${config_ref[REPO_COMPONENT]:-}")"
+
+        if [[ -n "$_problem" ]]; then
+            log_error "[$module_id] module.conf: $_problem"
+            _failed=1
+        fi
+    fi
+
+    if [[ "${config_ref[SOURCE]}" == "external" ]]; then
+        _problem="$(schema_resolver_problem "${config_ref[RESOLVER]:-}" "${config_ref[PRODUCT]:-}")"
 
         if [[ -n "$_problem" ]]; then
             log_error "[$module_id] module.conf: $_problem"

@@ -515,4 +515,24 @@ test_a_module_exists_with_its_module_conf() {
     assert_eq "" "$RUN_STDERR"
 }
 
+test_load_checks_the_resolver() {
+    __setup
+    local -A config
+    local lines=$'NAME=ide\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=external\nSTRATEGY=archive\n'
+
+    __write_module ide "${lines}"$'RESOLVER=jetbrains\nPRODUCT=IIU\n'
+    run_cmd module_load ide config
+    assert_status 0
+
+    # A resolve.sh finds the release then; the contract tests check that there is one.
+    __write_module ide "$lines"
+    run_cmd module_load ide config
+    assert_status 0
+
+    __write_module ide "${lines}"$'RESOLVER=jetbrains\n'
+    __assert_invalid ide "[ide] module.conf: missing required key PRODUCT"
+    __write_module ide "${lines}"$'RESOLVER=jetbrains\nPRODUCT=IIU\nRELEASE_TYPE=eap\n'
+    __assert_invalid ide "unknown key RELEASE_TYPE"
+}
+
 run_tests

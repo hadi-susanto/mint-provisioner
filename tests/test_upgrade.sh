@@ -1034,4 +1034,37 @@ until [[ "$(readlink "/proc/$!/exe")" == */late ]]; do sleep 0.01; done'
     kill "$(cat -- "$HOME/late")"
 }
 
+# Adds the module ext: an archive that its resolve.sh finds, with version 2.0 and a SHA512 checksum.
+__use_external() {
+    mkdir -p -- "$MP_MODULES/ext" "$SANDBOX/source/ext-2.0"
+    printf '%s\n' NAME=Ext DESCRIPTION=x CATEGORY=dev SOURCE=external STRATEGY=archive 'ARCHIVE_ROOT="*"' BIN=ext \
+        > "$MP_MODULES/ext/module.conf"
+    printf '#!/bin/sh\necho new\n' > "$SANDBOX/source/ext-2.0/ext"
+    tar -C "$SANDBOX/source" -czf "$SANDBOX/ext.tgz" ext-2.0
+    mock_download https://example.com/2.0/linux64 "$SANDBOX/ext.tgz"
+    __hook ext resolve.sh "printf '%s\n' VERSION=2.0 URL=https://example.com/2.0/linux64 \\
+    SHA512=$(sha512sum "$SANDBOX/ext.tgz" | cut -d' ' -f1)"
+}
+
+test_an_external_module_is_upgraded_as_the_user() {
+    __setup
+    __use_external
+    mkdir -p -- "$MP_INSTALL_DIR/ext" "$MP_BIN_DIR"
+    printf '#!/bin/sh\necho old\n' > "$MP_INSTALL_DIR/ext/ext"
+    ln -s -- "$MP_INSTALL_DIR/ext/ext" "$MP_BIN_DIR/ext"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=external STRATEGY=archive \
+        "INSTALL_PATH=$MP_INSTALL_DIR/ext" "LINK=$MP_BIN_DIR/ext" > "$REGISTRY/ext.conf"
+
+    mp_run upgrade ext -y
+
+    assert_status 0
+    assert_eq "ID   INSTALLED  LATEST
+ext  1.0        2.0
+ID   RESULT  DETAIL
+ext  OK      2.0" "$RUN_STDOUT"
+    assert_eq new "$("$MP_BIN_DIR/ext")"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+    assert_eq "" "$(find "$TMPDIR" -mindepth 1)" "work directories are deleted"
+}
+
 run_tests

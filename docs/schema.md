@@ -122,15 +122,14 @@ and are compared with the file name in the URL of each asset, not with its title
 
 ### `external`
 
-Status: phase 04. Latest version and URL: a shared resolver named by `RESOLVER`, or the module's `resolve.sh` hook
-when `RESOLVER` is absent. Which keys each resolver needs is checked from phase 04.
+For vendors that publish somewhere else. The latest version, its URL and its checksum come from the shared resolver that
+`RESOLVER` names, or, without `RESOLVER`, from the module's [`resolve.sh`](hooks.md#resolvesh). A module has one of the
+two, never both. A resolver knows the file for amd64 and the one for arm64, and a missing checksum fails the module.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
 | `RESOLVER` | | | Shared resolver: `jetbrains` or `hashicorp` |
-| `PRODUCT_CODE` | | | JetBrains product code, such as `IIU` (`RESOLVER=jetbrains`) |
-| `RELEASE_TYPE` | | | JetBrains release type: `release` (default) or `eap` |
-| `PRODUCT` | | | HashiCorp product, such as `vault` (`RESOLVER=hashicorp`) |
+| `PRODUCT` | | | Required with `RESOLVER`, and only valid there: a JetBrains product code, such as `IIU`, or a HashiCorp product, such as `vault`; no placeholder |
 
 ### `pypi`
 

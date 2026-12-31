@@ -11,7 +11,7 @@ __setup() {
     export MP_CATEGORIES="$SANDBOX/categories"
     mkdir -p -- "$MP_MODULES" "$MP_CATEGORIES" "$MP_STATE_DIR/registry" "$SANDBOX/root/var/lib/apt/lists/partial"
     printf 'NAME=CLI\nDESCRIPTION=x\n' > "$MP_CATEGORIES/cli.conf"
-    mock_reply dpkg 1
+    mock_reply dpkg 1 --args "--compare-versions *"
 }
 
 # Adds a module to the catalog and records it with these packages: __module <id> <package>...
@@ -71,12 +71,12 @@ test_sources_that_do_not_exist_yet_are_an_error() {
 
     use_lib dispatch/source.sh
 
-    for source in native ppa apt github gitlab; do
+    for source in native ppa apt github gitlab external; do
         run_cmd source_check app "$source"
         assert_status 0
     done
 
-    for source in external pypi git; do
+    for source in pypi git; do
         run_cmd source_check app "$source"
         assert_status 1
         assert_eq "[ERR ] [app] source $source is not supported yet" "$RUN_STDERR"
@@ -643,7 +643,7 @@ __collect_files() {
 # Checks the result: __assert_files <file> <checksum>
 __assert_files() {
     assert_status 0
-    assert_eq "$1|https://github.com/dl/$1|$2" "${FILES[FILE]}|${FILES[URL]}|${FILES[SHA256]}"
+    assert_eq "$1|https://github.com/dl/$1|$2" "${FILES[FILE]}|${FILES[URL]}|${FILES[CHECKSUM]}"
 }
 
 # Checks that nothing was resolved, for this reason: __assert_unresolved <text>
@@ -682,7 +682,7 @@ test_resolve_github_asset() {
     __resolve amd64 "${base[@]}" 'ASSET=app_{VERSION}_amd64.deb'
     __assert_files app_1.2_amd64.deb "$__A"
     assert_eq 1.2 "${FILES[VERSION]}"
-    assert_eq "FILE SHA256 URL VERSION" "$(printf '%s\n' "${!FILES[@]}" | sort | paste -sd' ')"
+    assert_eq "CHECKSUM FILE URL VERSION" "$(printf '%s\n' "${!FILES[@]}" | sort | paste -sd' ')"
     assert_eq "$__LOOKUP" "$RUN_STDERR"
 }
 
@@ -697,7 +697,7 @@ test_resolve_gitlab_asset() {
     __resolve arm64 SOURCE=gitlab REPOSITORY=o/app 'ASSET=*_linux_amd64.deb' 'ASSET_ARM64=*_linux_arm64.deb' \
         SHA256_ASSET=checksums.txt
     assert_status 0
-    assert_eq "glab_1.141.0_linux_arm64.deb|$__B" "${FILES[FILE]}|${FILES[SHA256]}"
+    assert_eq "glab_1.141.0_linux_arm64.deb|$__B" "${FILES[FILE]}|${FILES[CHECKSUM]}"
     assert_contains "${FILES[URL]}" "glab_1%2E141%2E0_linux_arm64%2Edeb"
 }
 
@@ -841,14 +841,14 @@ test_extra_files() {
     assert_eq $'x.one\nx.two\nthree' "${FILES[EXTRA_FILE]}"
     assert_eq $'https://github.com/dl/x.one\nhttps://github.com/dl/x.two\nhttps://github.com/dl/three' \
         "${FILES[EXTRA_URL]}"
-    assert_eq $'\n'"$__B"$'\n' "${FILES[EXTRA_SHA256]}"
+    assert_eq $'\n'"$__B"$'\n' "${FILES[EXTRA_CHECKSUM]}"
     assert_eq "$__LOOKUP"$'\n[WARN] [app] x.one: no checksum published\n[WARN] [app] three: no checksum published' "$RUN_STDERR"
 
     # The sums file is read for them too, but only the asset has to be in it.
     __sums sums.txt "$__A  three"
     __resolve amd64 "${base[@]}" SHA256_ASSET=sums.txt
     __assert_files app "$__A"
-    assert_eq $'\n'"$__B"$'\n'"$__A" "${FILES[EXTRA_SHA256]}"
+    assert_eq $'\n'"$__B"$'\n'"$__A" "${FILES[EXTRA_CHECKSUM]}"
     assert_eq "$__LOOKUP"$'\n[WARN] [app] x.one: no checksum published' "$RUN_STDERR"
 
     __resolve amd64 "${base[@]}" ASSET_EXTRA=four
@@ -896,7 +896,7 @@ test_which_sources_have_files() {
         assert_status 1
     done
 
-    for source in github gitlab; do
+    for source in github gitlab external; do
         MODULE_SOURCE[app]="$source"
         run_cmd source_has_files app
         assert_status 0
@@ -914,9 +914,9 @@ __prepare_download() {
     done
 
     SOURCE_RELEASE=(['app.VERSION']="$1" ['app.URL']=https://example.com/app.deb ['app.FILE']=app.deb
-        ['app.SHA256']="$(sha256sum "$SANDBOX/app.deb" | cut -d' ' -f1)"
+        ['app.CHECKSUM']="$(sha256sum "$SANDBOX/app.deb" | cut -d' ' -f1)"
         ['app.EXTRA_URL']=$'https://example.com/one\nhttps://example.com/two' ['app.EXTRA_FILE']=$'one\ntwo'
-        ['app.EXTRA_SHA256']=$'\n'"$(sha256sum "$SANDBOX/two" | cut -d' ' -f1)")
+        ['app.EXTRA_CHECKSUM']=$'\n'"$(sha256sum "$SANDBOX/two" | cut -d' ' -f1)")
 }
 
 # shellcheck disable=SC2034 # filled through a nameref
@@ -955,7 +955,7 @@ test_download_errors() {
     assert_mock_log ""
 
     __prepare_download 1.0
-    SOURCE_RELEASE['app.SHA256']="$__A"
+    SOURCE_RELEASE['app.CHECKSUM']="$__A"
     run_cmd source_download app config
     assert_status 1
     assert_contains "$RUN_STDERR" "[ERR ] [app] the download of app.deb is not what the project published"
@@ -974,6 +974,199 @@ test_download_errors() {
     run_cmd source_download app config
     assert_status 1
     assert_contains "$RUN_STDERR" "[app] cannot create $MP_CACHE_DIR/app/1.0"
+}
+
+readonly __VAULT_API="https://api.releases.hashicorp.com/v1/releases/vault?license_class=oss&limit=20"
+readonly __VAULT=https://releases.hashicorp.com/vault/1.10.0
+
+# Writes the resolve.sh of a module: __resolve_hook <id> <body>
+__resolve_hook() {
+    mkdir -p -- "$MP_MODULES/$1"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\n\n%s\n' "$2" > "$MP_MODULES/$1/resolve.sh"
+}
+
+# Writes the resolve.sh of the module app, which prints these lines, and resolves the module: __resolve_lines <line>...
+__resolve_lines() {
+    __resolve_hook app "$(printf "echo '%s'\n" "$@")"
+    __resolve amd64 SOURCE=external
+}
+
+test_resolve_with_a_shared_resolver() {
+    local -A FILES
+    local base=(SOURCE=external RESOLVER=hashicorp PRODUCT=vault)
+
+    __setup
+    mock_http "$__VAULT_API" 0 hashicorp-vault.txt
+    mock_reply curl 0 --args "*-- $__VAULT/vault_1.10.0_SHA256SUMS" \
+        --stdout $'HTTP/2 200 \r\n\r\n'"$__A  vault_1.10.0_linux_amd64.zip"$'\n'"$__B  vault_1.10.0_linux_arm64.zip"
+
+    __resolve arm64 "${base[@]}"
+    assert_status 0
+    assert_eq "1.10.0|vault_1.10.0_linux_arm64.zip|$__VAULT/vault_1.10.0_linux_arm64.zip|$__B" \
+        "${FILES[VERSION]}|${FILES[FILE]}|${FILES[URL]}|${FILES[CHECKSUM]}"
+    assert_eq 4 "${#FILES[@]}"
+    assert_eq "$__LOOKUP" "$RUN_STDERR"
+
+    mock_reply curl 0 --args "*_SHA256SUMS" --stdout $'HTTP/2 200 \r\n\r\n'"$__A  other.zip"$'\n'"$__A  two.zip"
+    __resolve amd64 "${base[@]}"
+    __assert_unresolved "$__VAULT/vault_1.10.0_SHA256SUMS has no checksum of vault_1.10.0_linux_amd64.zip"
+
+    mock_reply curl 22 --args "*_SHA256SUMS"
+    __resolve amd64 "${base[@]}"
+    __assert_unresolved "cannot read the checksums in $__VAULT/vault_1.10.0_SHA256SUMS"
+
+    __resolve armhf "${base[@]}"
+    __assert_unresolved "is not available for armhf"
+    assert_contains "$RUN_STDERR" "[app] cannot find the latest version"
+}
+
+test_resolve_with_the_jetbrains_resolver() {
+    local -A FILES
+    local url=https://download.jetbrains.com/idea/idea-2026.3.2.tar.gz
+
+    __setup
+    mock_http "https://data.services.jetbrains.com/products/releases?code=IIU&latest=true&type=release" 0 jetbrains-idea.txt
+    mock_reply curl 0 --args "*-- $url.sha256" --stdout $'HTTP/2 200 \r\n\r\n'"$__A *idea-2026.3.2.tar.gz"
+
+    __resolve amd64 SOURCE=external RESOLVER=jetbrains PRODUCT=IIU
+    assert_status 0
+    assert_eq "2026.3.2|idea-2026.3.2.tar.gz|$url|$__A" \
+        "${FILES[VERSION]}|${FILES[FILE]}|${FILES[URL]}|${FILES[CHECKSUM]}"
+}
+
+test_resolve_with_the_hook_of_the_module() {
+    local -A FILES
+
+    __setup
+    __resolve_lines VERSION=1.2 "URL=https://x/my%20app.tgz?os=linux" "SHA256=${__B^^}"
+    assert_status 0
+    assert_eq "1.2|my app.tgz|https://x/my%20app.tgz?os=linux|$__B" \
+        "${FILES[VERSION]}|${FILES[FILE]}|${FILES[URL]}|${FILES[CHECKSUM]}"
+
+    __resolve_lines VERSION=1.2 URL=https://x/linux64 "SHA512=$__A$__B"
+    assert_status 0
+    assert_eq "$__A$__B" "${FILES[CHECKSUM]}"
+    assert_eq "$__LOOKUP" "$RUN_STDERR"
+
+    __resolve_lines VERSION=1.2 URL=https://x/linux64
+    assert_status 0
+    assert_eq "linux64|" "${FILES[FILE]}|${FILES[CHECKSUM]}"
+    assert_contains "$RUN_STDERR" "[WARN] [app] linux64: no checksum published"
+    hook_cleanup
+}
+
+test_values_of_a_release_that_are_not_valid() {
+    local -A FILES
+    local value
+
+    __setup
+
+    for value in .. ../1 -1 1/2 '"1 2"' .1; do
+        __resolve_lines "VERSION=$value" URL=https://x/a
+        __assert_unresolved "the latest release has a VERSION that is not valid"
+    done
+
+    for value in http://x/a ftp://x/a x/a '"https://x/a b"' https://; do
+        __resolve_lines VERSION=1 "URL=$value"
+        __assert_unresolved "the URL of 1 is not a https:// address"
+    done
+
+    for value in https://x/ https://x/.. https://x/a%2Fb 'https://x/a%0Ab' 'https://x/?file=a'; do
+        __resolve_lines VERSION=1 "URL=$value"
+        __assert_unresolved "$value does not end in a file name"
+    done
+
+    __resolve_lines VERSION=1 URL=https://x/a "SHA256=$__A$__A"
+    __assert_unresolved "the SHA256 of 1 does not have 64 hexadecimal digits"
+    __resolve_lines VERSION=1 URL=https://x/a "SHA512=$__A"
+    __assert_unresolved "the SHA512 of 1 does not have 128 hexadecimal digits"
+
+    rm -- "$MP_MODULES/app/resolve.sh"
+    __resolve amd64 SOURCE=external
+    __assert_unresolved "SOURCE=external needs a RESOLVER, or a resolve.sh in the module"
+    hook_cleanup
+}
+
+# Adds an installed module with SOURCE=external: __external <id> <recorded version> [<conf line>...]
+__external() {
+    local id="$1"
+    local version="$2"
+    shift 2
+
+    __release "$id" external "$version"
+    printf '%s\n' NAME=x DESCRIPTION=x CATEGORY=cli SOURCE=external STRATEGY=archive "$@" > "$MP_MODULES/$id/module.conf"
+}
+
+test_versions_of_external_modules() {
+    __setup
+    __external vault 1.9.8 RESOLVER=hashicorp PRODUCT=vault
+    __external tool 2.0
+    __external same 1.0
+    __external broken 1.0
+    # shellcheck disable=SC2016 # expanded by the hook
+    __resolve_hook tool 'echo "$MP_WORK_DIR" > "$HOME/folder"; printf "VERSION=2.1\nURL=https://x/a\n"'
+    __resolve_hook same 'printf "VERSION=1.0\nURL=https://x/a\n"'
+    __resolve_hook broken 'exit 4'
+    mock_http "$__VAULT_API" 0 hashicorp-vault.txt
+
+    __find vault tool same broken
+
+    assert_status 1
+    assert_eq "[ERR ] [broken] resolve.sh failed with status 4
+[ERR ] [broken] cannot find the latest version" "$RUN_STDERR"
+    __assert_result vault outdated 1.9.8 1.10.0
+    __assert_result tool outdated 2.0 2.1
+    __assert_result same up-to-date 1.0 1.0
+    __assert_result broken error 1.0 ""
+
+    # The file with the checksums is not needed for a version.
+    assert_eq 1 "$(grep -c '^curl ' "$MOCK_LOG")"
+
+    # This shell knows the folder that the worker used.
+    [[ -d "$(< "$HOME/folder")" ]]
+    __assert_nothing_left
+    hook_cleanup
+    assert_eq "" "$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mp-*')"
+}
+
+# Without installed.sh, so the folder of resolve.sh is the only one.
+test_a_folder_that_cannot_be_created() {
+    __setup
+    __external tool 1.0
+    __external vault 1.0 RESOLVER=hashicorp PRODUCT=vault
+    __resolve_hook tool true
+    rm -- "$MP_MODULES/tool/installed.sh" "$MP_MODULES/vault/installed.sh"
+    mkdir -p -- "$MP_INSTALL_DIR/tool" "$MP_INSTALL_DIR/vault"
+    printf 'INSTALL_PATH=%s\n' "$MP_INSTALL_DIR/tool" >> "$MP_STATE_DIR/registry/tool.conf"
+    printf 'INSTALL_PATH=%s\n' "$MP_INSTALL_DIR/vault" >> "$MP_STATE_DIR/registry/vault.conf"
+    mock_http "$__VAULT_API" 0 hashicorp-vault.txt
+    # shellcheck disable=SC2329 # called by the library
+    mktemp() {
+        [[ "$*" != */mp-tool.* ]] && command mktemp "$@"
+    }
+
+    __find tool vault
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[tool] cannot create a work directory"
+    __assert_result tool error "" ""
+    __assert_result vault outdated 1.0 1.10.0
+}
+
+# shellcheck disable=SC2016,SC2034 # expanded by the hook; steps is read through a nameref
+test_ctrl_c_deletes_the_folder_of_resolve_sh() {
+    local -a steps=("checking versions: 0/2" $'\x03')
+
+    __setup
+    __write_slow_lookup
+    __external slow 1
+    __resolve_hook slow 'exec sleep 2'
+
+    run_dialog steps bash "$SANDBOX/find.sh"
+
+    assert_status 130
+    assert_not_contains "$RUN_STDOUT" "late"
+    assert_eq "" "$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mp-*')"
 }
 
 run_tests

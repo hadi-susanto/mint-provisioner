@@ -10,7 +10,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib/contract.sh"
 
 # contract_hooks is last, because a test reads all of its output after __assert_only_fails.
 readonly __CHECKS=(contract_entries contract_modules contract_categories contract_questions contract_purge_paths
-    contract_hooks)
+    contract_resolvers contract_hooks)
 
 # Builds a valid sandbox catalog in $SANDBOX/catalog: two categories, two modules (one with hooks and a lib.sh without
 # strict mode), and README.md files.
@@ -57,6 +57,13 @@ test_real_catalog_meets_the_contract() {
         assert_status 0
         assert_eq "" "$RUN_STDERR" "$check"
     done
+}
+
+test_real_resolve_hooks_find_a_release() {
+    run_cmd contract_resolve_hooks "$HARNESS_REPO_DIR" "$HARNESS_TESTS_DIR/fixtures/resolve"
+
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
 }
 
 test_empty_catalog_passes() {
@@ -224,6 +231,64 @@ test_purge_paths_name_files_of_the_program() {
         printf 'PURGE_PATH="%s"\n' "$value" >> "$SANDBOX/catalog/modules/bat/module.conf"
         __assert_only_fails contract_purge_paths "contract: modules/bat: PURGE_PATH $value is not a path"
     done
+}
+
+# Makes bat a module with SOURCE=external: __make_external [<conf line>...]
+__make_external() {
+    __make_catalog
+    printf '%s\n' NAME=bat DESCRIPTION=x CATEGORY=cli SOURCE=external STRATEGY=archive "$@" \
+        > "$SANDBOX/catalog/modules/bat/module.conf"
+}
+
+# Writes the resolve.sh of a module: __resolve_hook <id> <body>
+__resolve_hook() {
+    printf '#!/usr/bin/env bash\nset -euo pipefail\n\n%s\n' "$2" > "$SANDBOX/catalog/modules/$1/resolve.sh"
+}
+
+test_external_modules_have_one_way_to_find_a_release() {
+    __make_external RESOLVER=jetbrains PRODUCT=IIU
+    __assert_only_fails none ""
+    __resolve_hook bat true
+    __assert_only_fails contract_resolvers "contract: modules/bat has a RESOLVER and a resolve.sh"
+
+    __make_external
+    __assert_only_fails none ""
+    rm -- "$SANDBOX/catalog/modules/bat/resolve.sh"
+    __assert_only_fails contract_resolvers "contract: modules/bat needs a RESOLVER or a resolve.sh"
+
+    __make_catalog
+    __resolve_hook htop true
+    __assert_only_fails contract_resolvers "contract: modules/htop has a resolve.sh, but only SOURCE=external uses it"
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_resolve_hooks_run_with_canned_replies() {
+    local body='source "$MP_LIB/fetch/http.sh"
+http_get https://example.com/latest reply
+printf "VERSION=1\nURL=https://example.com/$MP_ARCH/bat\nSHA256=%064d\n" 1'
+
+    __make_external
+    __resolve_hook bat "$body"
+    mkdir -- "$SANDBOX/resolve"
+    run_cmd contract_resolve_hooks "$SANDBOX/catalog" "$SANDBOX/resolve"
+    assert_status 1
+    assert_eq "contract: modules/bat has a resolve.sh, but no replies in tests/fixtures/resolve/bat.conf" "$RUN_STDERR"
+
+    printf 'https://example.com/latest github-lazygit.txt\n' > "$SANDBOX/resolve/bat.conf"
+    run_cmd contract_resolve_hooks "$SANDBOX/catalog" "$SANDBOX/resolve"
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+
+    __resolve_hook bat "$body"$'\n''touch "$HOME/cache"; touch "$MP_WORK_DIR/allowed"'
+    run_cmd contract_resolve_hooks "$SANDBOX/catalog" "$SANDBOX/resolve"
+    assert_status 1
+    assert_eq "contract: modules/bat: resolve.sh writes outside MP_WORK_DIR" "$RUN_STDERR"
+
+    __resolve_hook bat 'echo VERSION=1'
+    run_cmd contract_resolve_hooks "$SANDBOX/catalog" "$SANDBOX/resolve"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[bat] resolve.sh printed no URL"
+    assert_contains "$RUN_STDERR" "contract: modules/bat: resolve.sh finds no release that can be installed"
 }
 
 run_tests
