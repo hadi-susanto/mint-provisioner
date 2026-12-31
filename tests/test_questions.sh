@@ -363,7 +363,7 @@ test_placeholders() {
     # shellcheck disable=SC2034 # read through a nameref
     config=(
         [NAME]="{CHANNEL}" [PACKAGE]=$'{NOPE}\n{PASSWORD}{TOOLS}' [REPO_URL]="{VERSION}" [REPO_SUITE]="{a,b}"
-        [PURGE_PATH]="x{"
+        [PURGE_PATH]="x{" [PRODUCT]="{CHANNEL}"
     )
     run_cmd questions_check_placeholders app config
 
@@ -372,6 +372,7 @@ test_placeholders() {
 [ERR ] [app] module.conf: PACKAGE: {NOPE} is not a question of the module
 [ERR ] [app] module.conf: PACKAGE: {PASSWORD} is a secret question, which cannot be a placeholder
 [ERR ] [app] module.conf: PACKAGE: {TOOLS} is a multi question, which cannot be a placeholder
+[ERR ] [app] module.conf: PRODUCT: "{" is not allowed, because this key is used before any answer is known
 [ERR ] [app] module.conf: PURGE_PATH: "{" must start a placeholder such as {CHANNEL}
 [ERR ] [app] module.conf: REPO_SUITE: "{" must start a placeholder such as {CHANNEL}
 [ERR ] [app] module.conf: REPO_URL: {VERSION} is allowed only in ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA' "$RUN_STDERR"

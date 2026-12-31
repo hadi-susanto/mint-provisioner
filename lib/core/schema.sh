@@ -27,7 +27,7 @@ declare -grA __SCHEMA_SOURCE_KEYS=(
     [apt]="REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT PACKAGE"
     [github]="REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA"
     [gitlab]="REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64"
-    [external]="RESOLVER PRODUCT_CODE RELEASE_TYPE PRODUCT"
+    [external]="RESOLVER PRODUCT"
     [pypi]=""
     [git]="REPOSITORY_URL BRANCH SHALLOW"
 )
@@ -94,6 +94,9 @@ declare -grA __SCHEMA_STRATEGY_REPEATABLE=(
 declare -grA __SCHEMA_STRATEGY_REFUSED=(
     [binary]="ASSET_EXTRA"
 )
+
+# Valid RESOLVER values of SOURCE=external, in display order.
+declare -gra __SCHEMA_RESOLVERS=(jetbrains hashicorp)
 
 # Result of the last schema_keys call: the keys one module may use, may repeat and must set, in display order
 # (common keys, then source keys, then strategy keys).
@@ -230,6 +233,33 @@ schema_component_problem() {
         printf 'REPO_COMPONENT is not valid with a REPO_SUITE that ends in /'
     elif [[ "$suite" != */ && -z "$component" ]]; then
         printf 'missing required key REPO_COMPONENT (only a REPO_SUITE that ends in / has none)'
+    fi
+}
+
+##
+# schema_resolver_problem <resolver> <product>
+#
+# Checks that RESOLVER is known, and that it and PRODUCT are set together.
+#
+# Parameters:
+#   resolver    RESOLVER value, or empty.
+#   product     PRODUCT value, or empty.
+#
+# Output:
+#   Prints the problem, or nothing when the two fit.
+#
+schema_resolver_problem() {
+    local resolver="$1"
+    local product="$2"
+
+    if [[ -z "$resolver" ]]; then
+        if [[ -n "$product" ]]; then
+            printf 'key PRODUCT is only valid with a RESOLVER'
+        fi
+    elif ! __schema_contains "$resolver" "${__SCHEMA_RESOLVERS[@]}"; then
+        printf 'unknown RESOLVER %s (valid: %s, %s)' "$resolver" "${__SCHEMA_RESOLVERS[@]}"
+    elif [[ -z "$product" ]]; then
+        printf 'missing required key PRODUCT (every RESOLVER needs it)'
     fi
 }
 
