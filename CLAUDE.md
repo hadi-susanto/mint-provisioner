@@ -35,8 +35,8 @@ user docs whenever behavior changes. Implemented specs stay as history.
 - **Flat IDs.** A module ID is its folder name under `modules/`. Category, vendor and tags are `module.conf` fields;
   nothing else (paths, registry, docs) may depend on them.
 - **Modules resolve by ID or alias only.** Any other argument, a category name included, is "module not found"
-  (exit 2) before any work starts. Only `mp remove` (not for `script`), `mp hold` and `mp unhold` also accept a recorded
-  ID that left the catalog.
+  (exit 2) before any work starts. Only `mp remove`, `mp hold` and `mp unhold` also accept a recorded ID that left the
+  catalog.
 - **Config is data.** `module.conf`, `categories/*.conf` and `registry/<id>.conf` are parsed line by line
   against an allowlist of keys. Never `source` or `eval` them. Errors are reported as `file:line`.
 - **One prompt backend.** Only `lib/core/prompt.sh` reads input, and only `mp` decides when to ask. Every answer is
@@ -73,8 +73,8 @@ lib/core/               log, jq, conf parser, module loader, resolver, registry,
 lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
-lib/integrate/          desktop entries, symlinks, PATH, fonts
-lib/strategy/           package, deb, archive, binary, pipx, git, script
+lib/integrate/          desktop entries, symlinks, PATH
+lib/strategy/           package, deb, archive, binary, pipx, git
 lib/vendor/             SOURCE=external: shared resolvers (jetbrains, hashicorp), resolve.sh of a module
 lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it
                         installed), source (installed and latest version), plan (install plan)

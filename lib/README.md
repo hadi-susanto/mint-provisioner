@@ -9,8 +9,8 @@ change shell options, have a `__MP_<AREA>_<NAME>_LOADED` guard and no side effec
 | `jq/` | The `jq` programs of the libraries and commands, one `<library>-<purpose>.jq` file each; not sourced |
 | `fetch/` | Artifact downloads (aria2c), text and API fetches (curl), SHA256 and SHA512 checks, and release lookups for GitHub and GitLab |
 | `pkg/` | Package tools: APT, PPAs, third-party APT repositories and keys, dpkg, pipx, git clones |
-| `integrate/` | Desktop entries, symlinks, PATH entries, fonts |
-| `strategy/` | One file per `STRATEGY` (`package`, `deb`, `archive`, `binary`, `pipx`, `git`, `script`): install, upgrade, removal and detection |
+| `integrate/` | Desktop entries, symlinks, PATH entries |
+| `strategy/` | One file per `STRATEGY` (`package`, `deb`, `archive`, `binary`, `pipx`, `git`): install, upgrade, removal and detection |
 | `vendor/` | Finds releases for `SOURCE=external`: the shared `RESOLVER`s (`jetbrains`, `hashicorp`), and `resolve-hook.sh`, which runs the `resolve.sh` of a module |
 | `dispatch/` | Libraries that pick the strategy or source of a module: `strategy.sh` calls the functions of its `STRATEGY`, `detect.sh` tells whether it is installed, `source.sh` finds its installed and latest version, and `plan.sh` plans an install |
 

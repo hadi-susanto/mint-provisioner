@@ -41,7 +41,7 @@ Measured on v1 (`f3a65e6`):
 - The category, vendor and tags are metadata fields. Changing any of them changes one line and nothing else.
 - Commands that take modules accept only IDs and aliases. Anything else, a category name included, is rejected as not
   found (exit 2) before any work starts. The one exception is `mp remove`, which also accepts the ID of a recorded
-  module that is no longer in the catalog; a `script` module needs its `remove.sh`, so it is refused.
+  module that is no longer in the catalog.
   `mp list --category ide` shows a category's modules.
 
 ```bash
@@ -141,11 +141,18 @@ and detection, upgrade and removal use that record (a package installed outside 
 |---|---|---|---|---|---|
 | `package` | `native`, `ppa`, `apt` | none | `apt-get install` | `apt-get install --only-upgrade` | `apt-get remove` (`purge` with `--purge`) and drop the PPA or repository that `mp` added |
 | `deb` | `github`, `gitlab`, `external` | `DEB_PACKAGE` (dpkg name, for removal) | Install the downloaded `.deb` | Same | `apt-get remove DEB_PACKAGE` |
-| `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` (repeatable, `<path>` or `<path>:<link name>`), `DESKTOP_EXEC`, `DESKTOP_ARG` (repeatable, one argument each), `DESKTOP_ICON`, `DESKTOP_CATEGORIES`, `DESKTOP_WM_CLASS`, `KEEP_PATH` (repeatable, relative to the install dir), `UPGRADE_WHILE_RUNNING` (`1`) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP_PATH` paths over; refused while a process runs from the dir, unless `UPGRADE_WHILE_RUNNING=1` (D133, D134) | Delete what the registry recorded |
-| `binary` | same as `deb`, without `ASSET_EXTRA`: the only download is the program (D131) | `BIN_NAME` | Place the binary, link it | Same; the old version stays until the new one is recorded (D103) | Delete what the registry recorded |
+| `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` and `DESKTOP_*` (see below), `KEEP_PATH` (repeatable, relative to the install dir), `UPGRADE_WHILE_RUNNING` (`1`) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP_PATH` paths over; refused while a process runs from the dir, unless `UPGRADE_WHILE_RUNNING=1` (D133, D134) | Delete what the registry recorded |
+| `binary` | same as `deb`; `ASSET` is the program itself (D131), and `ASSET_EXTRA` is for `post-install.sh` (D147) | `BIN`, whose first line also names the downloaded file (D155), and `DESKTOP_*` | Place the binary, link `BIN`, write the desktop entry | Same; the old version stays until the new one is recorded (D103) | Delete what the registry recorded |
 | `pipx` | `pypi`, `github` | `PIPX_PACKAGE` (required), `PIPX_INJECT` (repeatable), `PIPX_PYTHON` | `pipx install <pkg>==<version>`, then injections | `pipx install --force` of the new version, injections again | `pipx uninstall` |
-| `git` | `git` | none (builds run in `post-install.sh`) | Clone | `pull --ff-only`, refusing tracked edits; roll back on a failed `post-install.sh` | Delete the clone |
-| `script` | any | none | Module `install.sh` | Module `upgrade.sh` | Module `remove.sh` |
+| `git` | `git` | `BIN` and `DESKTOP_*` (builds run in `post-install.sh`) | Clone, link `BIN`, write the desktop entry | `pull --ff-only`, refusing tracked edits; roll back on a failed `post-install.sh` | Delete the clone |
+
+`BIN` (repeatable, `<path>` or `<path>:<link name>`) names the commands of a module with an install folder. The menu
+entry comes from `DESKTOP_EXEC`, `DESKTOP_ARG` (repeatable, one argument each), `DESKTOP_ICON`, `DESKTOP_CATEGORIES`,
+`DESKTOP_WM_CLASS` and `DESKTOP_TERMINAL` (`1`). Every path is relative to the install folder, and may be that of a file
+that `post-install.sh` creates (D149).
+
+There is no strategy for a module that installs itself (D145). A vendor's installer is never run: its logic is taken out
+of it and expressed as a source, a strategy and hooks.
 
 Every strategy records in the registry what it created: install path, links, desktop entries, packages, PPAs and
 repositories. Removal is generic: it deletes exactly what the registry lists. Only `--purge` also deletes the
@@ -181,7 +188,7 @@ SourceForge is not a source. A module whose file is hosted there uses `SOURCE=ex
 
 ## Hooks
 
-A module ships a script only to add behavior. All hooks are optional except the `script` strategy's three.
+A module ships a script only to add behavior. All hooks are optional.
 
 | Hook | Runs | Purpose |
 |---|---|---|
@@ -191,7 +198,6 @@ A module ships a script only to add behavior. All hooks are optional except the 
 | `pre-install.sh` | After download, before the strategy, on install and upgrade | Prepare (for example a vendor-specific key) |
 | `post-install.sh` | After the strategy, on install and upgrade | Extra steps (for example Lapce's tree-sitter grammars); `MP_ACTION` is `install` or `upgrade` |
 | `pre-remove.sh`, `post-remove.sh` | Around removal | Extra cleanup, repeatable because a failed removal runs them again (D95). `MP_PURGE` is `1` with `--purge`; only then `post-remove.sh` deletes system data, such as a database (D92) |
-| `install.sh`, `upgrade.sh`, `remove.sh` | `STRATEGY=script` only | Full control |
 
 Hooks run with strict mode and receive `MP_ID`, `MP_ACTION`, `MP_PURGE`, `MP_VERSION`, `MP_DOWNLOAD_DIR`, `MP_ARCH`,
 `MP_WORK_DIR`, `MP_MODULE_DIR`, `MP_INSTALL_DIR`, `MP_BIN_DIR`, `MP_SYSTEM_ROOT` and one `ANSWER_<NAME>` per
@@ -204,10 +210,10 @@ Hooks of one module share data in two ways, and neither outlives the run:
   and later hooks of the module get it as `HOOK_<NAME>`.
 - **Files:** `MP_WORK_DIR`, the hooks' current directory, is a private temporary folder that `mp` deletes at the end.
 
-Anything a hook creates is recorded through `lib/core/hook-api.sh` (`mp_record_version`, `mp_record_path`,
-`mp_record_file`, `mp_record_link`, `mp_record_desktop`), committed to the registry only when the module succeeds, so
-removal stays generic. Temporary state
-cleanup belongs to the framework, so v1's 104 `cleanup.sh` files disappear.
+A hook that creates a file outside the install folder calls `mp_record_file` from `lib/core/hook-api.sh` first. It
+refuses a path where something exists that `mp` did not record for the module (D150). The record is committed to the
+registry only when the module succeeds, so removal stays generic. Temporary state cleanup belongs to the framework, so
+v1's 104 `cleanup.sh` files disappear.
 
 Helpers shared by one module's hooks go in `modules/<id>/lib.sh`, sourced only by that module's hooks. Code two
 modules need goes to `lib/`.
@@ -394,8 +400,9 @@ lib/core/               log, jq, conf parser, module loader, resolver, registry,
 lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
 lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
-lib/integrate/          desktop entries, symlinks, PATH, fonts
-lib/strategy/           package, deb, archive, binary, pipx, git, script
+lib/integrate/          desktop entries, symlinks, PATH
+lib/strategy/           package, deb, archive, binary, pipx, git; entries (BIN and DESKTOP_* for those with an install
+                        folder)
 lib/vendor/             shared resolvers: jetbrains, hashicorp
 lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it
                         installed), source (installed and latest version), plan (install plan)
@@ -448,8 +455,8 @@ Test layers:
 2. **Commands:** `mp` end to end in the sandbox, including every `--porcelain` and `--json` output.
 3. **Contract, over every module:** `module.conf` parses; keys are valid for its `SOURCE` and `STRATEGY`; category
    exists and every category is used; `questions.json` matches the schema and every `{NAME}` placeholder names a
-   question; a question without `choices` has `choices.sh`; IDs and aliases are unique; `script` modules ship their
-   three hooks; every hook has strict mode; shellcheck passes; `tools/gen-catalog --check` passes.
+   question; a question without `choices` has `choices.sh`; IDs and aliases are unique; every hook has
+   strict mode; shellcheck passes; `tools/gen-catalog --check` passes.
 4. **Optional integration:** real installs inside a Mint or Ubuntu container, in CI only.
 
 The contract layer replaces v1's manual "Sync Check Procedure".
@@ -526,7 +533,7 @@ Each milestone is a phase with its own spec in `docs/specs/` (see `docs/specs/RE
 2. APT family: `native`, `ppa`, `apt` sources; `package` strategy; questions and answers; `mp install`, `plan`,
    `remove`.
 3. Downloads: `github` and `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade`.
-4. `external` with `resolve.sh`, the jetbrains and hashicorp resolvers; `pipx`, `git`, `script` strategies.
+4. `external` with `resolve.sh`, the jetbrains and hashicorp resolvers; hook records; `pipx`, `git` strategies.
 5. Port the v1 catalog in batches by strategy, each batch with its contract tests green.
 6. `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main`.
 
