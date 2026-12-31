@@ -64,6 +64,11 @@ Icon=/opt/app/app.svg
 Terminal=false
 Categories=Development;IDE;
 StartupWMClass=jetbrains-app'
+
+    config[DESKTOP_TERMINAL]=1
+    rm -- "$ENTRY"
+    __install_new
+    assert_eq true "$(__value Terminal)"
 }
 
 # The expected values are those of the Desktop Entry Specification: first the quotes of Exec, then the escapes of a value.

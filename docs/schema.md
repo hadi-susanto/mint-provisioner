@@ -172,18 +172,12 @@ Valid sources: `github`, `gitlab`, `external`. Extracts the archive into the fol
 and writes a menu entry, `mp-<id>.desktop`. A `.zip` file needs `unzip`; `tar` gets every other file and must know its
 format (D136). The old version stays until the new one is recorded.
 
-Every path is relative to the install folder and must stay inside it. A file of `BIN`, `DESKTOP_EXEC` or `DESKTOP_ICON`
-that the archive does not have fails the module, and the installed version stays.
+Also takes the keys of [Commands and menu entry](#commands-and-menu-entry). Every path is relative to the install folder
+and must stay inside it.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
 | `ARCHIVE_ROOT` | | | Folder inside the archive to use as the install folder; `*` is the single folder at its top, and nothing else may be there |
-| `BIN` | | yes | Command to link: `<path>` or `<path>:<link name>`; made executable |
-| `DESKTOP_EXEC` | | | Program that the menu entry starts; made executable. Without it there is no menu entry |
-| `DESKTOP_ARG` | | yes | One argument for it. It may contain spaces: `mp` adds the quotes that the menu entry needs. `%f`, `%F`, `%u` or `%U` as a whole argument stands for the files or URLs to open; any other `%` is literal |
-| `DESKTOP_ICON` | | | Icon file of the menu entry |
-| `DESKTOP_CATEGORIES` | | | `Categories` of the menu entry, such as `Development;IDE;` |
-| `DESKTOP_WM_CLASS` | | | `StartupWMClass` of the menu entry |
 | `KEEP_PATH` | | yes | File or folder that an upgrade and a reinstall copy from the old version over the new one. `mp remove` deletes it |
 | `UPGRADE_WHILE_RUNNING` | | | `1` allows an upgrade and a reinstall while the program runs; otherwise they are refused (D133). Only for a program that does not open its other files later, such as a single file with a `README` beside it |
 
@@ -193,9 +187,11 @@ Valid sources: `github`, `gitlab`, `external`. For a release whose asset is the 
 into its own folder and links it into the bin folder. An archive or a compressed file is refused; use `archive` for a
 program inside one. Other files that the program needs are `ASSET_EXTRA`, which `post-install.sh` installs (D147).
 
+Also takes the keys of [Commands and menu entry](#commands-and-menu-entry).
+
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
-| `BIN_NAME` | yes | | Link name; the file is installed as `MP_INSTALL_DIR/<id>/<BIN_NAME>`. A file name of letters, digits, `.`, `_`, `+` and `-`, starting with a letter or digit |
+| `BIN` | yes | yes | As below. The first one also names the downloaded file, which is installed as `MP_INSTALL_DIR/<id>/<path>`: that path is a file name of letters, digits, `.`, `_`, `+` and `-`, starting with a letter or digit |
 
 ### `pipx`
 
@@ -213,7 +209,24 @@ Status: phase 04. Valid sources: `pypi`, `github`. Installs a Python application
 Status: phase 04. Valid sources: `git`. Clones the repository; upgrades with `pull --ff-only`. Builds run in the
 module's `post-install.sh`.
 
-This strategy has no keys of its own.
+This strategy has only the keys of [Commands and menu entry](#commands-and-menu-entry).
+
+### Commands and menu entry
+
+For `archive`, `binary` and `git`. Links in the bin folder, and the menu entry `mp-<id>.desktop`. Every path is
+relative to the install folder and must stay inside it. A missing file fails the module, and the installed version
+stays. A file that `post-install.sh` creates, such as a wrapper, may be named too: with that hook, `mp` checks the
+files after it (D149).
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `BIN` | | yes | Command to link: `<path>` or `<path>:<link name>`; made executable |
+| `DESKTOP_EXEC` | | | Program that the menu entry starts; made executable. Without it there is no menu entry |
+| `DESKTOP_ARG` | | yes | One argument for it. It may contain spaces: `mp` adds the quotes that the menu entry needs. `%f`, `%F`, `%u` or `%U` as a whole argument stands for the files or URLs to open; any other `%` is literal |
+| `DESKTOP_ICON` | | | Icon file of the menu entry |
+| `DESKTOP_CATEGORIES` | | | `Categories` of the menu entry, such as `Development;IDE;` |
+| `DESKTOP_WM_CLASS` | | | `StartupWMClass` of the menu entry |
+| `DESKTOP_TERMINAL` | | | `1` starts the program in a terminal, for one that shows its output or asks there |
 
 ## Valid pairs
 

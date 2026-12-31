@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# STRATEGY=binary: a release whose only download is the program itself (D131). It becomes the only file of the module's
-# install folder, with a link in the bin folder.
+# STRATEGY=binary: a release whose asset is the program itself (D131). It becomes the only file of the module's install
+# folder, unless post-install.sh adds more (D147). The first BIN names it (D155).
 
 if [[ -n "${__MP_STRATEGY_BINARY_LOADED:-}" ]]; then
     return 0
@@ -14,9 +14,13 @@ source "$MP_LIB/core/log.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/schema.sh"
 # shellcheck source=/dev/null
+source "$MP_LIB/integrate/desktop.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/integrate/link.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/integrate/tree.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/strategy/entries.sh"
 
 ##
 # binary_check_file <id> <name>
@@ -44,7 +48,8 @@ binary_check_file() {
 ##
 # binary_check_install <id> <config_name>
 #
-# Checks the name of the program, and that nothing which mp did not record has the place of its folder or its link.
+# Checks the name of the program, and that nothing which mp did not record has the place of its folder, a link or the
+# menu entry.
 #
 # Parameters:
 #   id             Module ID.
@@ -57,19 +62,21 @@ binary_check_install() {
     local module_id="$1"
     local -n config_ref="$2"
 
+    local _name
     local _problem
     local _failed=0
 
-    _problem="$(schema_bin_name_problem "${config_ref[BIN_NAME]}")"
+    _name="$(schema_bin_program "${config_ref[BIN]}")"
+    _problem="$(schema_bin_program_problem "$_name")"
 
     if [[ -n "$_problem" ]]; then
-        log_error "[$module_id] BIN_NAME=${config_ref[BIN_NAME]} $_problem"
+        log_error "[$module_id] the program BIN=$_name $_problem"
 
         return 1
     fi
 
     tree_check "$module_id" || _failed=1
-    link_check "$module_id" "${config_ref[BIN_NAME]}" || _failed=1
+    entries_check "$module_id" "$2" || _failed=1
 
     return "$_failed"
 }
@@ -77,13 +84,14 @@ binary_check_install() {
 ##
 # binary_install <id> <config_name> <work_dir> <record_name>
 #
-# Installs, upgrades or reinstalls the program. The old version stays until tree_commit and link_commit.
+# Installs, upgrades or reinstalls the program. The old version stays until tree_commit, link_commit and
+# desktop_commit.
 #
 # Parameters:
 #   id             Module ID.
 #   config_name    Associative array filled by module_load and source_download, with the placeholders replaced.
 #   work_dir       Work directory of the module, for the notes of the undo.
-#   record_name    Associative array that gets VERSION, INSTALL_PATH and LINK.
+#   record_name    Associative array that gets VERSION, INSTALL_PATH, LINK and DESKTOP.
 #
 # Returns:
 #   1 when a step fails (logged).
@@ -96,8 +104,9 @@ binary_install() {
     local -n record_ref="$4"
 
     local stage_path
-    local _name="${config_ref[BIN_NAME]}"
+    local _name
 
+    _name="$(schema_bin_program "${config_ref[BIN]}")"
     tree_stage "$module_id" "$_work_dir" stage_path || return 1
 
     if ! install -m 755 -- "${config_ref[DOWNLOAD_FILE]}" "$stage_path/$_name"; then
@@ -106,17 +115,19 @@ binary_install() {
         return 1
     fi
 
+    entries_check_files "$module_id" "$2" "$stage_path" --before-hook || return 1
     link_prepare "$module_id" "$_work_dir" "$4" || return 1
+    desktop_prepare "$module_id" "$_work_dir" "$4" || return 1
     tree_place "$module_id" "$_work_dir" "$4" || return 1
-    link_bin "$module_id" "${record_ref[INSTALL_PATH]}/$_name" "$_name" "$_work_dir" "$4" || return 1
+    entries_install "$module_id" "$2" "$_work_dir" "$4" || return 1
     record_ref[VERSION]="${config_ref[VERSION]}"
 }
 
 ##
 # binary_detect <registry_name>
 #
-# Checks whether the recorded program exists. Its name is that of the recorded link, because BIN_NAME of the catalog may
-# be another one by now. The link itself may be gone.
+# Checks whether the recorded install folder exists. The registry does not have the name of the program: the first link
+# may be that of a wrapper.
 #
 # Parameters:
 #   registry_name    Associative array filled by registry_load.
@@ -127,12 +138,5 @@ binary_install() {
 binary_detect() {
     local -n registry_ref="$1"
 
-    local _link="${registry_ref[LINK]:-}"
-    local _file
-
-    [[ -n "$_link" && -n "${registry_ref[INSTALL_PATH]:-}" ]] || return 1
-    _link="${_link%%$'\n'*}"
-    _file="${registry_ref[INSTALL_PATH]}/${_link##*/}"
-
-    [[ -f "$_file" && -x "$_file" ]]
+    [[ -n "${registry_ref[INSTALL_PATH]:-}" && -d "${registry_ref[INSTALL_PATH]}" ]]
 }

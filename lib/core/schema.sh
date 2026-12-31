@@ -52,6 +52,10 @@ declare -grA __SCHEMA_SOURCE_REPEATABLE=(
     [git]=""
 )
 
+# Keys of every strategy with an install folder: its commands and its menu entry (D149).
+readonly __SCHEMA_ENTRY_KEYS="BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS DESKTOP_TERMINAL"
+readonly __SCHEMA_ENTRY_REPEATABLE="BIN DESKTOP_ARG"
+
 # Space-separated lists per strategy: its valid sources, and its keys.
 declare -grA __SCHEMA_STRATEGY_SOURCES=(
     [package]="native ppa apt"
@@ -64,26 +68,26 @@ declare -grA __SCHEMA_STRATEGY_SOURCES=(
 declare -grA __SCHEMA_STRATEGY_KEYS=(
     [package]=""
     [deb]="DEB_PACKAGE"
-    [archive]="ARCHIVE_ROOT BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS KEEP_PATH UPGRADE_WHILE_RUNNING"
-    [binary]="BIN_NAME"
+    [archive]="ARCHIVE_ROOT $__SCHEMA_ENTRY_KEYS KEEP_PATH UPGRADE_WHILE_RUNNING"
+    [binary]="$__SCHEMA_ENTRY_KEYS"
     [pipx]="PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON"
-    [git]=""
+    [git]="$__SCHEMA_ENTRY_KEYS"
 )
 declare -grA __SCHEMA_STRATEGY_REQUIRED=(
     [package]=""
     [deb]="DEB_PACKAGE"
     [archive]=""
-    [binary]="BIN_NAME"
+    [binary]="BIN"
     [pipx]="PIPX_PACKAGE"
     [git]=""
 )
 declare -grA __SCHEMA_STRATEGY_REPEATABLE=(
     [package]=""
     [deb]=""
-    [archive]="BIN DESKTOP_ARG KEEP_PATH"
-    [binary]=""
+    [archive]="$__SCHEMA_ENTRY_REPEATABLE KEEP_PATH"
+    [binary]="$__SCHEMA_ENTRY_REPEATABLE"
     [pipx]="PIPX_INJECT"
-    [git]=""
+    [git]="$__SCHEMA_ENTRY_REPEATABLE"
 )
 
 # Valid RESOLVER values of SOURCE=external, in display order.
@@ -176,18 +180,34 @@ schema_keys() {
 }
 
 ##
-# schema_bin_name_problem <name>
+# schema_bin_program <bin>
 #
-# Checks BIN_NAME, which becomes a file in the install folder and a link in the bin folder: a path would put them
-# somewhere else.
+# Finds the program of STRATEGY=binary: the path in the first BIN names the downloaded file (D155).
 #
 # Parameters:
-#   name    BIN_NAME value, with the placeholders replaced.
+#   bin    BIN values, newline-joined.
+#
+# Output:
+#   Prints the path, without the link name.
+#
+schema_bin_program() {
+    local first="${1%%$'\n'*}"
+
+    printf '%s\n' "${first%%:*}"
+}
+
+##
+# schema_bin_program_problem <name>
+#
+# Checks the name of the program of STRATEGY=binary: a path would put the downloaded file somewhere else.
+#
+# Parameters:
+#   name    What schema_bin_program found, with the placeholders replaced.
 #
 # Output:
 #   Prints the problem, or nothing when the name is valid.
 #
-schema_bin_name_problem() {
+schema_bin_program_problem() {
     local LC_ALL=C
 
     if [[ ! "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then

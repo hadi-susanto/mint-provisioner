@@ -618,7 +618,7 @@ test_release_problems_install_nothing() {
 __use_binary() {
     mkdir -- "$MP_MODULES/yq"
     printf '%s\n' NAME=yq DESCRIPTION=x CATEGORY=dev SOURCE=github STRATEGY=binary REPOSITORY=o/yq ASSET=yq_amd64 \
-        BIN_NAME=yq > "$MP_MODULES/yq/module.conf"
+        BIN=yq > "$MP_MODULES/yq/module.conf"
     printf '#!/bin/sh\necho new\n' > "$SANDBOX/yq_amd64"
     mock_download https://example.com/yq_amd64 "$SANDBOX/yq_amd64"
     mock_reply dpkg 0 --args "--print-architecture" --stdout $'amd64\n'

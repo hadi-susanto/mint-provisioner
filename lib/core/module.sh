@@ -333,9 +333,9 @@ __module_check_keys() {
 #
 # Checks value formats: ALIAS, TAG, VENDOR and CATEGORY are IDs (D5), HOMEPAGE starts with https://, no value holds a
 # tab, CATEGORY has a category file, REPOSITORY is a path on GitHub or GitLab, REPO_COMPONENT fits REPO_SUITE, RESOLVER
-# is known and has a PRODUCT, and BIN_NAME is a file name. A suite or a BIN_NAME with a placeholder is checked by
-# apt_repo_add or binary_check_install, once the answers are known. REPOSITORY cannot have one: the latest version is
-# looked up without the answers.
+# is known and has a PRODUCT, and the first BIN of STRATEGY=binary has a file name. A suite or a BIN with a placeholder
+# is checked by apt_repo_add or binary_check_install, once the answers are known. REPOSITORY cannot have one: the latest
+# version is looked up without the answers.
 #
 # Returns:
 #   1 when any value is wrong (logged).
@@ -348,6 +348,7 @@ __module_check_values() {
     local _key
     local _line
     local _problem
+    local _program
     local _failed=0
 
     for _key in "${!config_ref[@]}"; do
@@ -411,13 +412,19 @@ __module_check_values() {
         fi
     fi
 
-    if [[ -n "${config_ref[BIN_NAME]+set}" && "${config_ref[BIN_NAME]}" != *"{"* ]]; then
-        _problem="$(schema_bin_name_problem "${config_ref[BIN_NAME]}")"
+    if [[ "${config_ref[STRATEGY]}" == "binary" && -n "${config_ref[BIN]+set}" ]]; then
+        _program="$(schema_bin_program "${config_ref[BIN]}")"
+        _problem="$(schema_bin_program_problem "$_program")"
 
-        if [[ -n "$_problem" ]]; then
-            log_error "[$module_id] module.conf: BIN_NAME $_problem"
+        if [[ -n "$_problem" && "$_program" != *"{"* ]]; then
+            log_error "[$module_id] module.conf: the program BIN=$_program $_problem"
             _failed=1
         fi
+    fi
+
+    if [[ "${config_ref[DESKTOP_TERMINAL]-1}" != "1" ]]; then
+        log_error "[$module_id] module.conf: DESKTOP_TERMINAL must be 1; without it, the program gets no terminal"
+        _failed=1
     fi
 
     if (( _failed )); then

@@ -115,7 +115,7 @@ desktop_prepare() {
 # Parameters:
 #   id             Module ID.
 #   config_name    Associative array filled by module_load, with the placeholders replaced: NAME, DESCRIPTION, and
-#                  DESKTOP_EXEC, DESKTOP_ARG, DESKTOP_ICON, DESKTOP_CATEGORIES and DESKTOP_WM_CLASS.
+#                  DESKTOP_EXEC, DESKTOP_ARG, DESKTOP_ICON, DESKTOP_CATEGORIES, DESKTOP_WM_CLASS and DESKTOP_TERMINAL.
 #   work_dir       The work directory given to desktop_prepare.
 #   record_name    Associative array with INSTALL_PATH, which the program and the icon are relative to. It gets DESKTOP.
 #
@@ -264,6 +264,7 @@ __desktop_print() {
 
     local _exec
     local _arg
+    local _terminal=false
 
     _exec="$(__desktop_quote "$_install_path/${config_ref[DESKTOP_EXEC]}")"
 
@@ -287,7 +288,11 @@ __desktop_print() {
         __desktop_print_key Icon "$_install_path/${config_ref[DESKTOP_ICON]}"
     fi
 
-    printf 'Terminal=false\n'
+    if [[ "${config_ref[DESKTOP_TERMINAL]:-}" == "1" ]]; then
+        _terminal=true
+    fi
+
+    __desktop_print_key Terminal "$_terminal"
     __desktop_print_key Categories "${config_ref[DESKTOP_CATEGORIES]:-}"
     __desktop_print_key StartupWMClass "${config_ref[DESKTOP_WM_CLASS]:-}"
 }

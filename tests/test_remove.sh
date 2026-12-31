@@ -553,7 +553,7 @@ __hold_binary_at_sudo() {
 __use_binary() {
     mkdir -- "$MP_MODULES/yq"
     printf '%s\n' NAME=yq DESCRIPTION=x CATEGORY=dev SOURCE=github STRATEGY=binary REPOSITORY=o/yq ASSET=yq_amd64 \
-        BIN_NAME=yq > "$MP_MODULES/yq/module.conf"
+        BIN=yq > "$MP_MODULES/yq/module.conf"
 }
 
 test_a_binary_is_removed_as_the_user() {

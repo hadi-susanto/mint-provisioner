@@ -211,16 +211,16 @@ test_a_missing_file_keeps_the_old_version() {
     chmod 600 -- "$SANDBOX/outside"
     __pack app.tar
 
-    __assert_refused "the archive has no file BIN=bin/gone"
-    assert_contains "$RUN_STDERR" "the archive has no file DESKTOP_EXEC=bin/gui"
-    assert_contains "$RUN_STDERR" "the archive has no file DESKTOP_ICON=gui.svg"
+    __assert_refused "the new version has no file BIN=bin/gone"
+    assert_contains "$RUN_STDERR" "the new version has no file DESKTOP_EXEC=bin/gui"
+    assert_contains "$RUN_STDERR" "the new version has no file DESKTOP_ICON=gui.svg"
 
     # A link in the archive must not make mp change a file somewhere else (D137).
     unset 'config[DESKTOP_EXEC]' 'config[DESKTOP_ICON]'
     config[BIN]=bin/gone
     ln -s -- "$SANDBOX/outside" "$SOURCE/app-2.0/bin/gone"
     __pack app.tar
-    __assert_refused "the archive has no file BIN=bin/gone"
+    __assert_refused "the new version has no file BIN=bin/gone"
     assert_eq 600 "$(stat -c %a -- "$SANDBOX/outside")"
 }
 

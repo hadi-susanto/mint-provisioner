@@ -17,6 +17,8 @@ source "$MP_LIB/integrate/desktop.sh"
 source "$MP_LIB/integrate/link.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/integrate/tree.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/strategy/entries.sh"
 
 ##
 # archive_check_file <id> <name>
@@ -54,25 +56,13 @@ archive_check_file() {
 #
 archive_check_install() {
     local module_id="$1"
-    local -n config_ref="$2"
+    local _config_name="$2"
 
-    local -a archive_bins=()
-    local -a archive_names=()
-    local _name
     local _failed=0
 
     tree_check "$module_id" || _failed=1
-    __archive_split_bins "${config_ref[BIN]:-}" archive_bins archive_names
-
-    for _name in "${archive_names[@]}"; do
-        link_check "$module_id" "$_name" || _failed=1
-    done
-
-    if [[ -n "${config_ref[DESKTOP_EXEC]:-}" ]]; then
-        desktop_check "$module_id" || _failed=1
-    fi
-
-    __archive_check_running "$module_id" "$2" || _failed=1
+    entries_check "$module_id" "$_config_name" || _failed=1
+    __archive_check_running "$module_id" "$_config_name" || _failed=1
 
     return "$_failed"
 }
@@ -99,17 +89,13 @@ archive_install() {
     local _work_dir="$3"
     local -n record_ref="$4"
 
-    local -a archive_bins=()
-    local -a archive_names=()
     local stage_path
-    local _index
 
-    __archive_split_bins "${config_ref[BIN]:-}" archive_bins archive_names
     tree_stage "$module_id" "$_work_dir" stage_path || return 1
     log_info "[$module_id] extracting ${config_ref[DOWNLOAD_FILE]##*/}"
     __archive_extract "$module_id" "${config_ref[DOWNLOAD_FILE]}" "$stage_path/.mp-extract" || return 1
     __archive_move_root "$module_id" "${config_ref[ARCHIVE_ROOT]:-}" "$stage_path" || return 1
-    __archive_check_files "$module_id" "$2" "$stage_path" "${archive_bins[@]}" || return 1
+    entries_check_files "$module_id" "$2" "$stage_path" --before-hook || return 1
     __archive_keep "$module_id" "${config_ref[KEEP_PATH]:-}" "${stage_path%/*}/$module_id" "$stage_path" || return 1
 
     # Again, because the program may have been started since.
@@ -117,16 +103,7 @@ archive_install() {
     link_prepare "$module_id" "$_work_dir" "$4" || return 1
     desktop_prepare "$module_id" "$_work_dir" "$4" || return 1
     tree_place "$module_id" "$_work_dir" "$4" || return 1
-
-    for _index in "${!archive_bins[@]}"; do
-        link_bin "$module_id" "${record_ref[INSTALL_PATH]}/${archive_bins[_index]}" "${archive_names[_index]}" \
-            "$_work_dir" "$4" || return 1
-    done
-
-    if [[ -n "${config_ref[DESKTOP_EXEC]:-}" ]]; then
-        desktop_install "$module_id" "$2" "$_work_dir" "$4" || return 1
-    fi
-
+    entries_install "$module_id" "$2" "$_work_dir" "$4" || return 1
     record_ref[VERSION]="${config_ref[VERSION]}"
 }
 
@@ -145,25 +122,6 @@ archive_detect() {
     local -n registry_ref="$1"
 
     [[ -n "${registry_ref[INSTALL_PATH]:-}" && -d "${registry_ref[INSTALL_PATH]}" ]]
-}
-
-# Splits the BIN lines: __archive_split_bins <lines> <paths_name> <names_name>. The arrays get the path of each command
-# in the install folder, and the name of its link: that after the colon, else that of the file.
-# shellcheck disable=SC2034 # paths_ref and names_ref fill the caller's arrays
-__archive_split_bins() {
-    local -n paths_ref="$2"
-    local -n names_ref="$3"
-
-    local _line
-    local _link
-
-    while IFS= read -r _line; do
-        if [[ -n "$_line" ]]; then
-            _link="${_line#*:}"
-            paths_ref+=("${_line%%:*}")
-            names_ref+=("${_link##*/}")
-        fi
-    done <<< "$1"
 }
 
 # Checks that the program is not running, unless the module allows an upgrade then (D134):
@@ -243,7 +201,7 @@ __archive_move_root() {
     elif [[ -n "$archive_root" ]]; then
         root="$extracted/$archive_root"
 
-        if [[ ! -d "$root" ]] || ! __archive_is_inside "$extracted" "$archive_root"; then
+        if [[ ! -d "$root" ]] || ! tree_is_inside "$extracted" "$archive_root"; then
             log_error "[$module_id] the archive has no folder ARCHIVE_ROOT=$archive_root"
 
             return 1
@@ -257,52 +215,6 @@ __archive_move_root() {
 
         return 1
     fi
-}
-
-##
-# __archive_check_files <id> <config_name> <stage_path> [<bin>...]
-#
-# Checks that the files of BIN, DESKTOP_EXEC and DESKTOP_ICON exist, and makes the programs executable: a .zip file may
-# hold no modes.
-#
-# Returns:
-#   1 when a file is missing or cannot be changed (logged). Every file is checked.
-#
-__archive_check_files() {
-    local module_id="$1"
-    local -n config_ref="$2"
-    local _stage_path="$3"
-    shift 3
-
-    local -a _programs=("${@/#/BIN=}")
-    local _program
-    local _file
-    local _failed=0
-
-    if [[ -n "${config_ref[DESKTOP_EXEC]:-}" ]]; then
-        _programs+=("DESKTOP_EXEC=${config_ref[DESKTOP_EXEC]}")
-    fi
-
-    for _program in "${_programs[@]}"; do
-        _file="${_program#*=}"
-
-        if ! __archive_is_file "$_stage_path" "$_file"; then
-            log_error "[$module_id] the archive has no file $_program"
-            _failed=1
-        elif ! chmod a+x -- "$_stage_path/$_file"; then
-            log_error "[$module_id] cannot make $_file executable"
-            _failed=1
-        fi
-    done
-
-    _file="${config_ref[DESKTOP_ICON]:-}"
-
-    if [[ -n "$_file" ]] && ! __archive_is_file "$_stage_path" "$_file"; then
-        log_error "[$module_id] the archive has no file DESKTOP_ICON=$_file"
-        _failed=1
-    fi
-
-    return "$_failed"
 }
 
 ##
@@ -332,8 +244,8 @@ __archive_keep() {
 
         parent="$(dirname -- "$path")"
 
-        if [[ "${path##*/}" == @(.|..) ]] || ! __archive_is_inside "$old_path" "$parent" \
-            || ! __archive_is_inside "$stage_path" "$parent"; then
+        if [[ "${path##*/}" == @(.|..) ]] || ! tree_is_inside "$old_path" "$parent" \
+            || ! tree_is_inside "$stage_path" "$parent"; then
             log_error "[$module_id] KEEP_PATH=$path leaves the install folder"
 
             return 1
@@ -346,20 +258,4 @@ __archive_keep() {
             return 1
         fi
     done <<< "$kept"
-}
-
-# Whether a path in a folder is a file of that folder: __archive_is_file <folder> <path>.
-__archive_is_file() {
-    [[ -f "$1/$2" ]] && __archive_is_inside "$1" "$2"
-}
-
-# Whether a path in a folder stays in it, also through the links that an archive may hold (D137):
-# __archive_is_inside <folder> <path>. The path need not exist.
-__archive_is_inside() {
-    local folder
-    local resolved
-
-    folder="$(realpath -e -- "$1")" && resolved="$(realpath -m -- "$1/$2")" || return 1
-
-    [[ "$resolved/" == "$folder"/* ]]
 }

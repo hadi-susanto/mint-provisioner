@@ -7,6 +7,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
 readonly __COMMON="NAME DESCRIPTION CATEGORY TAG VENDOR HOMEPAGE ALIAS CLI SOURCE STRATEGY PURGE_PATH"
 readonly __COMMON_REPEATABLE="TAG ALIAS PURGE_PATH"
 readonly __COMMON_REQUIRED="NAME DESCRIPTION CATEGORY SOURCE STRATEGY"
+readonly __ENTRY="BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS DESKTOP_TERMINAL"
 
 # Checks the three schema arrays of one source and strategy pair; each expected list excludes the common keys.
 __assert_schema() {
@@ -45,13 +46,15 @@ test_download_strategies() {
 
     __assert_schema github deb "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA DEB_PACKAGE" "ASSET_EXTRA" \
         "REPOSITORY ASSET DEB_PACKAGE"
-    __assert_schema gitlab binary "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 BIN_NAME" "" \
-        "REPOSITORY ASSET BIN_NAME"
+    __assert_schema gitlab binary "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 $__ENTRY" \
+        "BIN DESKTOP_ARG" \
+        "REPOSITORY ASSET BIN"
     __assert_schema github binary \
-        "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA BIN_NAME" "ASSET_EXTRA" \
-        "REPOSITORY ASSET BIN_NAME"
+        "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA $__ENTRY" \
+        "ASSET_EXTRA BIN DESKTOP_ARG" \
+        "REPOSITORY ASSET BIN"
     __assert_schema external archive \
-        "RESOLVER PRODUCT ARCHIVE_ROOT BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS KEEP_PATH UPGRADE_WHILE_RUNNING" \
+        "RESOLVER PRODUCT ARCHIVE_ROOT $__ENTRY KEEP_PATH UPGRADE_WHILE_RUNNING" \
         "BIN DESKTOP_ARG KEEP_PATH" ""
 }
 
@@ -67,7 +70,7 @@ test_pipx_requires_pipx_package_with_either_source() {
 test_git_strategy() {
     use_lib core/schema.sh
 
-    __assert_schema git git "REPOSITORY_URL BRANCH SHALLOW" "" "REPOSITORY_URL"
+    __assert_schema git git "REPOSITORY_URL BRANCH SHALLOW $__ENTRY" "BIN DESKTOP_ARG" "REPOSITORY_URL"
 }
 
 test_every_listed_pair_is_valid_and_others_are_not() {
@@ -220,12 +223,12 @@ test_all_keys_lists_each_key_once_in_order() {
 
     schema_all_keys keys repeatable
 
-    assert_eq "$__COMMON PACKAGE PPA REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA RESOLVER PRODUCT REPOSITORY_URL BRANCH SHALLOW DEB_PACKAGE ARCHIVE_ROOT BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS KEEP_PATH UPGRADE_WHILE_RUNNING BIN_NAME PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON" "${keys[*]}"
-    assert_eq "TAG ALIAS PURGE_PATH ASSET_EXTRA PACKAGE PIPX_INJECT BIN DESKTOP_ARG KEEP_PATH" "${repeatable[*]}"
+    assert_eq "$__COMMON PACKAGE PPA REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA RESOLVER PRODUCT REPOSITORY_URL BRANCH SHALLOW DEB_PACKAGE ARCHIVE_ROOT $__ENTRY KEEP_PATH UPGRADE_WHILE_RUNNING PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON" "${keys[*]}"
+    assert_eq "TAG ALIAS PURGE_PATH ASSET_EXTRA PACKAGE BIN DESKTOP_ARG PIPX_INJECT KEEP_PATH" "${repeatable[*]}"
 }
 
 # Prints the key rows of one table in docs/schema.md as "KEY|required|repeatable" lines, sorted. The table is the one
-# under "## <section>" (common keys) or under "### `<name>`" inside it (a source or strategy).
+# under "## <section>" (common keys) or under "### <name>" inside it, where a source or strategy has backquotes.
 __doc_keys() {
     local section="$1"
     local name="${2:-}"
@@ -246,7 +249,7 @@ __doc_keys() {
             continue
         fi
 
-        if [[ "$h2" != "$section" || "$h3" != "${name:+\`$name\`}" ]]; then
+        if [[ "$h2" != "$section" || "$h3" != "$name" ]]; then
             continue
         fi
 
@@ -330,6 +333,18 @@ test_docs_list_every_source_and_strategy_in_order() {
     assert_eq "${SCHEMA_STRATEGIES[*]}" "$(__doc_names Strategies | tr '\n' ' ' | sed 's/ $//')"
 }
 
+# Prints the key rows of a strategy, with those of the section that several strategies share. Its own row of a key comes
+# first and wins.
+__doc_strategy_keys() {
+    {
+        __doc_keys Strategies "\`$1\`"
+
+        if [[ "$1" == @(archive|binary|git) ]]; then
+            __doc_keys Strategies "Commands and menu entry"
+        fi
+    } | awk -F'|' '!seen[$1]++' | LC_ALL=C sort
+}
+
 test_docs_match_the_schema_keys() {
     use_lib core/schema.sh
     local -a pair_sources
@@ -342,7 +357,7 @@ test_docs_match_the_schema_keys() {
     for source in "${SCHEMA_SOURCES[@]}"; do
         assert_eq "$(__schema_rows "${__SCHEMA_SOURCE_KEYS[$source]}" "${__SCHEMA_SOURCE_REQUIRED[$source]}" \
             "${__SCHEMA_SOURCE_REPEATABLE[$source]}")" \
-            "$(__doc_keys Sources "$source")" "source $source differs from docs/schema.md"
+            "$(__doc_keys Sources "\`$source\`")" "source $source differs from docs/schema.md"
     done
 
     for strategy in "${SCHEMA_STRATEGIES[@]}"; do
@@ -361,7 +376,7 @@ test_docs_match_the_schema_keys() {
 
         assert_eq "$(__schema_rows "${__SCHEMA_STRATEGY_KEYS[$strategy]}" "${__SCHEMA_STRATEGY_REQUIRED[$strategy]}" \
             "${__SCHEMA_STRATEGY_REPEATABLE[$strategy]}")" \
-            "$(__doc_keys Strategies "$strategy")" \
+            "$(__doc_strategy_keys "$strategy")" \
             "strategy $strategy differs from docs/schema.md"
     done
 }
