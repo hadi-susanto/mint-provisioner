@@ -19,15 +19,15 @@ source "$MP_LIB/core/module.sh"
 source "$MP_LIB/core/registry.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/questions.sh"
-# shellcheck source=lib/core/answers.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/answers.sh"
-# shellcheck source=lib/core/table.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/table.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/dispatch/strategy.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/dispatch/detect.sh"
-# shellcheck source=lib/dispatch/source.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/dispatch/source.sh"
 
 # Results of plan_build; see there.

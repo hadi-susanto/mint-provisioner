@@ -11,11 +11,11 @@ readonly __MP_STRATEGY_BINARY_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/schema.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/schema.sh"
-# shellcheck source=lib/integrate/link.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/integrate/link.sh"
-# shellcheck source=lib/integrate/tree.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/integrate/tree.sh"
 
 ##

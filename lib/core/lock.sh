@@ -11,7 +11,7 @@ readonly __MP_CORE_LOCK_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/paths.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/paths.sh"
 
 # File descriptor that holds the lock, or empty.

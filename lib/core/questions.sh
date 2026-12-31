@@ -15,7 +15,7 @@ source "$MP_LIB/core/log.sh"
 source "$MP_LIB/core/jq.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/id.sh"
-# shellcheck source=lib/core/hooks.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/hooks.sh"
 
 # Seconds choices.sh may take.

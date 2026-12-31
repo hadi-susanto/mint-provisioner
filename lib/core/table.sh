@@ -8,7 +8,7 @@ fi
 
 readonly __MP_CORE_TABLE_LOADED=1
 
-# shellcheck source=lib/core/color.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/color.sh"
 
 ##

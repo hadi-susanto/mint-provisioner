@@ -15,9 +15,9 @@ source "$MP_LIB/core/log.sh"
 source "$MP_LIB/core/id.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/conf.sh"
-# shellcheck source=lib/core/schema.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/schema.sh"
-# shellcheck source=lib/core/category.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/category.sh"
 
 # Result of the last module_load_all call, keyed by module ID, for valid modules only.

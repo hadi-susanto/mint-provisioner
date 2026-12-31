@@ -14,7 +14,7 @@ readonly __MP_INTEGRATE_DESKTOP_LOADED=1
 source "$MP_LIB/core/log.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/paths.sh"
-# shellcheck source=lib/core/registry.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
 
 ##

@@ -5,23 +5,23 @@ set -euo pipefail
 # shown first (D90); after the confirmation, a module that fails does not stop the others (D24) and stays recorded, so a
 # second run can finish it.
 
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/log.sh
 source "$MP_LIB/core/log.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/category.sh
 source "$MP_LIB/core/category.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/module.sh
 source "$MP_LIB/core/module.sh"
 # shellcheck source=lib/core/resolver.sh
 source "$MP_LIB/core/resolver.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/registry.sh
 source "$MP_LIB/core/registry.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/hooks.sh
 source "$MP_LIB/core/hooks.sh"
 # shellcheck source=lib/core/answers.sh
 source "$MP_LIB/core/answers.sh"
 # shellcheck source=lib/core/prompt.sh
 source "$MP_LIB/core/prompt.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/lock.sh
 source "$MP_LIB/core/lock.sh"
 # shellcheck source=lib/core/sudo.sh
 source "$MP_LIB/core/sudo.sh"
@@ -29,7 +29,7 @@ source "$MP_LIB/core/sudo.sh"
 source "$MP_LIB/core/purge.sh"
 # shellcheck source=lib/core/report.sh
 source "$MP_LIB/core/report.sh"
-# shellcheck source=/dev/null
+# shellcheck source=lib/core/table.sh
 source "$MP_LIB/core/table.sh"
 # shellcheck source=lib/dispatch/strategy.sh
 source "$MP_LIB/dispatch/strategy.sh"

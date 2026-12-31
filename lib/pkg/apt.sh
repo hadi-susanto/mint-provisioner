@@ -11,7 +11,7 @@ readonly __MP_PKG_APT_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/system.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/system.sh"
 
 # apt-get update changes the time of this folder on every run, but not always that of lists/ itself.

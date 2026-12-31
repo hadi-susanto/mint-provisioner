@@ -15,9 +15,9 @@ source "$MP_LIB/core/log.sh"
 source "$MP_LIB/core/id.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/paths.sh"
-# shellcheck source=lib/core/registry.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
-# shellcheck source=lib/core/lock.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/lock.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/system.sh"

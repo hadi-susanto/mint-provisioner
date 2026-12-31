@@ -8,7 +8,7 @@ fi
 
 readonly __MP_FETCH_DOWNLOAD_LOADED=1
 
-# shellcheck source=lib/core/log.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
 
 # -q would hide the reason of a failure too. The aria2.conf of the user could change the folder or run programs.

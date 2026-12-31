@@ -13,9 +13,9 @@ readonly __MP_CORE_RESOLVER_LOADED=1
 source "$MP_LIB/core/log.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/id.sh"
-# shellcheck source=lib/core/module.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/module.sh"
-# shellcheck source=lib/core/questions.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/questions.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"

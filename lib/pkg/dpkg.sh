@@ -8,7 +8,7 @@ fi
 
 readonly __MP_PKG_DPKG_LOADED=1
 
-# shellcheck source=lib/core/log.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
 
 # What dpkg_load keeps, keyed by package: the rows of __dpkg_query, and what the user wants for each architecture.

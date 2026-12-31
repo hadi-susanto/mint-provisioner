@@ -17,7 +17,7 @@ source "$MP_LIB/core/registry.sh"
 source "$MP_LIB/pkg/apt.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/pkg/dpkg.sh"
-# shellcheck source=lib/strategy/package.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/strategy/package.sh"
 
 ##

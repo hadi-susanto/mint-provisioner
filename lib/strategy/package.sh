@@ -10,7 +10,7 @@ readonly __MP_STRATEGY_PACKAGE_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/registry.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/registry.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/system.sh"
@@ -18,9 +18,9 @@ source "$MP_LIB/core/system.sh"
 source "$MP_LIB/pkg/apt.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/pkg/apt-repo.sh"
-# shellcheck source=lib/pkg/ppa.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/pkg/ppa.sh"
-# shellcheck source=lib/pkg/dpkg.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/pkg/dpkg.sh"
 
 # 1 when __package_hint_autoremove has given its hint.

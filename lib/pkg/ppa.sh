@@ -11,13 +11,13 @@ readonly __MP_PKG_PPA_LOADED=1
 
 # shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
-# shellcheck source=lib/core/jq.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/core/jq.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/system.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/pkg/apt.sh"
-# shellcheck source=lib/pkg/apt-repo.sh
+# shellcheck source=/dev/null
 source "$MP_LIB/pkg/apt-repo.sh"
 
 ##
