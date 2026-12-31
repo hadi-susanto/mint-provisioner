@@ -25,11 +25,11 @@ source "$MP_LIB/core/paths.sh"
 # PURGE_PATH is a copy from module.conf (D65). A module has one repository or PPA (D83) with one source file (D20) and
 # one key, so APT_SOURCE and APT_KEY do not repeat. HOLD=1 keeps a module at its version; for packages APT knows it
 # instead (D118). INSTALL_PATH is the folder of the module, LINK a link to a command in it and DESKTOP its menu entry,
-# for every strategy.
+# for every strategy. FILE is a file elsewhere that a hook created (files.sh).
 declare -gra __REGISTRY_KEYS=(
-    VERSION INSTALLED_AT SOURCE STRATEGY HOLD INSTALL_PATH LINK DESKTOP PACKAGE APT_SOURCE APT_KEY PURGE_PATH
+    VERSION INSTALLED_AT SOURCE STRATEGY HOLD INSTALL_PATH LINK DESKTOP FILE PACKAGE APT_SOURCE APT_KEY PURGE_PATH
 )
-declare -gra __REGISTRY_REPEATABLE=(LINK PACKAGE PURGE_PATH)
+declare -gra __REGISTRY_REPEATABLE=(LINK FILE PACKAGE PURGE_PATH)
 declare -gra __REGISTRY_REQUIRED=(INSTALLED_AT SOURCE STRATEGY)
 
 ##

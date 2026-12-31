@@ -153,4 +153,60 @@ SCRIPT
     fi
 }
 
+# shellcheck disable=SC2016 # expanded by the hook
+test_a_hook_records_a_file() {
+    use_lib core/hooks.sh
+    local -A env
+    local action
+    local file="$MP_SYSTEM_ROOT/etc/default/app"
+
+    __hook app pre-install.sh 'if mp_record_file /etc/default/app; then echo ours; else echo "status $?"; fi'
+
+    for action in install upgrade; do
+        hook_env app "$action" env
+        run_cmd hook_run app pre-install.sh env --vars
+        assert_eq ours "$RUN_STDOUT"
+        assert_file "${env[MP_WORK_DIR]}/.files/written" --content /etc/default/app
+        hook_cleanup
+    done
+
+    mkdir -p -- "${file%/*}"
+    printf 'mine\n' > "$file"
+    hook_env app install env
+    run_cmd hook_run app pre-install.sh env --vars
+    assert_eq "status 1" "$RUN_STDOUT"
+    assert_contains "$RUN_STDERR" "[WARN] [app] /etc/default/app exists already"
+
+    # Without the if, set -e ends the hook.
+    __hook app pre-install.sh 'mp_record_file /etc/default/app; echo "not reached"'
+    run_cmd hook_run app pre-install.sh env --vars
+    assert_status 1
+    assert_eq "" "$RUN_STDOUT"
+
+    __hook app pre-install.sh 'mp_record_file etc/app'
+    run_cmd hook_run app pre-install.sh env --vars
+    assert_status 2
+    hook_cleanup
+}
+
+test_other_hooks_cannot_record_a_file() {
+    use_lib core/hooks.sh core/hook-api.sh
+    local -A env
+    local action
+
+    __hook app hook.sh 'mp_record_file /etc/default/app'
+
+    for action in remove detect resolve choices; do
+        hook_env app "$action" env
+        run_cmd hook_run app hook.sh env --vars
+        assert_status 2
+        assert_eq "[ERR ] mp_record_file /etc/default/app: works only in pre-install.sh and post-install.sh" \
+            "$RUN_STDERR" "$action"
+        hook_cleanup
+    done
+
+    run_cmd mp_record_file /etc/default/app
+    assert_status 2
+}
+
 run_tests
