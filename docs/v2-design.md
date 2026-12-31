@@ -119,8 +119,8 @@ category file no module uses.
 | `github` | `REPOSITORY`, `ASSET`, optional `ASSET_ARM64`, `SHA256_ASSET`, `SHA256_ASSET_ARM64`, `ASSET_EXTRA` (repeatable) | Latest release tag; without a token, from the redirect of the release page (D114) | The one release asset matching the glob `ASSET`, or `ASSET_ARM64` on arm64 (D125), which may contain `{VERSION}` |
 | `gitlab` | `REPOSITORY`, `ASSET`, optional `ASSET_ARM64`, `SHA256_ASSET`, `SHA256_ASSET_ARM64` | Latest gitlab.com release | As `github` |
 | `external` | `RESOLVER` or a `resolve.sh` hook | Printed by the resolver | URL printed by the resolver |
-| `pypi` | none (the version of the `pipx` strategy's `PIPX_PACKAGE`) | PyPI `info.version` | `pipx install` |
-| `git` | `REPOSITORY_URL`, optional `BRANCH`, `SHALLOW` (`1` default) | `git ls-remote` | Clone |
+| `pypi` | none (the version is that of the `venv` strategy's first `PIP_PACKAGE`) | PyPI `info.version` | `pip install` |
+| `git` | `REPOSITORY_URL` on any host, optional `RELEASE_TAG` (such as `v{VERSION}`) or `BRANCH`, never both (D162) | `git ls-remote`: the highest tag of that format, else the latest commit of the branch | Clone, or `pip install` from the tag or commit |
 
 `PACKAGE` is repeatable, one package per line; every line is installed. The registry records the installed packages,
 and detection, upgrade and removal use that record (a package installed outside `mp` is adopted by `mp install`).
@@ -143,13 +143,17 @@ and detection, upgrade and removal use that record (a package installed outside 
 | `deb` | `github`, `gitlab`, `external` | `DEB_PACKAGE` (dpkg name, for removal) | Install the downloaded `.deb` | Same | `apt-get remove DEB_PACKAGE` |
 | `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` and `DESKTOP_*` (see below), `KEEP_PATH` (repeatable, relative to the install dir), `UPGRADE_WHILE_RUNNING` (`1`) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP_PATH` paths over; refused while a process runs from the dir, unless `UPGRADE_WHILE_RUNNING=1` (D133, D134) | Delete what the registry recorded |
 | `binary` | same as `deb`; `ASSET` is the program itself (D131), and `ASSET_EXTRA` is for `post-install.sh` (D147) | `BIN`, whose first line also names the downloaded file (D155), and `DESKTOP_*` | Place the binary, link `BIN`, write the desktop entry | Same; the old version stays until the new one is recorded (D103) | Delete what the registry recorded |
-| `pipx` | `pypi`, `github` | `PIPX_PACKAGE` (required), `PIPX_INJECT` (repeatable), `PIPX_PYTHON` | `pipx install <pkg>==<version>`, then injections | `pipx install --force` of the new version, injections again | `pipx uninstall` |
-| `git` | `git` | `BIN` and `DESKTOP_*` (builds run in `post-install.sh`) | Clone, link `BIN`, write the desktop entry | `pull --ff-only`, refusing tracked edits; roll back on a failed `post-install.sh` | Delete the clone |
+| `venv` | `pypi`, `git` (D161) | `PIP_PACKAGE` (required, repeatable; the first is the application, D158), `BIN` (required), `DESKTOP_*`, `REQUIRES_PACKAGE` | Build a Python virtual environment in the install dir, `pip install` into it, link `BIN`, write the desktop entry | Same; the old environment is moved aside until the new one is recorded (D157) | Delete what the registry recorded |
+| `git` | `git` | `SHALLOW` (`1` default), `BIN`, `DESKTOP_*` and `REQUIRES_PACKAGE` (builds run in `post-install.sh`) | Clone, link `BIN`, write the desktop entry | `pull --ff-only`, or a checkout of the new tag, refusing tracked edits; roll back on a failed `post-install.sh` | Delete the clone |
 
 `BIN` (repeatable, `<path>` or `<path>:<link name>`) names the commands of a module with an install folder. The menu
 entry comes from `DESKTOP_EXEC`, `DESKTOP_ARG` (repeatable, one argument each), `DESKTOP_ICON`, `DESKTOP_CATEGORIES`,
 `DESKTOP_WM_CLASS` and `DESKTOP_TERMINAL` (`1`). Every path is relative to the install folder, and may be that of a file
 that `post-install.sh` creates (D149).
+
+`REQUIRES_PACKAGE` (repeatable) names APT packages that a `venv` or `git` module needs. `mp` does not install them: a
+missing one fails the module before the confirmation, with the command that installs it (D159). There are no
+dependencies between modules: an application tells the user itself what it misses.
 
 There is no strategy for a module that installs itself (D145). A vendor's installer is never run: its logic is taken out
 of it and expressed as a source, a strategy and hooks.
@@ -172,6 +176,7 @@ module's `PURGE_PATH` matches. A package that another recorded module has too st
   the same check and the same error message.
 - A missing tool is an error only for a module that needs it: `aria2c` when it downloads a file, `curl` when it reads
   text. `mp doctor` checks both.
+- pip downloads the packages of a `venv` module, and Git clones a repository.
 - APT downloads its own packages. `mp` runs `apt-fast` instead of `apt-get` for installs and upgrades when the user has
   it (D88).
 
@@ -219,7 +224,8 @@ Helpers shared by one module's hooks go in `modules/<id>/lib.sh`, sourced only b
 modules need goes to `lib/`.
 
 Default detection when there is no `installed.sh`: a module is installed only when its registry file exists and what
-it records is still present (packages per dpkg, the pipx venv, the install path).
+it records is still present (packages per dpkg, the install path; for `venv` also the Python release it was built for,
+D160).
 
 ## Questions and answers
 
@@ -398,10 +404,10 @@ cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks,
                         hook API, lock, sudo, report, purge
 lib/jq/                 jq programs, run with jq -f
-lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
-lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
+lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab, pypi
+lib/pkg/                apt, ppa, apt repositories, dpkg, git
 lib/integrate/          desktop entries, symlinks, PATH
-lib/strategy/           package, deb, archive, binary, pipx, git; entries (BIN and DESKTOP_* for those with an install
+lib/strategy/           package, deb, archive, binary, venv, git; entries (BIN and DESKTOP_* for those with an install
                         folder)
 lib/vendor/             shared resolvers: jetbrains, hashicorp
 lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it
@@ -427,14 +433,14 @@ directory creation), and every directory comes from a function that honors an ov
 | `MP_STATE_DIR` | `$XDG_STATE_HOME/mint-provisioner` | `registry/<id>.conf`, `registry/<id>.answers.json`, `mp.lock` |
 | `MP_CACHE_DIR` | `$XDG_CACHE_HOME/mint-provisioner` | Downloads |
 | `MP_BIN_DIR` | `~/.local/bin` | Links to `mp`, `mp-ui` and module commands |
-| `MP_INSTALL_DIR` | `~/.local/opt` | Where `archive`, `binary` and `git` modules install, one folder per module (`~/.local/opt/<id>`). Independent of the clone location. An installed module stays in its recorded folder (D130). |
+| `MP_INSTALL_DIR` | `~/.local/opt` | Where `archive`, `binary`, `venv` and `git` modules install, one folder per module (`~/.local/opt/<id>`). Independent of the clone location. An installed module stays in its recorded folder (D130). |
 
 `MP_MODULES` and `MP_CATEGORIES` default to the clone's `modules/` and `categories/`; `mp` keeps a preset value, so
 tests and local catalogs can point elsewhere. A value that is not a folder is an error. `MP_SYSTEM_ROOT` (tests only,
 empty for users) prefixes every system path `mp` writes, so no test can touch `/etc`.
 
 A registry file uses the `module.conf` format: `VERSION`, `INSTALLED_AT`, `SOURCE`, `STRATEGY`, `HOLD` (`1`,
-or absent; never for packages, D118), `INSTALL_PATH`, `PIPX`, `APT_SOURCE`, `APT_KEY`
+or absent; never for packages, D118), `INSTALL_PATH`, `APT_SOURCE`, `APT_KEY`
 (also for a PPA, D83), `DESKTOP`, and repeatable `PACKAGE`, `LINK`, `FILE`, `PURGE_PATH`. `PURGE_PATH` is a copy from
 `module.conf`, used only by `mp remove --purge` of a module that is no longer in the catalog. The non-secret answers are
 in `<id>.answers.json` beside it, one JSON object of `NAME: "text"` pairs, because they may be empty or hold any
@@ -533,11 +539,10 @@ Each milestone is a phase with its own spec in `docs/specs/` (see `docs/specs/RE
 2. APT family: `native`, `ppa`, `apt` sources; `package` strategy; questions and answers; `mp install`, `plan`,
    `remove`.
 3. Downloads: `github` and `gitlab` sources; `deb`, `binary`, `archive` strategies; `outdated`, `upgrade`.
-4. `external` with `resolve.sh`, the jetbrains and hashicorp resolvers; hook records; `pipx`, `git` strategies.
+4. `external` with `resolve.sh`, the jetbrains and hashicorp resolvers; hook records; `venv`, `git` strategies.
 5. Port the v1 catalog in batches by strategy, each batch with its contract tests green.
 6. `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main`.
 
 ## Open questions
 
-- Dependencies between modules (`REQUIRES=`, repeatable), or none at all.
 - Whether the answers file should also hold global options such as `-y` defaults.

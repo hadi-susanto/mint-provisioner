@@ -73,10 +73,10 @@ cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks,
                         hook API, files of hooks, lock, sudo, report, purge
 lib/jq/                 jq programs, run with jq -f
-lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
-lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
+lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab, pypi
+lib/pkg/                apt, ppa, apt repositories, dpkg, git
 lib/integrate/          desktop entries, symlinks, PATH
-lib/strategy/           package, deb, archive, binary, pipx, git; entries (BIN and DESKTOP_* for those with an install
+lib/strategy/           package, deb, archive, binary, venv, git; entries (BIN and DESKTOP_* for those with an install
                         folder)
 lib/vendor/             SOURCE=external: shared resolvers (jetbrains, hashicorp), resolve.sh of a module
 lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it

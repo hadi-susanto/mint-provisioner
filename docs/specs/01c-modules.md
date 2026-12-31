@@ -183,7 +183,7 @@ valid and broken. ShellCheck runs through `tools/check`. The `questions.json` an
   exit 2 before any work. Listing commands skip an invalid module, log it, and exit 1 at the end, so one broken
   module never hides the rest.
 - **D49:** `PIPX_PACKAGE` belongs to the `pipx` strategy and is the pipx package name, required whatever the source.
-  Removal and injection always need it; only `SOURCE=pypi` also uses it as the PyPI name.
+  Removal and injection always need it; only `SOURCE=pypi` also uses it as the PyPI name. Superseded by D156.
 - **D50:** A module is read once, with every schema key allowed. A key that is valid in the schema but not for the
   module's source and strategy is reported with the module and key but without a line number. Catalog modules are
   curated, so this error is rare, and a second read only to find its line is not worth it.
