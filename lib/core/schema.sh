@@ -12,7 +12,7 @@ readonly __MP_CORE_SCHEMA_LOADED=1
 
 # Valid SOURCE and STRATEGY values, in display order.
 declare -gra SCHEMA_SOURCES=(native ppa apt github gitlab external pypi git)
-declare -gra SCHEMA_STRATEGIES=(package deb archive binary pipx git script)
+declare -gra SCHEMA_STRATEGIES=(package deb archive binary pipx git)
 
 declare -gra __SCHEMA_COMMON_KEYS=(
     NAME DESCRIPTION CATEGORY TAG VENDOR HOMEPAGE ALIAS CLI SOURCE STRATEGY PURGE_PATH
@@ -52,7 +52,7 @@ declare -grA __SCHEMA_SOURCE_REPEATABLE=(
     [git]=""
 )
 
-# Space-separated key lists per strategy; "*" in the sources list means any source.
+# Space-separated lists per strategy: its valid sources, and its keys.
 declare -grA __SCHEMA_STRATEGY_SOURCES=(
     [package]="native ppa apt"
     [deb]="github gitlab external"
@@ -60,7 +60,6 @@ declare -grA __SCHEMA_STRATEGY_SOURCES=(
     [binary]="github gitlab external"
     [pipx]="pypi github"
     [git]="git"
-    [script]="*"
 )
 declare -grA __SCHEMA_STRATEGY_KEYS=(
     [package]=""
@@ -69,7 +68,6 @@ declare -grA __SCHEMA_STRATEGY_KEYS=(
     [binary]="BIN_NAME"
     [pipx]="PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON"
     [git]=""
-    [script]=""
 )
 declare -grA __SCHEMA_STRATEGY_REQUIRED=(
     [package]=""
@@ -78,7 +76,6 @@ declare -grA __SCHEMA_STRATEGY_REQUIRED=(
     [binary]="BIN_NAME"
     [pipx]="PIPX_PACKAGE"
     [git]=""
-    [script]=""
 )
 declare -grA __SCHEMA_STRATEGY_REPEATABLE=(
     [package]=""
@@ -87,12 +84,6 @@ declare -grA __SCHEMA_STRATEGY_REPEATABLE=(
     [binary]=""
     [pipx]="PIPX_INJECT"
     [git]=""
-    [script]=""
-)
-
-# Keys of a source that a strategy cannot use. The only download of a binary is the program itself (D131).
-declare -grA __SCHEMA_STRATEGY_REFUSED=(
-    [binary]="ASSET_EXTRA"
 )
 
 # Valid RESOLVER values of SOURCE=external, in display order.
@@ -153,7 +144,6 @@ schema_keys() {
     local source="$1"
     local strategy="$2"
     local -a words
-    local key
 
     SCHEMA_ALLOWED=()
     SCHEMA_REPEATABLE=()
@@ -165,7 +155,7 @@ schema_keys() {
 
     read -r -a words <<< "${__SCHEMA_STRATEGY_SOURCES[$strategy]}"
 
-    if [[ "${words[0]}" != "*" ]] && ! __schema_contains "$source" "${words[@]}"; then
+    if ! __schema_contains "$source" "${words[@]}"; then
         return 1
     fi
 
@@ -183,13 +173,6 @@ schema_keys() {
     read -r -a words <<< \
         "${__SCHEMA_SOURCE_REQUIRED[$source]} ${__SCHEMA_STRATEGY_REQUIRED[$strategy]}"
     SCHEMA_REQUIRED+=("${words[@]}")
-
-    read -r -a words <<< "${__SCHEMA_STRATEGY_REFUSED[$strategy]:-}"
-
-    for key in "${words[@]}"; do
-        __schema_drop SCHEMA_ALLOWED "$key"
-        __schema_drop SCHEMA_REPEATABLE "$key"
-    done
 }
 
 ##
@@ -339,22 +322,6 @@ __schema_contains() {
     done
 
     return 1
-}
-
-# Removes a key from the array named by $1.
-# shellcheck disable=SC2178 # list_ref is a nameref
-__schema_drop() {
-    local -n list_ref="$1"
-
-    local _index
-
-    for _index in "${!list_ref[@]}"; do
-        if [[ "${list_ref[_index]}" == "$2" ]]; then
-            unset 'list_ref[_index]'
-        fi
-    done
-
-    list_ref=("${list_ref[@]}")
 }
 
 # Appends a key to the array named by $1 unless the set named by $2 already holds it.

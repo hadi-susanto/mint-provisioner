@@ -47,8 +47,8 @@ test_download_strategies() {
         "REPOSITORY ASSET DEB_PACKAGE"
     __assert_schema gitlab binary "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 BIN_NAME" "" \
         "REPOSITORY ASSET BIN_NAME"
-    # Without ASSET_EXTRA, because the program is the only download (D131).
-    __assert_schema github binary "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 BIN_NAME" "" \
+    __assert_schema github binary \
+        "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA BIN_NAME" "ASSET_EXTRA" \
         "REPOSITORY ASSET BIN_NAME"
     __assert_schema external archive \
         "RESOLVER PRODUCT ARCHIVE_ROOT BIN DESKTOP_EXEC DESKTOP_ARG DESKTOP_ICON DESKTOP_CATEGORIES DESKTOP_WM_CLASS KEEP_PATH UPGRADE_WHILE_RUNNING" \
@@ -64,12 +64,10 @@ test_pipx_requires_pipx_package_with_either_source() {
         "ASSET_EXTRA PIPX_INJECT" "REPOSITORY ASSET PIPX_PACKAGE"
 }
 
-test_git_and_script_strategies() {
+test_git_strategy() {
     use_lib core/schema.sh
 
     __assert_schema git git "REPOSITORY_URL BRANCH SHALLOW" "" "REPOSITORY_URL"
-    __assert_schema git script "REPOSITORY_URL BRANCH SHALLOW" "" "REPOSITORY_URL"
-    __assert_schema pypi script "" "" ""
 }
 
 test_every_listed_pair_is_valid_and_others_are_not() {
@@ -83,7 +81,6 @@ test_every_listed_pair_is_valid_and_others_are_not() {
         [binary]="github gitlab external"
         [pipx]="pypi github"
         [git]="git"
-        [script]="native ppa apt github gitlab external pypi git"
     )
 
     for strategy in "${SCHEMA_STRATEGIES[@]}"; do
@@ -197,7 +194,7 @@ test_unknown_values_are_rejected() {
         assert_status 1
     done
 
-    for value in "" native PACKAGE "*"; do
+    for value in "" native PACKAGE script "*"; do
         run_cmd schema_has_strategy "$value"
         assert_status 1
     done
@@ -263,32 +260,30 @@ __doc_keys() {
     fi
 }
 
-# Prints the schema's keys as "KEY|required|repeatable" lines, sorted, for the current SCHEMA_* arrays minus the keys
-# of a baseline: the keys a source or strategy adds.
+# Prints keys of the schema as "KEY|required|repeatable" lines, sorted. Each argument is a space-separated list:
+# __schema_rows <keys> <required> <repeatable>
 __schema_rows() {
-    local -n base_allowed_ref="$1"
-    local -A base=()
-    local -A required=()
-    local -A repeatable=()
+    local -a keys
     local -a rows=()
     local key
+    local required
+    local repeatable
 
-    for key in "${base_allowed_ref[@]}"; do
-        base[$key]=1
-    done
+    read -r -a keys <<< "$1"
 
-    for key in "${SCHEMA_REQUIRED[@]}"; do
-        required[$key]=yes
-    done
+    for key in "${keys[@]}"; do
+        required=""
+        repeatable=""
 
-    for key in "${SCHEMA_REPEATABLE[@]}"; do
-        repeatable[$key]=yes
-    done
-
-    for key in "${SCHEMA_ALLOWED[@]}"; do
-        if [[ -z "${base[$key]:-}" ]]; then
-            rows+=("$key|${required[$key]:-}|${repeatable[$key]:-}")
+        if [[ " $2 " == *" $key "* ]]; then
+            required=yes
         fi
+
+        if [[ " $3 " == *" $key "* ]]; then
+            repeatable=yes
+        fi
+
+        rows+=("$key|$required|$repeatable")
     done
 
     if (( ${#rows[@]} > 0 )); then
@@ -335,25 +330,19 @@ test_docs_list_every_source_and_strategy_in_order() {
     assert_eq "${SCHEMA_STRATEGIES[*]}" "$(__doc_names Strategies | tr '\n' ' ' | sed 's/ $//')"
 }
 
-# shellcheck disable=SC2034 # the baselines are read through __schema_rows' nameref
 test_docs_match_the_schema_keys() {
     use_lib core/schema.sh
-    local -a none=()
-    local -a common
-    local -a source_base
     local -a pair_sources
     local source
     local strategy
-    local base_source
 
-    # pypi has no keys and script none, so pypi/script holds exactly the common keys.
-    schema_keys pypi script
-    common=("${SCHEMA_ALLOWED[@]}")
-    assert_eq "$(__schema_rows none)" "$(__doc_keys "Common keys")" "common keys differ from docs/schema.md"
+    assert_eq "$(__schema_rows "$__COMMON" "$__COMMON_REQUIRED" "$__COMMON_REPEATABLE")" \
+        "$(__doc_keys "Common keys")" "common keys differ from docs/schema.md"
 
     for source in "${SCHEMA_SOURCES[@]}"; do
-        schema_keys "$source" script
-        assert_eq "$(__schema_rows common)" "$(__doc_keys Sources "$source")" "source $source differs from docs/schema.md"
+        assert_eq "$(__schema_rows "${__SCHEMA_SOURCE_KEYS[$source]}" "${__SCHEMA_SOURCE_REQUIRED[$source]}" \
+            "${__SCHEMA_SOURCE_REPEATABLE[$source]}")" \
+            "$(__doc_keys Sources "$source")" "source $source differs from docs/schema.md"
     done
 
     for strategy in "${SCHEMA_STRATEGIES[@]}"; do
@@ -365,20 +354,14 @@ test_docs_match_the_schema_keys() {
             fi
         done
 
-        if [[ "$strategy" == "script" ]]; then
-            assert_eq "any" "$(__doc_valid_sources script)" "valid sources of script"
-        else
-            # Compared as sets: the doc may name the main source first.
-            assert_eq "$(printf '%s\n' "${pair_sources[@]}" | LC_ALL=C sort)" \
-                "$(__doc_valid_sources "$strategy" | sed 's/, /\n/g' | LC_ALL=C sort)" \
-                "valid sources of $strategy differ from docs/schema.md"
-        fi
+        # Compared as sets: the doc may name the main source first.
+        assert_eq "$(printf '%s\n' "${pair_sources[@]}" | LC_ALL=C sort)" \
+            "$(__doc_valid_sources "$strategy" | sed 's/, /\n/g' | LC_ALL=C sort)" \
+            "valid sources of $strategy differ from docs/schema.md"
 
-        base_source="${pair_sources[0]}"
-        schema_keys "$base_source" script
-        source_base=("${SCHEMA_ALLOWED[@]}")
-        schema_keys "$base_source" "$strategy"
-        assert_eq "$(__schema_rows source_base)" "$(__doc_keys Strategies "$strategy")" \
+        assert_eq "$(__schema_rows "${__SCHEMA_STRATEGY_KEYS[$strategy]}" "${__SCHEMA_STRATEGY_REQUIRED[$strategy]}" \
+            "${__SCHEMA_STRATEGY_REPEATABLE[$strategy]}")" \
+            "$(__doc_keys Strategies "$strategy")" \
             "strategy $strategy differs from docs/schema.md"
     done
 }

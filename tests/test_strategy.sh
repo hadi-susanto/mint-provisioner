@@ -32,7 +32,7 @@ test_a_strategy_that_does_not_exist_yet_is_an_error() {
         assert_eq "" "$RUN_STDERR"
     done
 
-    for strategy in pipx git script; do
+    for strategy in pipx git; do
         registry=([STRATEGY]="$strategy")
 
         run_cmd strategy_check htop "$strategy"
@@ -171,7 +171,7 @@ test_remove_of_a_strategy_that_does_not_exist_yet() {
 
     use_lib dispatch/strategy.sh
 
-    for strategy in pipx git script; do
+    for strategy in pipx git; do
         entry=([STRATEGY]="$strategy")
         __record app "$strategy"
 
@@ -319,7 +319,7 @@ test_which_strategies_need_sudo() {
         assert_status 0
     done
 
-    for strategy in archive binary pipx git script; do
+    for strategy in archive binary pipx git; do
         run_cmd strategy_needs_sudo "$strategy"
         assert_status 1
     done
@@ -358,7 +358,7 @@ test_other_strategies_are_held_by_the_registry() {
 
     use_lib dispatch/strategy.sh
 
-    for strategy in archive binary pipx git script; do
+    for strategy in archive binary pipx git; do
         __record app "$strategy"
         printf '{"NAME":"x y"}\n' > "$MP_STATE_DIR/registry/app.answers.json"
         registry_load app entry

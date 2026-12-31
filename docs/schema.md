@@ -105,7 +105,7 @@ that GitHub publishes for an asset is used first, so most modules need no `SHA25
 | `ASSET_ARM64` | | | As `ASSET`, for arm64. Without it, the module cannot be installed there |
 | `SHA256_ASSET` | | | Glob of the release asset with the SHA256 checksum: a list such as `SHA256SUMS`, or a file for `ASSET` alone. When it is set, a missing checksum fails the module |
 | `SHA256_ASSET_ARM64` | | | As `SHA256_ASSET`, for arm64; only needed when `SHA256_ASSET` does not list `ASSET_ARM64` |
-| `ASSET_EXTRA` | | yes | Glob of another release asset to download with `ASSET`; not valid with `STRATEGY=binary` |
+| `ASSET_EXTRA` | | yes | Glob of another release asset to download with `ASSET`, for the install hooks: they find it in `MP_DOWNLOAD_DIR` |
 
 ### `gitlab`
 
@@ -189,9 +189,9 @@ that the archive does not have fails the module, and the installed version stays
 
 ### `binary`
 
-Valid sources: `github`, `gitlab`, `external`. For a release whose only download is the program itself (D131): installs
-it into its own folder and links it into the bin folder. An archive or a compressed file is refused; use `archive` for a
-program inside one, and `script` for a program that needs more downloads.
+Valid sources: `github`, `gitlab`, `external`. For a release whose asset is the program itself (D131): installs it
+into its own folder and links it into the bin folder. An archive or a compressed file is refused; use `archive` for a
+program inside one. Other files that the program needs are `ASSET_EXTRA`, which `post-install.sh` installs (D147).
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
@@ -215,13 +215,6 @@ module's `post-install.sh`.
 
 This strategy has no keys of its own.
 
-### `script`
-
-Status: phase 04. Valid sources: any. The module ships `install.sh`, `upgrade.sh` and `remove.sh`. The source still
-supplies the latest version.
-
-This strategy has no keys of its own.
-
 ## Valid pairs
 
 | `STRATEGY` | `native` | `ppa` | `apt` | `github` | `gitlab` | `external` | `pypi` | `git` |
@@ -232,7 +225,6 @@ This strategy has no keys of its own.
 | `binary` | | | | yes | yes | yes | | |
 | `pipx` | | | | yes | | | yes | |
 | `git` | | | | | | | | yes |
-| `script` | yes | yes | yes | yes | yes | yes | yes | yes |
 
 ## Examples
 

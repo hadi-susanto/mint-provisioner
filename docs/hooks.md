@@ -2,8 +2,6 @@
 
 A hook is a script that a module ships next to its `module.conf`, for what a strategy cannot do. Most modules need none.
 
-**Status:** the hooks of the table run. The hooks of `STRATEGY=script` follow in 04b.
-
 | Hook | Runs | Purpose |
 |---|---|---|
 | `installed.sh` | Whenever `mp` checks whether the module is installed | Exit 0 when it is installed, 1 when it is not; replaces the default check. Gets no answers (D74) |

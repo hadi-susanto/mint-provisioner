@@ -189,8 +189,8 @@ test_load_reports_repeated_key_outside_its_pair() {
 
     __assert_invalid tool "[tool] module.conf: key PACKAGE is not valid with SOURCE=github STRATEGY=binary"
 
-    __write_module tool2 $'NAME=tool2\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=script\nBIN=a\nBIN=b\n'
-    __assert_invalid tool2 "key BIN is not valid with SOURCE=pypi STRATEGY=script"
+    __write_module tool2 $'NAME=tool2\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=pipx\nPIPX_PACKAGE=t\nBIN=a\nBIN=b\n'
+    __assert_invalid tool2 "key BIN is not valid with SOURCE=pypi STRATEGY=pipx"
 
     __write_module tool3 $'NAME=tool3\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=pipx\nREPOSITORY=o/r\nASSET=a\nPIPX_PACKAGE=t\nBIN=a\n'
     __assert_invalid tool3 "key BIN is not valid with SOURCE=github STRATEGY=pipx"
@@ -257,8 +257,13 @@ test_load_checks_the_name_of_a_binary() {
         assert_status 0
     done
 
+    # For post-install.sh (D147).
     __write_module tool "${lines}BIN_NAME=yq"$'\nASSET_EXTRA=x\n'
-    __assert_invalid tool "[tool] module.conf: key ASSET_EXTRA is not valid with SOURCE=github STRATEGY=binary"
+    run_cmd module_load tool config
+    assert_status 0
+
+    __write_module tool "${lines/STRATEGY=binary/STRATEGY=script}"
+    __assert_invalid tool "[tool] module.conf: unknown STRATEGY script (valid: package, deb, archive, binary, pipx, git)"
 }
 
 # Writes a module with a repository and loads it: __load_repository <source> <repository>

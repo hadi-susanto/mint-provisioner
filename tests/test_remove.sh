@@ -315,11 +315,11 @@ test_unsafe_recorded_path_and_unsupported_strategy_are_refused() {
     assert_contains "$RUN_STDERR" '[gone] refusing to purge "/etc"'
     __assert_untouched "unsafe recorded path"
 
-    sed -i 's/^STRATEGY=.*/STRATEGY=script/' "$REGISTRY/gone.conf"
+    sed -i 's/^STRATEGY=.*/STRATEGY=pipx/' "$REGISTRY/gone.conf"
     mp_run remove htop gone -y
     assert_status 1
-    assert_contains "$RUN_STDERR" "[gone] strategy script is not supported yet"
-    __assert_untouched "script"
+    assert_contains "$RUN_STDERR" "[gone] strategy pipx is not supported yet"
+    __assert_untouched "pipx"
     assert_eq gone.conf,htop.conf "$(__recorded)"
 }
 
