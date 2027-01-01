@@ -29,7 +29,8 @@ PACKAGE=htop
 - No value contains a tab.
 - A key that is not listed for the module's source and strategy is an error, and so is a missing required key.
 - A value of a source or strategy key or `PURGE_PATH` may contain `{NAME}`, where `NAME` is a question in the module's
-  `questions.json` (see [`questions.md`](questions.md)). The asset keys may contain `{VERSION}`. `{` has no other use.
+  `questions.json` (see [`questions.md`](questions.md)). The asset keys and `RELEASE_TAG` may
+  contain `{VERSION}`. `{` has no other use.
 
 ## Common keys
 
@@ -133,20 +134,22 @@ two, never both. A resolver knows the file for amd64 and the one for arm64, and 
 
 ### `pypi`
 
-Status: phase 04. Latest version: PyPI `info.version` of the `pipx` strategy's `PIPX_PACKAGE`. Only valid with the
-`pipx` strategy.
+Latest version: the one that PyPI shows for the first `PIP_PACKAGE` of the `venv` strategy, the only strategy that takes
+this source.
 
 This source has no keys of its own.
 
 ### `git`
 
-Status: phase 04. Latest version: `git ls-remote`.
+A Git repository on any host. With `RELEASE_TAG`, the latest version is that of the highest tag of this format. Without
+it, it is the latest commit of a branch, so every new commit is a new version (D162). `git` must be installed. None of
+the keys can have the answer to a question.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
 | `REPOSITORY_URL` | yes | | Clone URL, starting with `https://` |
-| `BRANCH` | | | Branch to follow; default: the remote's default branch |
-| `SHALLOW` | | | `1` (default) for a shallow clone, `0` for a full one |
+| `RELEASE_TAG` | | | Format of the release tags, with `{VERSION}` once, such as `v{VERSION}`. It stands for numbers with dots between them, so a pre-release such as `v2.4.0RC1` is skipped |
+| `BRANCH` | | | Branch to follow, not together with `RELEASE_TAG`; default: the default branch of the repository |
 
 ## Strategies
 
@@ -193,27 +196,35 @@ Also takes the keys of [Commands and menu entry](#commands-and-menu-entry).
 |---|---|---|---|
 | `BIN` | yes | yes | As below. The first one also names the downloaded file, which is installed as `MP_INSTALL_DIR/<id>/<path>`: that path is a file name of letters, digits, `.`, `_`, `+` and `-`, starting with a letter or digit |
 
-### `pipx`
+### `venv`
 
-Status: phase 04. Valid sources: `pypi`, `github`. Installs a Python application with pipx; with `github`, from
-`git+https://github.com/<REPOSITORY>@<tag>`.
+Valid sources: `pypi`, `git`. Installs a Python application with pip into a virtual environment, which is the folder of
+the module (D156). It uses the Python of the system and needs the package `python3-venv`. With `git`, pip builds the
+application from the tag or commit, so the project needs a `pyproject.toml` or a `setup.py`. The command is missing while
+an upgrade runs.
+
+Also takes the keys of [Commands and menu entry](#commands-and-menu-entry).
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
-| `PIPX_PACKAGE` | yes | | pipx package name, used by install, `pipx inject` and `pipx uninstall`; the PyPI name with `pypi` (D49) |
-| `PIPX_INJECT` | | yes | Extra package injected into the venv |
-| `PIPX_PYTHON` | | | Python interpreter for the venv |
+| `PIP_PACKAGE` | yes | yes | Name of a Python package, with extras in brackets when needed, such as `black[jupyter]`; no version, URL or placeholder. The first line is the application, in the version of the module. Further ones are installed with it, in the version that pip chooses (D158) |
+| `BIN` | yes | yes | As below. pip puts the commands of the application into `bin/` |
+| `REQUIRES_PACKAGE` | | yes | APT package that must be installed already. A missing one fails the module, with the command that installs it (D159) |
 
 ### `git`
 
 Status: phase 04. Valid sources: `git`. Clones the repository; upgrades with `pull --ff-only`. Builds run in the
 module's `post-install.sh`.
 
-This strategy has only the keys of [Commands and menu entry](#commands-and-menu-entry).
+Also takes the keys of [Commands and menu entry](#commands-and-menu-entry).
+
+| Key | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `SHALLOW` | | | `1` (default) for a shallow clone, `0` for a full one |
 
 ### Commands and menu entry
 
-For `archive`, `binary` and `git`. Links in the bin folder, and the menu entry `mp-<id>.desktop`. Every path is
+For `archive`, `binary`, `venv` and `git`. Links in the bin folder, and the menu entry `mp-<id>.desktop`. Every path is
 relative to the install folder and must stay inside it. A missing file fails the module, and the installed version
 stays. A file that `post-install.sh` creates, such as a wrapper, may be named too: with that hook, `mp` checks the
 files after it (D149).
@@ -236,7 +247,7 @@ files after it (D149).
 | `deb` | | | | yes | yes | yes | | |
 | `archive` | | | | yes | yes | yes | | |
 | `binary` | | | | yes | yes | yes | | |
-| `pipx` | | | | yes | | | yes | |
+| `venv` | | | | | | | yes | yes |
 | `git` | | | | | | | | yes |
 
 ## Examples
@@ -275,13 +286,29 @@ KEEP_PATH=conf/settings.xml
 KEEP_PATH=conf/toolchains.xml
 ```
 
-A Python application from PyPI (phase 04):
+A Python application from PyPI:
 
 ```ini
 NAME=pgcli
 DESCRIPTION="PostgreSQL CLI with autocompletion and syntax highlighting."
 CATEGORY=db
 SOURCE=pypi
-STRATEGY=pipx
-PIPX_PACKAGE=pgcli
+STRATEGY=venv
+PIP_PACKAGE=pgcli
+BIN=bin/pgcli
+```
+
+A Python application from the release tags of a Git repository:
+
+```ini
+NAME=OneDriveGUI
+DESCRIPTION="Graphical interface for the OneDrive client."
+CATEGORY=gui
+SOURCE=git
+REPOSITORY_URL="https://github.com/bpozdena/OneDriveGUI.git"
+RELEASE_TAG="v{VERSION}"
+STRATEGY=venv
+PIP_PACKAGE=onedrive-gui
+BIN=bin/onedrive-gui
+REQUIRES_PACKAGE=libxcb-cursor0
 ```

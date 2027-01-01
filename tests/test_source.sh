@@ -66,23 +66,6 @@ __assert_result() {
     assert_eq "$2|$3|$4" "${SOURCE_STATE[$1]}|${SOURCE_INSTALLED[$1]}|${SOURCE_LATEST[$1]}" "$1"
 }
 
-test_sources_that_do_not_exist_yet_are_an_error() {
-    local source
-
-    use_lib dispatch/source.sh
-
-    for source in native ppa apt github gitlab external; do
-        run_cmd source_check app "$source"
-        assert_status 0
-    done
-
-    for source in pypi git; do
-        run_cmd source_check app "$source"
-        assert_status 1
-        assert_eq "[ERR ] [app] source $source is not supported yet" "$RUN_STDERR"
-    done
-}
-
 test_all_modules_are_looked_up_with_one_call_each() {
     __setup
     __module bat bat
@@ -343,6 +326,40 @@ test_releases_of_both_sources() {
     __assert_result new outdated 1.0 1.1
     __assert_result same up-to-date 2.0 2.0
     __assert_result lab outdated 1.140.0 1.141.0
+    __assert_nothing_left
+    hook_cleanup
+}
+
+# Changes the module of __release into a Python application: __python <id> <conf line>...
+__python() {
+    local id="$1"
+    shift
+
+    printf '%s\n' NAME=x DESCRIPTION=x CATEGORY=cli STRATEGY=venv BIN=bin/x "$@" > "$MP_MODULES/$id/module.conf"
+    sed -i 's/^STRATEGY=.*/STRATEGY=venv/' "$MP_STATE_DIR/registry/$id.conf"
+}
+
+test_versions_of_python_applications() {
+    local commit=2222222222222222222222222222222222222222
+
+    __setup
+    __release package pypi 1.0
+    __release tags git 1.3.2
+    __release branch git "$commit"
+    __python package SOURCE=pypi 'PIP_PACKAGE=app[x]' PIP_PACKAGE=more
+    __python tags SOURCE=git REPOSITORY_URL=https://example.com/tags "RELEASE_TAG=v{VERSION}" PIP_PACKAGE=app
+    __python branch SOURCE=git REPOSITORY_URL=https://example.com/branch PIP_PACKAGE=app
+    __pypi app 1.1
+    mock_reply git 0 --args "*https://example.com/tags" --stdout "$commit"$'\trefs/tags/v2.4.0\n'
+    mock_reply git 0 --args "*https://example.com/branch HEAD" --stdout "$commit"$'\tHEAD\n'
+
+    __find package tags branch
+
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+    __assert_result package outdated 1.0 1.1
+    __assert_result tags outdated 1.3.2 2.4.0
+    __assert_result branch up-to-date "$commit" "$commit"
     __assert_nothing_left
     hook_cleanup
 }
@@ -665,11 +682,75 @@ test_resolve_has_nothing_to_do_for_apt() {
     assert_status 0
     assert_eq 0 "${#FILES[@]}"
     assert_mock_log ""
+}
 
-    config[SOURCE]=pypi
-    run_cmd source_resolve app config
-    assert_status 1
-    assert_contains "$RUN_STDERR" "[app] source pypi is not supported yet"
+# Publishes the version of a package on PyPI: __pypi <package> <version>
+__pypi() {
+    mock_reply curl 0 --args "*-- https://pypi.org/pypi/$1/json" \
+        --stdout $'HTTP/2 200 \r\n\r\n{ "info": { "version": "'"$2"$'" } }'
+}
+
+# Resolves a Python application, then downloads it: __resolve_python <conf line>...
+# shellcheck disable=SC2034 # filled through namerefs
+__resolve_python() {
+    local -A config=()
+
+    mkdir -p -- "$MP_MODULES/app"
+    printf '%s\n' NAME=x DESCRIPTION=x CATEGORY=cli STRATEGY=venv BIN=bin/app "$@" > "$MP_MODULES/app/module.conf"
+    __resolve_again
+    module_load app config
+    source_download app config
+    DOWNLOADED="${config[VERSION]:-}|${config[REQUIREMENT]:-}|${config[DOWNLOAD_DIR]:-}"
+}
+
+test_resolve_a_package_of_pypi() {
+    local -A FILES
+    local DOWNLOADED
+
+    __setup
+    SOURCE_RELEASE=(['app.URL']=old ['other.FILE']=kept)
+    mock_missing aria2c
+    __pypi app 4.8.1
+
+    __resolve_python SOURCE=pypi 'PIP_PACKAGE=app[gui]' PIP_PACKAGE=more
+    assert_status 0
+    assert_eq "2|4.8.1|app[gui]==4.8.1" "${#FILES[@]}|${FILES[VERSION]}|${FILES[REQUIREMENT]}"
+    assert_eq "4.8.1|app[gui]==4.8.1|" "$DOWNLOADED"
+    assert_eq "$__LOOKUP" "$RUN_STDERR"
+    assert_no_file "$MP_CACHE_DIR"
+
+    __pypi app ""
+    __resolve_python SOURCE=pypi PIP_PACKAGE=app
+    __assert_unresolved "cannot find the latest version"
+    assert_eq "||" "$DOWNLOADED"
+}
+
+test_resolve_a_tag_and_a_branch() {
+    local -A FILES
+    local DOWNLOADED
+    local url=https://example.com/o/app.git
+    local commit=1111111111111111111111111111111111111111
+
+    __setup
+    SOURCE_RELEASE=(['other.FILE']=kept)
+    mock_reply git 0 --args "ls-remote --tags *" --stdout "$commit"$'\trefs/tags/v2.4.0RC1\n'"$commit"$'\trefs/tags/v2.4.0\n'
+    mock_reply git 0 --args "ls-remote -- $url refs/heads/main" --stdout "$commit"$'\trefs/heads/main\n'
+
+    __resolve_python SOURCE=git "REPOSITORY_URL=$url" "RELEASE_TAG=v{VERSION}" PIP_PACKAGE=app
+    assert_status 0
+    assert_eq "2.4.0|app @ git+$url@v2.4.0|" "$DOWNLOADED"
+
+    # The commit, so that pip installs what was confirmed.
+    __resolve_python SOURCE=git "REPOSITORY_URL=$url" BRANCH=main PIP_PACKAGE=app
+    assert_status 0
+    assert_eq "$commit|app @ git+$url@$commit|" "$DOWNLOADED"
+
+    __resolve_python SOURCE=git "REPOSITORY_URL=$url" "RELEASE_TAG=x{VERSION}" PIP_PACKAGE=app
+    __assert_unresolved "$url has no tag like RELEASE_TAG=x{VERSION}"
+
+    mock_missing git
+    __resolve_python SOURCE=git "REPOSITORY_URL=$url" PIP_PACKAGE=app
+    __assert_unresolved "git is not installed; install it with: sudo apt-get install git"
 }
 
 test_resolve_github_asset() {
@@ -885,20 +966,20 @@ __resolve_again() {
 }
 
 # shellcheck disable=SC2034 # read by the library
-test_which_sources_have_files() {
+test_which_sources_are_resolved_before_the_confirmation() {
     local source
 
     __setup
 
     for source in native ppa apt; do
         MODULE_SOURCE[app]="$source"
-        run_cmd source_has_files app
+        run_cmd source_needs_resolve app
         assert_status 1
     done
 
-    for source in github gitlab external; do
+    for source in github gitlab external pypi git; do
         MODULE_SOURCE[app]="$source"
-        run_cmd source_has_files app
+        run_cmd source_needs_resolve app
         assert_status 0
     done
 }

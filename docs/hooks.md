@@ -158,7 +158,7 @@ Every path is absolute.
 | `MP_ID` | Module ID |
 | `MP_ACTION` | `install` (also for a reinstall), `upgrade`, `remove`, `detect` in `installed.sh`, `choices` in `choices.sh`, `resolve` in `resolve.sh` |
 | `MP_PURGE` | `0`; `1` only in the remove hooks, with `--purge` |
-| `MP_VERSION` | In the install hooks, the version of the downloaded release; empty for a module without a download |
+| `MP_VERSION` | In the install hooks, the version that is installed; empty for a module whose packages come from APT |
 | `MP_DOWNLOAD_DIR` | In the install hooks, the folder with the downloaded files, `ASSET_EXTRA` included; empty for a module without a download. `mp` deletes it at the end |
 | `MP_ARCH` | Architecture of the system as `dpkg` names it, such as `amd64` or `arm64` |
 | `MP_LIB` | The libraries of `mp` |

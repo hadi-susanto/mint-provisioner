@@ -352,7 +352,7 @@ test_placeholders() {
     use_lib core/questions.sh
     # shellcheck disable=SC2034 # read through a nameref
     local -A config=(
-        [NAME]="App" [PACKAGE]=$'{CHANNEL}\nx-{PORT}-{CHANNEL}' [ASSET]="app-{VERSION}-{CHANNEL}.deb" [ASSET_ARM64]="app-{VERSION}.deb" [SHA256_ASSET_ARM64]="{VERSION}.sha256"
+        [NAME]="App" [PACKAGE]=$'{CHANNEL}\nx-{PORT}-{CHANNEL}' [ASSET]="app-{VERSION}-{CHANNEL}.deb" [ASSET_ARM64]="app-{VERSION}.deb" [SHA256_ASSET_ARM64]="{VERSION}.sha256" [RELEASE_TAG]="v{VERSION}"
         [PURGE_PATH]=".config/{CHANNEL}"
     )
 
@@ -375,7 +375,7 @@ test_placeholders() {
 [ERR ] [app] module.conf: PRODUCT: "{" is not allowed, because this key is used before any answer is known
 [ERR ] [app] module.conf: PURGE_PATH: "{" must start a placeholder such as {CHANNEL}
 [ERR ] [app] module.conf: REPO_SUITE: "{" must start a placeholder such as {CHANNEL}
-[ERR ] [app] module.conf: REPO_URL: {VERSION} is allowed only in ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA' "$RUN_STDERR"
+[ERR ] [app] module.conf: REPO_URL: {VERSION} is allowed only in ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA RELEASE_TAG' "$RUN_STDERR"
 }
 
 test_purge_path_takes_only_a_choice() {

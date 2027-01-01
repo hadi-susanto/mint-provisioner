@@ -26,23 +26,21 @@ test_a_strategy_that_does_not_exist_yet_is_an_error() {
 
     use_lib dispatch/strategy.sh
 
-    for strategy in package deb archive binary; do
+    for strategy in package deb archive binary venv; do
         run_cmd strategy_check htop "$strategy"
         assert_status 0
         assert_eq "" "$RUN_STDERR"
     done
 
-    for strategy in pipx git; do
-        registry=([STRATEGY]="$strategy")
+    registry=([STRATEGY]=git)
 
-        run_cmd strategy_check htop "$strategy"
-        assert_status 1
-        assert_eq "[ERR ] [htop] strategy $strategy is not supported yet" "$RUN_STDERR"
+    run_cmd strategy_check htop git
+    assert_status 1
+    assert_eq "[ERR ] [htop] strategy git is not supported yet" "$RUN_STDERR"
 
-        run_cmd strategy_detect htop registry
-        assert_status 2
-        assert_eq "[ERR ] [htop] strategy $strategy is not supported yet" "$RUN_STDERR"
-    done
+    run_cmd strategy_detect htop registry
+    assert_status 2
+    assert_eq "[ERR ] [htop] strategy git is not supported yet" "$RUN_STDERR"
 }
 
 # shellcheck disable=SC2034 # values is read through a nameref
@@ -82,15 +80,15 @@ test_install_and_undo_reach_the_strategy_of_the_module() {
 
 # shellcheck disable=SC2034 # read through namerefs
 test_install_and_undo_of_a_strategy_that_does_not_exist_yet() {
-    local -A config=([STRATEGY]=pipx)
+    local -A config=([STRATEGY]=git)
     local -A record=()
 
     use_lib dispatch/strategy.sh
-    local -A MODULE_STRATEGY=([maven]=pipx)
+    local -A MODULE_STRATEGY=([maven]=git)
 
     run_cmd strategy_install maven config /work record
     assert_status 1
-    assert_eq "[ERR ] [maven] strategy pipx is not supported yet" "$RUN_STDERR"
+    assert_eq "[ERR ] [maven] strategy git is not supported yet" "$RUN_STDERR"
 
     run_cmd strategy_undo maven /work
     assert_status 0
@@ -116,10 +114,10 @@ test_an_upgrade_is_an_install_except_for_packages() {
     assert_status 0
     assert_eq "install htop config /work record" "$RUN_STDOUT"
 
-    config[STRATEGY]=pipx
+    config[STRATEGY]=git
     run_cmd strategy_upgrade htop config /work record
     assert_status 1
-    assert_eq "[ERR ] [htop] strategy pipx is not supported yet" "$RUN_STDERR"
+    assert_eq "[ERR ] [htop] strategy git is not supported yet" "$RUN_STDERR"
 }
 
 test_which_strategies_record_the_version() {
@@ -164,26 +162,23 @@ test_remove_uses_the_recorded_strategy() {
 
 # shellcheck disable=SC2034 # read through namerefs
 test_remove_of_a_strategy_that_does_not_exist_yet() {
-    local strategy
     local -A rows
     local -A entry
     local -a ids=(app)
 
     use_lib dispatch/strategy.sh
 
-    for strategy in pipx git; do
-        entry=([STRATEGY]="$strategy")
-        __record app "$strategy"
+    entry=([STRATEGY]=git)
+    __record app git
 
-        run_cmd strategy_remove app entry
-        assert_status 1
-        assert_eq "[ERR ] [app] strategy $strategy is not supported yet" "$RUN_STDERR"
+    run_cmd strategy_remove app entry
+    assert_status 1
+    assert_eq "[ERR ] [app] strategy git is not supported yet" "$RUN_STDERR"
 
-        run_cmd strategy_remove_plan ids rows
-        assert_status 1
-        assert_eq "[ERR ] [app] strategy $strategy is not supported yet" "$RUN_STDERR"
-        assert_eq unset "${rows[app]-unset}"
-    done
+    run_cmd strategy_remove_plan ids rows
+    assert_status 1
+    assert_eq "[ERR ] [app] strategy git is not supported yet" "$RUN_STDERR"
+    assert_eq unset "${rows[app]-unset}"
 }
 
 # Adds an install folder, a link, a menu entry and the file of a hook to a registry entry, and creates them: __record_files <id>.
@@ -321,7 +316,7 @@ test_which_strategies_need_sudo() {
         assert_status 0
     done
 
-    for strategy in archive binary pipx git; do
+    for strategy in archive binary venv git; do
         run_cmd strategy_needs_sudo "$strategy"
         assert_status 1
     done
@@ -360,7 +355,7 @@ test_other_strategies_are_held_by_the_registry() {
 
     use_lib dispatch/strategy.sh
 
-    for strategy in archive binary pipx git; do
+    for strategy in archive binary venv git; do
         __record app "$strategy"
         printf '{"NAME":"x y"}\n' > "$MP_STATE_DIR/registry/app.answers.json"
         registry_load app entry

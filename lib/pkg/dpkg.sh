@@ -131,6 +131,45 @@ dpkg_installed() {
 }
 
 ##
+# dpkg_require <id> <package>...
+#
+# Checks that packages are installed. mp never installs what a module needs on its own (D37, D159).
+#
+# Parameters:
+#   id         Module ID, for errors.
+#   package    Package name.
+#
+# Returns:
+#   1 when a package is missing (logged with the command that installs all of them).
+#   2 when dpkg-query fails (logged).
+#
+dpkg_require() {
+    local module_id="$1"
+    shift
+
+    local -a missing=()
+    local package
+    local status
+
+    for package in "$@"; do
+        status=0
+        dpkg_installed "$package" || status=$?
+
+        case "$status" in
+            0) ;;
+            1) missing+=("$package") ;;
+            *) return 2 ;;
+        esac
+    done
+
+    if (( ${#missing[@]} > 0 )); then
+        log_error "[$module_id] needs more packages; install them with: sudo apt-get install ${missing[*]}"
+
+        return 1
+    fi
+}
+
+##
 # dpkg_removable <package> [--purge]
 #
 # Checks whether dpkg has anything of a package to remove. Unlike dpkg_installed, this includes a package that is only

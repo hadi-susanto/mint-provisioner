@@ -58,19 +58,19 @@ test_download_strategies() {
         "BIN DESKTOP_ARG KEEP_PATH" ""
 }
 
-test_pipx_requires_pipx_package_with_either_source() {
+test_venv_requires_a_package_and_a_command_with_either_source() {
     use_lib core/schema.sh
 
-    __assert_schema pypi pipx "PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON" "PIPX_INJECT" "PIPX_PACKAGE"
-    __assert_schema github pipx \
-        "REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON" \
-        "ASSET_EXTRA PIPX_INJECT" "REPOSITORY ASSET PIPX_PACKAGE"
+    __assert_schema pypi venv "PIP_PACKAGE $__ENTRY REQUIRES_PACKAGE" "PIP_PACKAGE BIN DESKTOP_ARG REQUIRES_PACKAGE" \
+        "PIP_PACKAGE BIN"
+    __assert_schema git venv "REPOSITORY_URL RELEASE_TAG BRANCH PIP_PACKAGE $__ENTRY REQUIRES_PACKAGE" \
+        "PIP_PACKAGE BIN DESKTOP_ARG REQUIRES_PACKAGE" "REPOSITORY_URL PIP_PACKAGE BIN"
 }
 
 test_git_strategy() {
     use_lib core/schema.sh
 
-    __assert_schema git git "REPOSITORY_URL BRANCH SHALLOW $__ENTRY" "BIN DESKTOP_ARG" "REPOSITORY_URL"
+    __assert_schema git git "REPOSITORY_URL RELEASE_TAG BRANCH SHALLOW $__ENTRY" "BIN DESKTOP_ARG" "REPOSITORY_URL"
 }
 
 test_every_listed_pair_is_valid_and_others_are_not() {
@@ -82,7 +82,7 @@ test_every_listed_pair_is_valid_and_others_are_not() {
         [deb]="github gitlab external"
         [archive]="github gitlab external"
         [binary]="github gitlab external"
-        [pipx]="pypi github"
+        [venv]="pypi git"
         [git]="git"
     )
 
@@ -223,8 +223,8 @@ test_all_keys_lists_each_key_once_in_order() {
 
     schema_all_keys keys repeatable
 
-    assert_eq "$__COMMON PACKAGE PPA REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA RESOLVER PRODUCT REPOSITORY_URL BRANCH SHALLOW DEB_PACKAGE ARCHIVE_ROOT $__ENTRY KEEP_PATH UPGRADE_WHILE_RUNNING PIPX_PACKAGE PIPX_INJECT PIPX_PYTHON" "${keys[*]}"
-    assert_eq "TAG ALIAS PURGE_PATH ASSET_EXTRA PACKAGE BIN DESKTOP_ARG PIPX_INJECT KEEP_PATH" "${repeatable[*]}"
+    assert_eq "$__COMMON PACKAGE PPA REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT REPOSITORY ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA RESOLVER PRODUCT REPOSITORY_URL RELEASE_TAG BRANCH DEB_PACKAGE ARCHIVE_ROOT $__ENTRY KEEP_PATH UPGRADE_WHILE_RUNNING PIP_PACKAGE REQUIRES_PACKAGE SHALLOW" "${keys[*]}"
+    assert_eq "TAG ALIAS PURGE_PATH ASSET_EXTRA PACKAGE BIN DESKTOP_ARG PIP_PACKAGE REQUIRES_PACKAGE KEEP_PATH" "${repeatable[*]}"
 }
 
 # Prints the key rows of one table in docs/schema.md as "KEY|required|repeatable" lines, sorted. The table is the one
@@ -339,7 +339,7 @@ __doc_strategy_keys() {
     {
         __doc_keys Strategies "\`$1\`"
 
-        if [[ "$1" == @(archive|binary|git) ]]; then
+        if [[ "$1" == @(archive|binary|venv|git) ]]; then
             __doc_keys Strategies "Commands and menu entry"
         fi
     } | awk -F'|' '!seen[$1]++' | LC_ALL=C sort
@@ -390,6 +390,53 @@ test_a_resolver_must_have_a_product() {
     assert_eq "unknown RESOLVER snap (valid: jetbrains, hashicorp)" "$(schema_resolver_problem snap vault)"
     assert_eq "missing required key PRODUCT (every RESOLVER needs it)" "$(schema_resolver_problem jetbrains "")"
     assert_eq "key PRODUCT is only valid with a RESOLVER" "$(schema_resolver_problem "" vault)"
+}
+
+test_what_a_git_source_follows() {
+    use_lib core/schema.sh
+    local url=https://example.com/o/app.git
+    local value
+
+    for value in https://github.com/o/app https://git.example.com:8443/group/sub/app.git/ "$url"; do
+        assert_eq "" "$(schema_git_problem "$value" "" "")" "$value"
+    done
+
+    for value in http://example.com/o/app git@example.com:o/app.git https://example.com "https://u:p@example.com/app" \
+        "https://example.com/{NAME}" "https://example.com/a b" --upload-pack=x; do
+        assert_contains "$(schema_git_problem "$value" "" "")" "REPOSITORY_URL must be" "$value"
+    done
+
+    for value in "{VERSION}" "v{VERSION}" "tlpui-{VERSION}" "release/{VERSION}+x"; do
+        assert_eq "" "$(schema_git_problem "$url" "$value" "")" "$value"
+    done
+
+    for value in v1 "v*" "{VERSION}.{VERSION}" "{CHANNEL}-{VERSION}" "-{VERSION}" "v {VERSION}"; do
+        assert_contains "$(schema_git_problem "$url" "$value" "")" "RELEASE_TAG must have {VERSION} once" "$value"
+    done
+
+    for value in main meld-3-24 release/1.x; do
+        assert_eq "" "$(schema_git_problem "$url" "" "$value")" "$value"
+    done
+
+    for value in -x "a b" "{CHANNEL}" "a*"; do
+        assert_contains "$(schema_git_problem "$url" "" "$value")" "BRANCH must be the name of a branch" "$value"
+    done
+
+    assert_eq "RELEASE_TAG and BRANCH cannot be set together" "$(schema_git_problem "$url" "v{VERSION}" main)"
+}
+
+test_names_of_python_packages() {
+    use_lib core/schema.sh
+    local value
+
+    for value in pgcli a ruamel.yaml openconnect-saml "openconnect-saml[gui]" "a_b[c,d-e]"; do
+        assert_eq "" "$(schema_pip_problem "$value")" "$value"
+    done
+
+    for value in "" -r pgcli==4.0 "a>1" "a b" "a[" "a[]" "a[b" "a[b,]" "a[b]x" a- .a "{NAME}" https://example.com/a \
+        "a @ https://example.com/a" ../a; do
+        assert_contains "$(schema_pip_problem "$value")" "must be a name" "$value"
+    done
 }
 
 run_tests

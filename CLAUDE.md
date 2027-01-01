@@ -73,10 +73,10 @@ cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks,
                         hook API, files of hooks, lock, sudo, report, purge
 lib/jq/                 jq programs, run with jq -f
-lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab
-lib/pkg/                apt, ppa, apt repositories, dpkg, pipx, git
+lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab, pypi
+lib/pkg/                apt, ppa, apt repositories, dpkg, git
 lib/integrate/          desktop entries, symlinks, PATH
-lib/strategy/           package, deb, archive, binary, pipx, git; entries (BIN and DESKTOP_* for those with an install
+lib/strategy/           package, deb, archive, binary, venv, git; entries (BIN and DESKTOP_* for those with an install
                         folder)
 lib/vendor/             SOURCE=external: shared resolvers (jetbrains, hashicorp), resolve.sh of a module
 lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it
@@ -104,8 +104,8 @@ The general rules are in `AGENTS.md`. Specific to this project:
 - Never run `mp install|upgrade|remove`, `install.sh` or a module hook against the real system to validate a
   change. Use `tests/run.sh`.
 - Every test runs in a sandbox: a temporary `HOME` with `XDG_*` unset, `MP_*_DIR` inside it, and mock `sudo`,
-  `apt-get`, `apt-cache`, `apt-mark`, `dpkg`, `dpkg-query`, `curl`, `aria2c`, `pipx`, `git`, `gpg` and
-  `xdg-desktop-menu` first on `PATH`.
+  `apt-get`, `apt-cache`, `apt-mark`, `dpkg`, `dpkg-query`, `curl`, `aria2c`, `git`, `gpg` and
+  `xdg-desktop-menu` first on `PATH`. The Python of `STRATEGY=venv` is a mock in `MP_SYSTEM_ROOT`.
 
 ## Validation
 

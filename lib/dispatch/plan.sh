@@ -272,7 +272,7 @@ __plan_find_files() {
     # shellcheck disable=SC2034 # filled and read through namerefs
     local -A config
 
-    if [[ -n "${ANSWERS_MISSING[$module_id]:-}" ]] || ! source_has_files "$module_id"; then
+    if [[ -n "${ANSWERS_MISSING[$module_id]:-}" ]] || ! source_needs_resolve "$module_id"; then
         return 0
     fi
 

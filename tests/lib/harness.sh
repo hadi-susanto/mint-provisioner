@@ -19,7 +19,7 @@ readonly HARNESS_TESTS_DIR HARNESS_REPO_DIR
 
 # Executables replaced by tests/mocks/mock in every sandbox. Calling one without a mock_reply fails the test.
 readonly -a HARNESS_MOCKS=(
-    sudo apt-get apt-cache apt-mark dpkg dpkg-query add-apt-repository curl aria2c wget git gpg pipx xdg-desktop-menu
+    sudo apt-get apt-cache apt-mark dpkg dpkg-query add-apt-repository curl aria2c wget git gpg xdg-desktop-menu
 )
 
 # Results of the last run_cmd, mp_run or run_tty call.
@@ -234,6 +234,26 @@ mock_download() {
 
     mock_reply aria2c 0 --args "*-- $1"
     cp -- "$2" "$(printf '%s\n' "$download_replies"/*/ | tail -n 1)file"
+}
+
+##
+# mock_python <command>...
+#
+# Installs a Python 3.12 into MP_SYSTEM_ROOT that builds virtual environments without the real one. The pip in them
+# downloads nothing and creates these commands, which print what pip was told to install first. Every call is logged to
+# $SANDBOX/python.log: the program and its arguments, then PYTHONPATH, PYTHONHOME, PIP_USER, GIT_TERMINAL_PROMPT and
+# stdin. When $SANDBOX/venv.hook or $SANDBOX/pip.hook exists, that program sources it before it creates anything.
+#
+# Parameters:
+#   command    Name of a command that the application has.
+#
+mock_python() {
+    local python_dir="$MP_SYSTEM_ROOT/usr/bin"
+
+    mkdir -p -- "$python_dir"
+    ln -sfn -- python3.12 "$python_dir/python3"
+    cp -- "$HARNESS_TESTS_DIR/mocks/python" "$python_dir/python3.12"
+    printf '%s\n' "$@" > "$SANDBOX/python.commands"
 }
 
 ##

@@ -333,9 +333,10 @@ __module_check_keys() {
 #
 # Checks value formats: ALIAS, TAG, VENDOR and CATEGORY are IDs (D5), HOMEPAGE starts with https://, no value holds a
 # tab, CATEGORY has a category file, REPOSITORY is a path on GitHub or GitLab, REPO_COMPONENT fits REPO_SUITE, RESOLVER
-# is known and has a PRODUCT, and the first BIN of STRATEGY=binary has a file name. A suite or a BIN with a placeholder
-# is checked by apt_repo_add or binary_check_install, once the answers are known. REPOSITORY cannot have one: the latest
-# version is looked up without the answers.
+# is known and has a PRODUCT, the keys of SOURCE=git and each PIP_PACKAGE are valid, and the first BIN of STRATEGY=binary
+# has a file name. A suite or a BIN with a placeholder is checked by apt_repo_add or binary_check_install, once the
+# answers are known. REPOSITORY, the keys of git and PIP_PACKAGE cannot have one: the latest version is looked up without
+# the answers.
 #
 # Returns:
 #   1 when any value is wrong (logged).
@@ -410,6 +411,29 @@ __module_check_values() {
             log_error "[$module_id] module.conf: $_problem"
             _failed=1
         fi
+    fi
+
+    if [[ "${config_ref[SOURCE]}" == "git" && -n "${config_ref[REPOSITORY_URL]+set}" ]]; then
+        _problem="$(schema_git_problem "${config_ref[REPOSITORY_URL]}" "${config_ref[RELEASE_TAG]:-}" \
+            "${config_ref[BRANCH]:-}")"
+
+        if [[ -n "$_problem" ]]; then
+            log_error "[$module_id] module.conf: $_problem"
+            _failed=1
+        fi
+    fi
+
+    if [[ -n "${config_ref[PIP_PACKAGE]+set}" ]]; then
+        mapfile -t _lines <<< "${config_ref[PIP_PACKAGE]}"
+
+        for _line in "${_lines[@]}"; do
+            _problem="$(schema_pip_problem "$_line")"
+
+            if [[ -n "$_problem" ]]; then
+                log_error "[$module_id] module.conf: PIP_PACKAGE $_line $_problem"
+                _failed=1
+            fi
+        done
     fi
 
     if [[ "${config_ref[STRATEGY]}" == "binary" && -n "${config_ref[BIN]+set}" ]]; then
