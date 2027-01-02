@@ -117,7 +117,7 @@ category file no module uses.
 |---|---|---|---|
 | `native` | `PACKAGE` (repeatable) | `apt-cache policy` | APT |
 | `ppa` | `PPA`, `PACKAGE` | `apt-cache policy` | APT, after adding the PPA |
-| `apt` | `REPO_KEY_URL`, `REPO_URL`, `REPO_SUITE`, `REPO_COMPONENT` (not for a flat repository, whose suite ends in `/`), `PACKAGE` | `apt-cache policy` | APT, after adding the repository and key |
+| `apt` | `REPO_KEY_URL`, `REPO_URL`, `REPO_SUITE`, `REPO_COMPONENT` (not for a flat repository, whose suite ends in `/`), optional `APT_SOURCE_NAME` for modules that share a source file (D184), `PACKAGE` | `apt-cache policy` | APT, after adding the repository and key |
 | `github` | `REPOSITORY`, `ASSET`, optional `ASSET_ARM64`, `SHA256_ASSET`, `SHA256_ASSET_ARM64`, `ASSET_EXTRA` (repeatable) | Latest release tag; without a token, from the redirect of the release page (D114) | The one release asset matching the glob `ASSET`, or `ASSET_ARM64` on arm64 (D125), which may contain `{VERSION}` |
 | `gitlab` | `REPOSITORY`, `ASSET`, optional `ASSET_ARM64`, `SHA256_ASSET`, `SHA256_ASSET_ARM64` | Latest gitlab.com release | As `github` |
 | `external` | `RESOLVER` or a `resolve.sh` hook | Printed by the resolver | URL printed by the resolver |

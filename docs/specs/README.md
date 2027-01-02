@@ -34,6 +34,7 @@ that cut across phases; a spec details only its own phase. These are contributor
 | 4d | `04d-git.md` | `git` strategy | Implemented |
 | 4e | `04e-port-gaps.md` | `.zip` with a `.deb`; placeholders for the Ubuntu release; a `.deb` that APT upgraded | Implemented |
 | 4f | `04f-notes.md` | `NOTES.txt` of a module, shown by `mp install` and `mp info` | Implemented |
+| 4g | `04g-shared-apt-sources.md` | `APT_SOURCE_NAME`: modules with the same repository share one source file | Implemented |
 | 5 | `05-catalog-port.md` | Port the v1 catalog in batches by source and strategy | In progress |
 | 6 | `06-frontends.md` | `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main` | Draft |
 
