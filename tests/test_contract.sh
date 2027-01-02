@@ -10,7 +10,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib/contract.sh"
 
 # contract_hooks is last, because a test reads all of its output after __assert_only_fails.
 readonly __CHECKS=(contract_entries contract_modules contract_categories contract_questions contract_purge_paths
-    contract_resolvers contract_notes contract_hooks)
+    contract_apt_sources contract_resolvers contract_notes contract_hooks)
 
 # Builds a valid sandbox catalog in $SANDBOX/catalog: two categories, two modules (one with hooks and a lib.sh without
 # strict mode), and README.md files.
@@ -137,6 +137,27 @@ test_invalid_module_fails() {
 
     assert_status 1
     assert_contains "$RUN_STDERR" "contract: invalid modules: bat"
+}
+
+# The name of a shared source may be the ID of another module, which then has no APT_SOURCE_NAME.
+test_shared_source_of_different_repositories_fails() {
+    local module_id
+
+    __make_catalog
+
+    for module_id in bat htop; do
+        sed -i 's/^SOURCE=.*/SOURCE=apt/' "$SANDBOX/catalog/modules/$module_id/module.conf"
+        printf '%s\n' REPO_KEY_URL=https://example.com/key REPO_URL=https://example.com REPO_SUITE=stable \
+            REPO_COMPONENT=main >> "$SANDBOX/catalog/modules/$module_id/module.conf"
+    done
+
+    printf 'APT_SOURCE_NAME=bat\n' >> "$SANDBOX/catalog/modules/htop/module.conf"
+    run_cmd contract_apt_sources "$SANDBOX/catalog"
+    assert_status 0
+
+    sed -i 's/^REPO_COMPONENT=.*/REPO_COMPONENT=tools/' "$SANDBOX/catalog/modules/htop/module.conf"
+    __assert_only_fails contract_apt_sources \
+        "contract: modules/bat and modules/htop use mp-bat.sources for different repositories"
 }
 
 test_alias_collision_fails() {
