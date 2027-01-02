@@ -96,7 +96,7 @@ modules put in `CATEGORY`; it follows the module ID format.
 # categories/ide.conf
 NAME="IDEs and editors"
 DESCRIPTION="Integrated development environments and code editors."
-ICON="🧑‍💻"
+ICON="📝"
 ```
 
 | Key | Required | Meaning |
