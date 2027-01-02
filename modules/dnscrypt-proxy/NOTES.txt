@@ -1,0 +1,8 @@
+The system does not use the proxy until your network connection points to it:
+  1. Find its address, usually 127.0.2.1, after ListenStream in the output of:
+       systemctl cat dnscrypt-proxy.socket
+  2. In the IPv4 settings of the connection, choose "Automatic (DHCP) addresses only".
+  3. Enter the address as the DNS server, and connect again.
+
+To use another DNS provider, such as one that blocks ads, change server_names in:
+  /etc/dnscrypt-proxy/dnscrypt-proxy.toml

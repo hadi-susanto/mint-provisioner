@@ -1,0 +1,4 @@
+Change values with care: a wrong one can make the desktop behave in unexpected ways.
+
+The battery settings of Linux Mint are under:
+  /org/cinnamon/settings-daemon/plugins/power/
