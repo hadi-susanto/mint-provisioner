@@ -749,7 +749,7 @@ __source_compare_packages() {
 #
 # Fills the results of installed modules whose latest version comes from the network. A version that differs from the
 # recorded one is newer, also when it looks older (D29), and so is any version when none is recorded. A .deb that APT
-# upgraded to the latest version is up to date, although the record is old.
+# upgraded to the latest version is up to date, although the record is old, unless the module has a post-install.sh.
 #
 # shellcheck disable=SC2034 # callers read the results, and registry is read through namerefs
 __source_compare_network() {
@@ -791,7 +791,7 @@ __source_compare_network() {
             SOURCE_LATEST[$module_id]="$latest"
             SOURCE_STATE[$module_id]=outdated
 
-            if registry_load "$module_id" registry && strategy_has_version registry "$latest"; then
+            if registry_load "$module_id" registry && strategy_has_version "$module_id" registry "$latest"; then
                 SOURCE_STATE[$module_id]=up-to-date
                 SOURCE_INSTALLED[$module_id]="$latest"
             fi

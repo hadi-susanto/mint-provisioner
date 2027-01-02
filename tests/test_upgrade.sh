@@ -734,6 +734,7 @@ __reset_tool() {
         __use_release
     fi
 
+    rm -f -- "$MP_MODULES/tool/post-install.sh"
     __record_tool
     : > "$MOCK_LOG"
 }
@@ -751,6 +752,8 @@ test_a_release_with_a_failed_hook_is_tried_again() {
     assert_not_contains "$RUN_STDERR" "--force"
     assert_file "$MP_CACHE_DIR/tool/2.0/tool_2.0.deb"
 
+    # dpkg has the new version by now, but the hook is still due.
+    __installed $'tool\tinstall\tinstalled\t2.0'
     __hook tool post-install.sh 'echo again >> "$MOCK_LOG"'
     mp_run upgrade tool -y
     assert_status 0

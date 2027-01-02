@@ -434,7 +434,8 @@ vscode  OK       1.107.0-1765000000
   package or repository now, `mp install --force` installs it.
 - When the recorded version is not the installed one, such as after `apt upgrade`, `mp upgrade` corrects it (D122). That
   includes a `STRATEGY=deb` module whose package brings its own APT source, once APT has installed the latest release
-  (D170). Until then, `mp info` shows the old version.
+  (D170). Until then, `mp info` shows the old version. A `deb` module with a `post-install.sh` is upgraded instead, so
+  that the hook runs for the new version.
 - **Ctrl-C** ends the whole run with status 130. A message names `mp install --force` when `post-install.sh` of the
   current `STRATEGY=package` module may have to run again.
 

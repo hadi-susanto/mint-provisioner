@@ -316,7 +316,7 @@ test_a_deb_has_the_version_that_dpkg_knows() {
 
     __setup
 
-    for id in record epoch older gone; do
+    for id in record epoch hook older gone; do
         __release "$id" github 1.0
         __latest "$id" v2.0
         sed -i 's/^STRATEGY=.*/STRATEGY=deb/; /^BIN=/d; $a DEB_PACKAGE='"$id" "$MP_MODULES/$id/module.conf"
@@ -326,14 +326,18 @@ test_a_deb_has_the_version_that_dpkg_knows() {
     done
 
     sed -i 's/^VERSION=.*/VERSION=2.0/' "$MP_STATE_DIR/registry/record.conf"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\n' > "$MP_MODULES/hook/post-install.sh"
     mock_reply dpkg-query 0 --stdout $'record\tinstall\tinstalled\t7\nepoch\tinstall\tinstalled\t1:2.0-1
+hook\tinstall\tinstalled\t2.0
 older\tinstall\tinstalled\t1.9\n'
 
-    __find record epoch older gone
+    __find record epoch hook older gone
 
     assert_status 0
     __assert_result record up-to-date 2.0 2.0
     __assert_result epoch up-to-date 2.0 2.0
+    # Its hook may have failed, so it has to run again.
+    __assert_result hook outdated 1.0 2.0
     __assert_result older outdated 1.0 2.0
     assert_eq missing "${SOURCE_STATE[gone]}"
     assert_eq "2.0 1.0 1.0" "${SOURCE_RECORDED[record]} ${SOURCE_RECORDED[epoch]} ${SOURCE_RECORDED[older]}"

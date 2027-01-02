@@ -82,8 +82,10 @@ file again, 110 MB for `foldersync`, although nothing changes.
   compares the version of dpkg without its epoch, and also without its Debian revision: for the release `2.0`, each of
   `2.0`, `2.0-1` and `1:2.0-1~ubuntu` matches. It asks for the first recorded package only, because others are left from
   an earlier `DEB_PACKAGE` (D77).
-- `strategy_has_version <registry_name> <version>` is true when the record has the version and, for `deb`, when
-  `deb_has_version` is.
+- `strategy_has_version <id> <registry_name> <version>` is true when the record has the version and, for a `deb` module
+  without a `post-install.sh`, when `deb_has_version` is. With that hook, the record decides, as today: when the hook
+  fails in an upgrade, dpkg has the new version and the record the old one, and the next `mp upgrade` must run the hook
+  again. It also has to run when APT upgraded the package.
 - `__source_compare_network`, which `source_find_states` calls, uses it instead of comparing with the recorded version.
   A match makes the module `up-to-date`, with the latest version as the installed one. dpkg is not asked again:
   `source_find_states` has loaded the versions by then.
@@ -108,8 +110,8 @@ refuse every source (D84).
 | `test_system.sh` | `ubuntu_version` on Mint and on Ubuntu; neither file; Mint without the upstream file; a value that is not valid |
 | `test_questions.sh`, `test_answers.sh`, `test_contract.sh` | Both placeholders in every allowed key and refused in another; the reserved names; beside an answer in the same value; an answer with such text; a release that cannot be found, which `--only` does not look up |
 | `test_module.sh`, `test_plan.sh` | A suite with the codename and without a component; an unknown release stops a module without questions before the confirmation |
-| `test_source.sh` | A `deb` whose record is old: up to date with a match, else outdated; dpkg is asked once for all modules |
-| `test_install.sh`, `test_upgrade.sh` | A `.zip` with a `.deb` and the Ubuntu release in its name, from start to end; an old record is corrected without a download or `apt-get`; an entry that another run changed stays |
+| `test_source.sh` | A `deb` whose record is old: up to date with a match, outdated without one or with a `post-install.sh`; dpkg is asked once for all modules |
+| `test_install.sh`, `test_upgrade.sh` | A `.zip` with a `.deb` and the Ubuntu release in its name, from start to end; an old record is corrected without a download or `apt-get`; an entry that another run changed stays; a hook that failed runs again although dpkg has the new version |
 
 ## Decisions
 
@@ -118,8 +120,9 @@ refuse every source (D84).
 - **D169:** `{UBUNTU_CODENAME}` and `{UBUNTU_VERSION}` are reserved placeholders, in the keys for repositories and
   assets only. They are not answers: nobody has to confirm them, and they are not recorded, so they are right after an
   upgrade of the distribution.
-- **D170:** A `deb` module is up to date when dpkg has the version of the latest release, whatever the record says. Only
-  a match counts, because a version of dpkg that differs from the tag proves nothing.
+- **D170:** A `deb` module without a `post-install.sh` is up to date when dpkg has the version of the latest release,
+  whatever the record says. Only a match counts, because a version of dpkg that differs from the tag proves nothing. The
+  hook makes the difference because nothing tells whether it has run for the new version.
 
 ## Design changes
 

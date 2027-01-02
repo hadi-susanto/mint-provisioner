@@ -13,6 +13,8 @@ readonly __MP_DISPATCH_STRATEGY_LOADED=1
 # shellcheck source=/dev/null
 source "$MP_LIB/core/files.sh"
 # shellcheck source=/dev/null
+source "$MP_LIB/core/hooks.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/core/log.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/module.sh"
@@ -119,12 +121,14 @@ strategy_version() {
 }
 
 ##
-# strategy_has_version <registry_name> <version>
+# strategy_has_version <id> <registry_name> <version>
 #
 # Checks whether a recorded module has a version installed that the network found. For a .deb, dpkg is asked too: its
-# record is old when APT upgraded the package without mp.
+# record is old when APT upgraded the package without mp. Not with a post-install.sh: the record is also old when that
+# hook failed, and the next upgrade has to run it again.
 #
 # Parameters:
+#   id               Module ID.
 #   registry_name    Associative array filled by registry_load.
 #   version          Version to look for.
 #
@@ -132,13 +136,18 @@ strategy_version() {
 #   1 when another version is installed.
 #
 strategy_has_version() {
-    local -n registry_ref="$1"
+    local module_id="$1"
+    local -n registry_ref="$2"
 
-    if [[ "${registry_ref[VERSION]:-}" == "$2" ]]; then
+    if [[ "${registry_ref[VERSION]:-}" == "$3" ]]; then
         return 0
     fi
 
-    [[ "${registry_ref[STRATEGY]}" == "deb" ]] && deb_has_version "$1" "$2"
+    if [[ "${registry_ref[STRATEGY]}" != "deb" ]] || hook_exists "$module_id" post-install.sh; then
+        return 1
+    fi
+
+    deb_has_version "$2" "$3"
 }
 
 ##
