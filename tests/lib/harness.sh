@@ -257,6 +257,44 @@ mock_python() {
 }
 
 ##
+# use_repository
+#
+# Puts the real git in place of the mock, and creates an empty repository that git finds at
+# https://example.com/o/app.git. $SANDBOX/source is a clone of it, on the branch main and without a commit.
+#
+use_repository() {
+    local repository="$SANDBOX/remote/o/app.git"
+
+    rm -f -- "$SANDBOX/bin/git"
+    hash -r
+    export GIT_CONFIG_NOSYSTEM=1
+    git config --global user.name test
+    git config --global user.email test@example.com
+    git config --global "url.$SANDBOX/remote/.insteadOf" https://example.com/
+
+    git init --quiet --bare --initial-branch=main "$repository"
+    git init --quiet --initial-branch=main "$SANDBOX/source"
+    git -C "$SANDBOX/source" remote add origin "$repository"
+}
+
+##
+# publish_program <text>
+#
+# Commits the program "app", which prints a text, in the clone of use_repository, and pushes the commit to the branch
+# main. Replaces what is there when that does not precede it.
+#
+# Parameters:
+#   text    What the program prints.
+#
+publish_program() {
+    printf '#!/bin/sh\necho "%s"\n' "$1" > "$SANDBOX/source/app"
+    chmod +x -- "$SANDBOX/source/app"
+    git -C "$SANDBOX/source" add app
+    git -C "$SANDBOX/source" commit --quiet -m "$1"
+    git -C "$SANDBOX/source" push --quiet --force origin HEAD:main
+}
+
+##
 # build_deb <package> <file>
 #
 # Builds a small package with the real dpkg-deb.

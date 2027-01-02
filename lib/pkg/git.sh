@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Git repositories on any host: their latest release tag, or the latest commit of a branch (D162).
+# Git repositories on any host: their latest release tag, or the latest commit of a branch (D162), and a checkout of it.
 
 if [[ -n "${__MP_PKG_GIT_LOADED:-}" ]]; then
     return 0
@@ -110,6 +110,58 @@ git_latest_commit() {
     log_error "[$module_id] $_url has no ${_name/#refs\/heads\//branch }"
 
     return 1
+}
+
+##
+# git_checkout <id> <url> <ref> <folder>
+#
+# Fills an empty folder with one commit of a repository, without its history (D165).
+#
+# Parameters:
+#   id        Module ID, for errors.
+#   url       Address of the repository.
+#   ref       Full name of a tag (refs/tags/<tag>), or a commit. A short name could be that of a tag and of a branch
+#             (D166).
+#   folder    The folder, which exists.
+#
+# Returns:
+#   1 when a step fails (logged; git says why).
+#
+git_checkout() {
+    local module_id="$1"
+    local url="$2"
+    local ref="$3"
+    local folder="$4"
+
+    log_info "[$module_id] fetching ${ref#refs/tags/} of $url"
+
+    if ! __git_run "$folder" init --quiet; then
+        log_error "[$module_id] cannot create a repository in $folder"
+
+        return 1
+    fi
+
+    if ! __git_run "$folder" fetch --depth 1 -- "$url" "$ref"; then
+        log_error "[$module_id] cannot fetch ${ref#refs/tags/} of $url"
+
+        return 1
+    fi
+
+    if ! __git_run "$folder" checkout --quiet --detach FETCH_HEAD; then
+        log_error "[$module_id] cannot check out ${ref#refs/tags/} in $folder"
+
+        return 1
+    fi
+}
+
+# Runs git in a folder: __git_run <folder> <argument>... The variables would make it work on another repository (D167),
+# and core.hooksPath keeps the Git hooks of the user out. It never asks, and gives up when the server sends almost
+# nothing for a minute.
+__git_run() {
+    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_COMMON_DIR \
+        GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true \
+        git -C "$1" -c core.hooksPath=/dev/null -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 "${@:2}" \
+        </dev/null >&2
 }
 
 ##
