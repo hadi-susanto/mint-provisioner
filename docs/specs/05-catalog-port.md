@@ -129,12 +129,16 @@ refuse every source (D84), so the module's hooks prevent it. They record a file 
 
 | Module | Hook |
 |---|---|
-| `google-chrome` | `pre-install.sh` writes `repo_add_once="false"` to `/etc/default/google-chrome`. Tested on a clean Linux Mint 22.3. |
+| `google-chrome` | `pre-install.sh` writes `repo_add_once="false"` to `/etc/default/google-chrome`, with the channel (`-beta`, `-unstable`, `-canary`) added except for stable |
 | `vscode` | `pre-install.sh` answers `<package>/add-microsoft-repo` with `false` through `debconf-set-selections`, as v1 does |
-| `microsoft-edge` | `pre-install.sh` writes `repo_add_once="false"` to `/etc/default/microsoft-edge`, with the channel (`-beta`, `-dev`, `-canary`) added except for stable. `post-install.sh` also disables the package's repository updater, as v1 does. The updater alone is not enough: `postinst` writes `microsoft-edge.sources` itself, for `repos/edge-stable`. APT does not refuse that other URL, but it adds the repository twice. |
+| `microsoft-edge` | The same in `/etc/default/microsoft-edge`, with `-beta`, `-dev` or `-canary`. The package would add the repository a second time, as `repos/edge-stable`. Its updater, which v1 disabled, reads the same file, so it stays as it is |
 
 The pin of `firefox`, `/etc/apt/preferences.d/mozilla.pref`, is required, so its hook fails when somebody else's file is
 there. v1 writes the same file: the module cannot be installed until v1's Firefox module is removed.
+
+For APT, `162.0.2~build1` of Mozilla is older than `162.0.2+linuxmint1`, and `apt-get -y` refuses an older version. So on
+an up-to-date Linux Mint the module would always fail, as it does in v1. `pre-install.sh` allows it in
+`/etc/apt/apt.conf.d/99mp-firefox`, which `post-install.sh` deletes again.
 
 ### Packages to list
 
@@ -146,6 +150,7 @@ software installed after `mp remove`, without its repository. Known cases:
 | `mongodb-community` | `mongodb-org` | Metapackage of `mongodb-org-database`, `mongodb-org-tools` and `mongodb-mongosh`; the first may be one too |
 | `redis` | `redis` | Metapackage of `redis-server` |
 | `mysql` | `mysql-community-server`, `mysql-community-client` | The server program is in `mysql-community-server-core` |
+| The six Brave modules | The browser | `brave-keyring` makes APT trust Brave's key for every repository, so it must not stay behind |
 
 `apt-cache show <package>` tells: a metapackage says so in its description, or has a very small `Installed-Size`.
 
@@ -362,6 +367,13 @@ Not every PPA serves every system: `ghostty` has nothing for Ubuntu 22.04, `gean
 and `~/.vscode-shared` of `vscode`. Data that the user made stays, such as the collections in `~/Documents/bruno`, and so
 does `~/.copilot` of the GitHub Copilot CLI, which VS Code starts. The repositories of `bruno`, `gram` and `k6` have
 nothing for arm64.
+
+5d differs from v1 in these places:
+
+- `firefox` also works on an up-to-date Linux Mint (see above). Its pin names only the packages `firefox*`, not
+  everything in Mozilla's repository. `mp remove` says how to get the system's Firefox back.
+- `--purge` deletes the profile of a browser; v1 kept it. The exception is `firefox`, whose `~/.mozilla` also belongs to
+  the system's Firefox. `firefox-pwa` keeps the web applications that the user made.
 
 `deadbeef` is hosted on SourceForge, which refused the user agent of `aria2c` in v1. The default worked on 2027-01-02.
 Check it again in 5k; if it is refused, `download_file` has to send another one.
