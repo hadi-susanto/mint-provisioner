@@ -188,9 +188,11 @@ use it (D181):
 
 - `REPO_URL="https://getartcraft.com/apt"`, `REPO_SUITE=stable`, `REPO_COMPONENT=main`,
   `REPO_KEY_URL="https://getartcraft.com/keys/artcraft.gpg"`. The package has the name of the module.
+- All 18 name their source file with `APT_SOURCE_NAME=artcraft` (04g), so there is one file, `mp-artcraft.sources`.
 - No hook is needed: a package adds its source only when no file in `/etc/apt/sources.list.d` names the URL, and
-  `mp-<id>.sources` does. A source that an app from v1 has added is used as it is (D84).
-- Confirm both on the VM: read in the scripts of `anicraft` and `stencilcraft`, not tried yet.
+  `mp-artcraft.sources` does. A source that an app from v1 has added is used as it is (D84).
+- The repository also has nightly builds, the ArtCraft Launcher, which installs and updates the apps by itself, and
+  `art-craft`, a program for AI images and video. They are not part of the port.
 
 ### Modules with their own installer
 
@@ -393,6 +395,13 @@ nothing for arm64.
 Not every repository serves every system. `onedriver`, and the server of `mongodb-community` 8.0, have nothing for
 Ubuntu 26.04, and `otpclient` has nothing for 22.04. `insync`, both MySQL modules, `otpclient`, both pgAdmin modules
 and `virtual-box` have nothing for arm64.
+
+5f differs from v1 in these places:
+
+- The apps come from the repository of the team (D181), and `anicraft` and `stencilcraft` are new.
+- `--purge` deletes the folders that the apps really use, such as `~/.config/FigCraft`, which v1 missed. Some keep the
+  unsaved work of a crash there. `~/Pictures/LightCraft Library` and `~/Documents/TextureCraft` stay, because they hold
+  the work of the user.
 
 `deadbeef` is hosted on SourceForge, which refused the user agent of `aria2c` in v1. The default worked on 2027-01-02.
 Check it again in 5k; if it is refused, `download_file` has to send another one.
