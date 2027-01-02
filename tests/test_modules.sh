@@ -200,4 +200,28 @@ test_vscode_keeps_its_package_from_adding_the_repository_again() {
     assert_eq "code-insiders code-insiders/add-microsoft-repo boolean false" "$(cat -- "$SANDBOX/debconf")"
 }
 
+# The package must not add its repository beside that of mp: __assert_defaults <id> <url> <channel>...
+__assert_defaults() {
+    local defaults
+    local channel
+
+    __setup
+    __repository "$1" "$2" stable
+    mkdir -p -- "$SANDBOX/root/etc/default"
+
+    for channel in "${@:3}"; do
+        defaults="/etc/default/$1-$channel"
+
+        mp_run install "$1" -y --force --set "$1.channel=$channel"
+
+        assert_status 0
+        assert_eq 'repo_add_once="false"' "$(cat -- "$SANDBOX/root${defaults%-stable}")"
+        assert_contains "$(cat -- "$REGISTRY/$1.conf")" "${defaults%-stable}"
+    done
+}
+
+test_google_chrome_keeps_its_package_from_adding_the_repository_again() {
+    __assert_defaults google-chrome https://dl.google.com/linux/chrome-stable/deb/ stable beta unstable canary
+}
+
 run_tests
