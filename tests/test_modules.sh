@@ -102,4 +102,79 @@ test_dnscrypt_proxy_says_how_to_get_dns_back() {
     assert_contains "$RUN_STDOUT$RUN_STDERR" "set it back to automatic DNS"
 }
 
+# Makes PPAs work on Ubuntu noble, and writes what debconf-set-selections reads to $SANDBOX/debconf.
+__ppa() {
+    local fingerprint=D89C66D0E31FEA2874EBD20561922AB60068FCD6
+    local url=https://ppa.launchpadcontent.net/apt-fast/stable/ubuntu/
+
+    mkdir -p -- "$SANDBOX/root/etc"
+    printf 'UBUNTU_CODENAME=noble\n' > "$SANDBOX/root/etc/os-release"
+    mock_reply curl 0 --stdout "armored key"
+    mock_reply curl 0 --args "*api.launchpad.net*" \
+        --stdout "{\"private\": false, \"signing_key_fingerprint\": \"$fingerprint\"}"
+    mock_reply dpkg 0 --stdout $'amd64\n'
+    mock_reply gpg 0 --args "*--dearmor*" --stdout "binary key"
+    mock_reply gpg 0 --args "*--show-keys*" --stdout $'pub:-:\nfpr:::::::::'"$fingerprint"$':\n'
+    mock_reply apt-get 0 --args "indextargets --format *" \
+        --stdout "$url|noble|main|/etc/apt/sources.list.d/mp-apt-fast.sources:1"$'\n'
+
+    # shellcheck disable=SC2016 # expanded by the script
+    printf '#!/usr/bin/env bash\ncat > "$SANDBOX/debconf"\n' > "$SANDBOX/debconf-mock"
+    chmod +x "$SANDBOX/debconf-mock"
+    ln -sfn -- "$SANDBOX/debconf-mock" "$SANDBOX/bin/debconf-set-selections"
+    mock_reply dpkg-reconfigure 0
+    mock_reply apt 0
+}
+
+test_apt_fast_answers_the_questions_of_its_package() {
+    __setup
+    __ppa
+
+    mp_run install apt-fast -y
+
+    assert_status 0
+    assert_eq "apt-fast apt-fast/aptmanager select apt-get
+apt-fast apt-fast/maxdownloads string 5
+apt-fast apt-fast/dlflag boolean false" "$(cat -- "$SANDBOX/debconf")"
+
+    mp_run install apt-fast -y --force --set apt-fast.package_manager=apt --set apt-fast.connections=8 \
+        --set apt-fast.skip_confirm=true
+
+    assert_status 0
+    assert_eq "apt-fast apt-fast/aptmanager select apt
+apt-fast apt-fast/maxdownloads string 8
+apt-fast apt-fast/dlflag boolean true" "$(cat -- "$SANDBOX/debconf")"
+    # APT alone would leave the configuration of an installed package as it is.
+    assert_contains "$(tail -n 5 -- "$MOCK_LOG")" "sudo dpkg-reconfigure --frontend=noninteractive apt-fast"
+}
+
+test_apt_fast_refuses_a_package_manager_that_is_not_installed() {
+    __setup
+    __ppa
+    mock_missing aptitude
+
+    mp_run install apt-fast -y --set apt-fast.package_manager=aptitude
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "aptitude is not installed"
+    assert_no_file "$SANDBOX/debconf"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get install"
+}
+
+test_apt_fast_keeps_changed_answers_in_an_upgrade() {
+    __setup
+    __ppa
+    __record apt-fast PACKAGE=apt-fast
+    mock_reply dpkg 0 --args "--compare-versions 2 gt 1"
+    mock_reply apt-cache 0 --stdout $'apt-fast:\n  Candidate: 2\n'
+    mock_reply dpkg-query 0 --args "*Status-Want*" --stdout $'apt-fast\tinstall\tinstalled\t1\n'
+
+    mp_run upgrade apt-fast -y
+
+    assert_status 0
+    assert_contains "$(cat -- "$MOCK_LOG")" "--only-upgrade -- apt-fast"
+    assert_no_file "$SANDBOX/debconf"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" dpkg-reconfigure
+}
+
 run_tests
