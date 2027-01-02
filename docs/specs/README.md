@@ -32,6 +32,7 @@ that cut across phases; a spec details only its own phase. These are contributor
 | 4b | `04b-hook-records.md` | `mp_record_file`; `BIN` and menu entries for every strategy with an install folder; no `script` strategy | Implemented |
 | 4c | `04c-venv.md` | `pypi` and `git` sources; `venv` strategy for Python applications; `REQUIRES_PACKAGE` | Implemented |
 | 4d | `04d-git.md` | `git` strategy | Implemented |
+| 4e | `04e-port-gaps.md` | `.zip` with a `.deb`; placeholders for the Ubuntu release; a `.deb` that APT upgraded | Implemented |
 | 5 | `05-catalog-port.md` | Port the v1 catalog in batches by strategy | Draft |
 | 6 | `06-frontends.md` | `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main` | Draft |
 

@@ -62,8 +62,10 @@ Each module has `modules/<id>/module.conf`. The format follows rclonex pair file
   replaced with the answer, literally, after all answers are known. A `secret` or `multi` cannot be a placeholder, and
   `NAME`, `DESCRIPTION` and the other keys shown without answers hold none. In `PURGE_PATH`, only a `choice` can be one:
   a typed answer such as `*` would delete too much (D92). A line whose placeholder has no answer is left out. The only
-  other placeholder is `{VERSION}`, in the asset keys. Nothing else is substituted. `REPOSITORY` cannot have one: the
-  latest version is looked up without the answers.
+  other placeholders are `{VERSION}`, in the asset keys, and `{UBUNTU_CODENAME}` and `{UBUNTU_VERSION}`, in the asset
+  keys and in `REPO_URL`, `REPO_KEY_URL` and `REPO_SUITE`: the Ubuntu release of the system, also on Linux Mint, such as
+  `noble` and `24.04` (D169). Nothing else is substituted. `REPOSITORY` cannot have one: the latest version is looked up
+  without the answers.
 
 The same parser reads category files and registry files. It runs in pure Bash with no external
 process, so `mp list` can read every module without forking once per file. Only questions and answers (see Questions and
@@ -140,7 +142,7 @@ and detection, upgrade and removal use that record (a package installed outside 
 | `STRATEGY` | Valid sources | Extra keys | Install | Upgrade | Remove |
 |---|---|---|---|---|---|
 | `package` | `native`, `ppa`, `apt` | none | `apt-get install` | `apt-get install --only-upgrade` | `apt-get remove` (`purge` with `--purge`) and drop the PPA or repository that `mp` added |
-| `deb` | `github`, `gitlab`, `external` | `DEB_PACKAGE` (dpkg name, for removal) | Install the downloaded `.deb` | Same | `apt-get remove DEB_PACKAGE` |
+| `deb` | `github`, `gitlab`, `external` | `DEB_PACKAGE` (dpkg name, for removal) | Install the downloaded `.deb`, or the only one in a downloaded `.zip` (D168) | Same | `apt-get remove DEB_PACKAGE` |
 | `archive` | same as `deb` | `ARCHIVE_ROOT` (`*` strips a single top-level directory), `BIN` and `DESKTOP_*` (see below), `KEEP_PATH` (repeatable, relative to the install dir), `UPGRADE_WHILE_RUNNING` (`1`) | Extract into the install dir, link `BIN`, write the desktop entry | Staged extract and directory swap, copying `KEEP_PATH` paths over; refused while a process runs from the dir, unless `UPGRADE_WHILE_RUNNING=1` (D133, D134) | Delete what the registry recorded |
 | `binary` | same as `deb`; `ASSET` is the program itself (D131), and `ASSET_EXTRA` is for `post-install.sh` (D147) | `BIN`, whose first line also names the downloaded file (D155), and `DESKTOP_*` | Place the binary, link `BIN`, write the desktop entry | Same; the old version stays until the new one is recorded (D103) | Delete what the registry recorded |
 | `venv` | `pypi`, `git` (D161) | `PIP_PACKAGE` (required, repeatable; the first is the application, D158), `BIN` (required), `DESKTOP_*`, `REQUIRES_PACKAGE` | Build a Python virtual environment in the install dir, `pip install` into it, link `BIN`, write the desktop entry | Same; the old environment is moved aside until the new one is recorded (D157) | Delete what the registry recorded |
