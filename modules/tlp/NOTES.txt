@@ -1,0 +1,10 @@
+TLP works without further settings. To see its state, and what it can do for your battery:
+  sudo tlp-stat --system
+  sudo tlp-stat --battery
+
+To change its settings:
+  sudo nano /etc/tlp.conf
+
+It cannot run beside power-profiles-daemon, so APT removes that package, and the desktop no longer
+offers power modes. To get them back after you remove TLP:
+  sudo apt-get install power-profiles-daemon
