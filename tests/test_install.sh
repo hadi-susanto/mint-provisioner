@@ -37,6 +37,39 @@ __use_repository() {
         --stdout "https://example.com/code/|stable|main|$__SOURCE:1"$'\n'
 }
 
+test_modules_that_share_a_source_need_one_update() {
+    local module_id
+
+    __setup
+    __use_repository
+    sed -i 's/^SOURCE=.*/SOURCE=apt/' "$MP_MODULES/htop/module.conf"
+    grep '^REPO_' "$MP_MODULES/vscode/module.conf" >> "$MP_MODULES/htop/module.conf"
+    echo APT_SOURCE_NAME=vscode >> "$MP_MODULES/htop/module.conf"
+
+    mp_run install htop vscode -y
+
+    assert_status 0
+    assert_eq 1 "$(grep -c '^sudo apt-get update' "$MOCK_LOG")"
+    assert_eq mp-vscode.sources "$(ls -- "$SANDBOX/root${__SOURCE%/*}")"
+
+    for module_id in htop vscode; do
+        assert_contains "$(cat -- "$REGISTRY/$module_id.conf")" "APT_SOURCE=\"$__SOURCE\"
+APT_KEY=\"$__KEY\""
+    done
+
+    mp_run remove htop -y
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "keep source  $__SOURCE (used by vscode)"
+    assert_file "$SANDBOX/root$__SOURCE"
+
+    mp_run remove vscode -y
+
+    assert_status 0
+    assert_no_file "$SANDBOX/root$__SOURCE"
+    assert_no_file "$SANDBOX/root$__KEY"
+}
+
 # Writes a hook with strict mode: __hook <id> <hook> <body>.
 # shellcheck disable=SC2016 # expanded by the hook
 __hook() {

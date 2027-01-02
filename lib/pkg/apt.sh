@@ -292,6 +292,18 @@ apt_mark_stale() {
 }
 
 ##
+# apt_is_updated
+#
+# Tells whether this run has updated the package lists and no source has changed since.
+#
+# Returns:
+#   1 when it has not.
+#
+apt_is_updated() {
+    (( __APT_UPDATED && ! __APT_STALE ))
+}
+
+##
 # apt_update_if_needed
 #
 # Updates the package lists when the sources changed since the last update, or when this run did not update them yet and

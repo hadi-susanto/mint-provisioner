@@ -335,6 +335,7 @@ mp remove <id|alias>... [-y] [--non-interactive] [--purge]
 
 Removes what `mp install` recorded: the packages, the repository that `mp` added, and the install folder, links and menu
 entry. Software that was not installed with `mp` is skipped with a warning.
+What another installed module uses too stays, as `keep package`, `keep source` or `keep key`.
 
 ```
 ID      ITEM          DETAIL

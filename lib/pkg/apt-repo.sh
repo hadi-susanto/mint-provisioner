@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# Third-party APT repositories: a deb822 source file and a key per module, both named mp-<id> (D20). APT refuses every
-# source when two have the same URL and suite but another key path, or when one file is malformed. So a repository that
-# is already configured is looked up first (D84), and a change that APT cannot read is undone.
+# Third-party APT repositories: a deb822 source file and a key, both named mp-<id> (D20), or mp-<APT_SOURCE_NAME> for
+# modules that share them (D184). APT refuses every source when two have the same URL and suite but another key path, or
+# when one file is malformed. So a repository that is already configured is looked up first (D84), and a change that APT
+# cannot read is undone.
 
 if [[ -n "${__MP_PKG_APT_REPO_LOADED:-}" ]]; then
     return 0
@@ -28,13 +29,15 @@ readonly __APT_REPO_KEYS=/etc/apt/keyrings
 # apt_repo_add <id> <config_name> <work_dir> <record_name>
 #
 # Adds the APT repository of a module, and notes that the package lists are stale. A repository that the user already
-# has is used as it is, and nothing is written or recorded (D84). One that another module added gets a second source
-# file with the same key path (D85). A failure leaves the system as it was.
+# has is used as it is, and nothing is written or recorded (D84). Modules with the same APT_SOURCE_NAME write and record
+# the same files (D184); another module with the same repository gets a second source file with the same key path (D85).
+# A failure leaves the system as it was.
 #
 # Parameters:
 #   id             Module ID.
 #   config_name    Associative array with REPO_KEY_URL, REPO_URL, REPO_SUITE and REPO_COMPONENT, without placeholders.
-#                  REPO_KEY_FINGERPRINT, when set, must be the fingerprint of the only key in the download.
+#                  APT_SOURCE_NAME, when set, names the files instead of the module ID. REPO_KEY_FINGERPRINT, when
+#                  set, must be the fingerprint of the only key in the download.
 #   work_dir       Work directory of the module, for temporary files and the copies apt_repo_undo needs.
 #   record_name    Associative array that gets APT_SOURCE and APT_KEY.
 #
@@ -48,9 +51,10 @@ apt_repo_add() {
     local _work_dir="$3"
     local -n record_ref="$4"
 
-    local _source="$__APT_REPO_SOURCES/mp-$module_id.sources"
+    local _source="$__APT_REPO_SOURCES/mp-${config_ref[APT_SOURCE_NAME]:-$module_id}.sources"
     local _dir="$_work_dir/.apt-repo"
     local _problem
+    local _is_known=0
     local repo_key=""
     local repo_used=0
 
@@ -79,10 +83,18 @@ apt_repo_add() {
         || return $?
     __apt_repo_print_source "$2" "$repo_key" > "$_dir/new.sources" || return $?
 
+    # Several modules with the same repository need only one update (D185).
+    if apt_is_updated && __apt_repo_is_same "$_dir/new.gpg" "$repo_key" \
+        && __apt_repo_is_same "$_dir/new.sources" "$_source"; then
+        _is_known=1
+    else
+        apt_mark_stale
+    fi
+
     # The key first: a source without its key is refused by APT.
-    if ! __apt_repo_replace "$_dir" "$_dir/new.gpg" "$repo_key" \
+    if (( ! _is_known )) && { ! __apt_repo_replace "$_dir" "$_dir/new.gpg" "$repo_key" \
         || ! __apt_repo_replace "$_dir" "$_dir/new.sources" "$_source" \
-        || ! __apt_repo_readable; then
+        || ! __apt_repo_readable; }; then
         log_error "[$module_id] cannot add the APT repository ${config_ref[REPO_URL]}"
         apt_repo_undo "$module_id" "$_work_dir"
 
@@ -91,7 +103,6 @@ apt_repo_add() {
 
     record_ref[APT_SOURCE]="$_source"
     record_ref[APT_KEY]="$repo_key"
-    apt_mark_stale
 }
 
 ##
@@ -199,11 +210,12 @@ apt_repo_undo() {
 # apt_repo_remove <id> <source_path> <key_path>
 #
 # Deletes the source file of a module and its key, unless another module's source still uses the key (D85), and notes
-# that the package lists are stale. Files that are already gone are not an error.
+# that the package lists are stale. Files that are already gone are not an error. Do not call it while another module
+# has recorded the source (D184).
 #
 # Parameters:
 #   id             Module ID.
-#   source_path    Recorded APT_SOURCE; only mp-<id>.sources is accepted.
+#   source_path    Recorded APT_SOURCE; only the source of a module is accepted.
 #   key_path       Recorded APT_KEY; only the key of a module is accepted.
 #
 # Returns:
@@ -214,8 +226,8 @@ apt_repo_remove() {
     local source_path="$2"
     local key_path="$3"
 
-    if [[ "$source_path" != "$__APT_REPO_SOURCES/mp-$module_id.sources" ]]; then
-        log_error "[$module_id] refusing to delete $source_path: not the APT source of this module"
+    if ! __apt_repo_is_source "$source_path"; then
+        log_error "[$module_id] refusing to delete $source_path: not an APT source of mp"
 
         return 1
     fi
@@ -255,7 +267,8 @@ __apt_repo_find() {
     local -n key_ref="$3"
     local -n used_ref="$4"
 
-    local _source="$__APT_REPO_SOURCES/mp-$module_id.sources"
+    local _name="${config_ref[APT_SOURCE_NAME]:-$module_id}"
+    local _source="$__APT_REPO_SOURCES/mp-$_name.sources"
     local _wanted
     local _own
     local _key
@@ -269,7 +282,7 @@ __apt_repo_find() {
     local _suite
     local -a repo_rows=()
 
-    key_ref="$__APT_REPO_KEYS/mp-$module_id.gpg"
+    key_ref="$__APT_REPO_KEYS/mp-$_name.gpg"
     used_ref=0
     _own="$(mp_system_path "$_source")" || return $?
     _wanted="$(__apt_repo_identity "${config_ref[REPO_URL]}" "${config_ref[REPO_SUITE]}")"
@@ -420,6 +433,27 @@ __apt_repo_is_key() {
     local name="${path#"$__APT_REPO_KEYS/mp-"}"
 
     [[ "$path" == "$__APT_REPO_KEYS"/mp-*.gpg ]] && id_is_valid "${name%.gpg}"
+}
+
+# Returns 1 when the path is not that of a source file that mp creates.
+__apt_repo_is_source() {
+    local path="$1"
+
+    local name="${path#"$__APT_REPO_SOURCES/mp-"}"
+
+    [[ "$path" == "$__APT_REPO_SOURCES"/mp-*.sources ]] && id_is_valid "${name%.sources}"
+}
+
+# Returns 1 when the system path does not have the content of the file.
+__apt_repo_is_same() {
+    local file="$1"
+    local path="$2"
+
+    local current
+
+    current="$(mp_system_path "$path")" || return 1
+
+    cmp -s -- "$file" "$current"
 }
 
 # Returns 1 when no source file of mp uses the key.

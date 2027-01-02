@@ -427,7 +427,15 @@ package_remove_plan() {
             continue
         fi
 
-        __package_add_row "$_rows_name" "$module_id" source "${package_registry[APT_SOURCE]}"
+        _owners="${package_owners[${package_registry[APT_SOURCE]}]:-}"
+
+        if [[ -n "$_owners" ]]; then
+            __package_add_row "$_rows_name" "$module_id" "keep source" \
+                "${package_registry[APT_SOURCE]} (used by $_owners)"
+        else
+            __package_add_row "$_rows_name" "$module_id" source "${package_registry[APT_SOURCE]}"
+        fi
+
         _owners="${package_owners[${package_registry[APT_KEY]:--}]:-}"
 
         if [[ -n "$_owners" ]]; then
@@ -475,6 +483,7 @@ package_remove() {
     local -a _packages
     local -a _removable=()
     local _package
+    local _source
     local _status
 
     if (( $# > 0 )); then
@@ -512,9 +521,19 @@ package_remove() {
         __package_hint_autoremove
     fi
 
-    if [[ -n "${registry_ref[APT_SOURCE]:-}" ]]; then
-        apt_repo_remove "$module_id" "${registry_ref[APT_SOURCE]}" "${registry_ref[APT_KEY]:-}" || return 1
+    _source="${registry_ref[APT_SOURCE]:-}"
+
+    if [[ -z "$_source" ]]; then
+        return 0
     fi
+
+    if [[ -n "${package_owners[$_source]:-}" ]]; then
+        log_info "[$module_id] keeping the APT source $_source: used by ${package_owners[$_source]}"
+
+        return 0
+    fi
+
+    apt_repo_remove "$module_id" "$_source" "${registry_ref[APT_KEY]:-}"
 }
 
 ##
@@ -633,7 +652,7 @@ __package_check_purge() {
 # Parameters:
 #   ids_name       Indexed array of module IDs to leave out.
 #   owners_name    Associative array to fill, reset first: module IDs separated by ", ", keyed by package name and by
-#                  the path of the key.
+#                  the paths of the source file and the key.
 #
 # Returns:
 #   1 when an entry cannot be read, because a shared package could then be removed (logged).
@@ -673,7 +692,7 @@ __package_find_owners() {
             if [[ -n "$_thing" ]]; then
                 owners_ref["$_thing"]+="${owners_ref[$_thing]:+, }$module_id"
             fi
-        done <<< "${owner_registry[PACKAGE]:-}"$'\n'"${owner_registry[APT_KEY]:-}"
+        done <<< "${owner_registry[PACKAGE]:-}"$'\n'"${owner_registry[APT_SOURCE]:-}"$'\n'"${owner_registry[APT_KEY]:-}"
     done
 
     return "$_failed"
