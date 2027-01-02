@@ -323,12 +323,12 @@ Each batch is its own branch and pull request into `main-v2`, with its contract 
 |---|---|---|---|
 | 5a | `v2/05a-native` | `native`: `alacritty`, `dconf-editor`, `dnscrypt-proxy`, `git`, `memcached`, `tlp`, `zsh` | 7 |
 | 5b | `v2/05b-ppa` | `ppa`: `apt-fast`, `audacious`, `cryptomator`, `dbeaver-community`, `dotnet-sdk`, `geany`, `ghostty`, `keepass-xc`, `qmmp`, `terminator` | 10 |
-| 5c | `v2/05c-apt` | `apt`, the same repository for every Ubuntu release: `any-desk`, `bruno`, `eza`, `gcloud`, `github-cli`, `gram`, `k6`, `ngrok`, `vscode` | 9 |
+| 5c | `v2/05c-apt` | `apt`, the same repository for every Ubuntu release: `any-desk`, `bruno`, `gcloud`, `github-cli`, `gram`, `k6`, `ngrok`, `vscode` | 8 |
 | 5d | `v2/05d-apt-browsers` | `apt`, browsers: both Brave browsers (six modules), `firefox`, `firefox-pwa`, `google-chrome`, `librewolf`, `microsoft-edge` | 11 |
 | 5e | `v2/05e-apt-release` | `apt`, a repository for each Ubuntu release: `docker`, `double-commander`, `insync`, `mkvtoolnix`, `mkvtoolnix-gui`, `mongodb-community`, `mysql`, `mysql-tools`, `onedrive`, `onedriver`, `otpclient`, `pgadmin-desktop`, `pgadmin-web`, `postgresql`, `redis`, `virtual-box` | 16 |
 | 5f | `v2/05f-apt-artcraft` | `apt`: the category `artcraft`, which has one repository | 18 |
 | 5g | `v2/05g-deb` | `deb`: `bat`, `bottom`, `cloudflared`, `dbgate-community`, `desk-otp`, `drivecraft`, `flameshot`, `fman`, `foldersync`, `gitlab-cli`, `httptoolkit`, `lapce`, `mergediff`, `mongodb-compass`, `mu-commander`, `openidea`, `pay-respects`, `prism-download-manager`, `rclone`, `redis-insight`, `rio`, `ripgrep`, `rscode`, `rusty-teams`, `sunflower`, `vscodium`, `winc`, `yaak` | 28 |
-| 5h | `v2/05h-archive` | `github` with `archive`: `avda`, `codex`, `delta`, `difftastic`, `du-analyzer`, `du-rust`, `duf`, `git-ui`, `gocatcli`, `gocatcli-ex`, `k9s`, `kitty`, `lazy-git`, `mise`, `passenger`, `procs`, `starship`, `upx` | 18 |
+| 5h | `v2/05h-archive` | `github` with `archive`: `avda`, `codex`, `delta`, `difftastic`, `du-analyzer`, `du-rust`, `duf`, `eza`, `git-ui`, `gocatcli`, `gocatcli-ex`, `k9s`, `kitty`, `lazy-git`, `mise`, `passenger`, `procs`, `starship`, `upx` | 19 |
 | 5i | `v2/05i-binary` | `github` with `binary`, or with an install hook: `argocd`, `kafdrop`, `mkcert`, `oh-my-posh`, `sdkman`, `sops`, `yq` | 7 |
 | 5j | `v2/05j-jetbrains` | `RESOLVER=jetbrains`: `clion`, `datagrip`, `goland`, `idea`, `phpstorm`, `pycharm`, `rider`, `rubymine`, `rustrover`, `webstorm` | 10 |
 | 5k | `v2/05k-resolve` | `resolve.sh`: `adb`, `android-studio`, `apache-maven`, `claude-code`, `deadbeef`, `junie`, `kubectl`, `kubectl-convert`, `postman` | 9 |
@@ -357,6 +357,11 @@ about `tlp-ui` in 5m.
 
 Not every PPA serves every system: `ghostty` has nothing for Ubuntu 22.04, `geany` nothing for 26.04, and
 `dbeaver-community` nothing for arm64. The module fails there, and `mp` names the PPA or the package.
+
+5c differs from v1 only in what `--purge` deletes: also the state and extensions of `github-cli`, the settings of `k6`,
+and `~/.vscode-shared` of `vscode`. Data that the user made stays, such as the collections in `~/Documents/bruno`, and so
+does `~/.copilot` of the GitHub Copilot CLI, which VS Code starts. The repositories of `bruno`, `gram` and `k6` have
+nothing for arm64.
 
 `deadbeef` is hosted on SourceForge, which refused the user agent of `aria2c` in v1. The default worked on 2027-01-02.
 Check it again in 5k; if it is refused, `download_file` has to send another one.
@@ -425,6 +430,9 @@ Check it again in 5k; if it is refused, `download_file` has to send another one.
 - **D182:** `dotnet-sdk` uses the PPA and asks for the version, because the versions differ only in the package names
   (D87). Without the PPA there is no .NET 11, and nothing at all for Ubuntu 22.04. Only versions that Microsoft supports
   are offered.
+- **D183:** `eza` comes from its GitHub releases, not from `deb.gierens.de` as in v1. Some networks cannot reach that
+  server without a VPN. The module would fail there, and every `apt-get update` would wait for it. The completions and
+  man pages are separate files of the release, and are left out.
 
 ## Design changes
 

@@ -1,0 +1,4 @@
+As the default text editor, Gram does not open XML files, because they have a type of their own. To
+open them with Gram too:
+  gio mime application/xml app.liten.Gram.desktop
+  gio mime text/xml app.liten.Gram.desktop

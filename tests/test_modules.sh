@@ -6,6 +6,8 @@ set -euo pipefail
 # shellcheck source=tests/lib/harness.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
 
+readonly __FINGERPRINT=D89C66D0E31FEA2874EBD20561922AB60068FCD6
+
 # Uses the real catalog, and makes every command succeed. Every package has version 2.
 __setup() {
     export MP_MODULES="$HARNESS_REPO_DIR/modules"
@@ -102,26 +104,32 @@ test_dnscrypt_proxy_says_how_to_get_dns_back() {
     assert_contains "$RUN_STDOUT$RUN_STDERR" "set it back to automatic DNS"
 }
 
-# Makes PPAs work on Ubuntu noble, and writes what debconf-set-selections reads to $SANDBOX/debconf.
-__ppa() {
-    local fingerprint=D89C66D0E31FEA2874EBD20561922AB60068FCD6
-    local url=https://ppa.launchpadcontent.net/apt-fast/stable/ubuntu/
-
-    mkdir -p -- "$SANDBOX/root/etc"
-    printf 'UBUNTU_CODENAME=noble\n' > "$SANDBOX/root/etc/os-release"
-    mock_reply curl 0 --stdout "armored key"
-    mock_reply curl 0 --args "*api.launchpad.net*" \
-        --stdout "{\"private\": false, \"signing_key_fingerprint\": \"$fingerprint\"}"
-    mock_reply dpkg 0 --stdout $'amd64\n'
-    mock_reply gpg 0 --args "*--dearmor*" --stdout "binary key"
-    mock_reply gpg 0 --args "*--show-keys*" --stdout $'pub:-:\nfpr:::::::::'"$fingerprint"$':\n'
-    mock_reply apt-get 0 --args "indextargets --format *" \
-        --stdout "$url|noble|main|/etc/apt/sources.list.d/mp-apt-fast.sources:1"$'\n'
-
+# Makes debconf-set-selections write what it reads to $SANDBOX/debconf.
+__debconf() {
     # shellcheck disable=SC2016 # expanded by the script
     printf '#!/usr/bin/env bash\ncat > "$SANDBOX/debconf"\n' > "$SANDBOX/debconf-mock"
     chmod +x "$SANDBOX/debconf-mock"
     ln -sfn -- "$SANDBOX/debconf-mock" "$SANDBOX/bin/debconf-set-selections"
+}
+
+# Makes a repository work, whose key has this fingerprint, and debconf: __repository <id> <url> <suite>.
+__repository() {
+    mock_reply curl 0 --stdout "armored key"
+    mock_reply dpkg 0 --stdout $'amd64\n'
+    mock_reply gpg 0 --args "*--dearmor*" --stdout "binary key"
+    mock_reply gpg 0 --args "*--show-keys*" --stdout $'pub:-:\nfpr:::::::::'"$__FINGERPRINT"$':\n'
+    mock_reply apt-get 0 --args "indextargets --format *" \
+        --stdout "$2|$3|main|/etc/apt/sources.list.d/mp-$1.sources:1"$'\n'
+    __debconf
+}
+
+# Makes the PPA of apt-fast work on Ubuntu noble.
+__ppa() {
+    mkdir -p -- "$SANDBOX/root/etc"
+    printf 'UBUNTU_CODENAME=noble\n' > "$SANDBOX/root/etc/os-release"
+    __repository apt-fast https://ppa.launchpadcontent.net/apt-fast/stable/ubuntu/ noble
+    mock_reply curl 0 --args "*api.launchpad.net*" \
+        --stdout "{\"private\": false, \"signing_key_fingerprint\": \"$__FINGERPRINT\"}"
     mock_reply dpkg-reconfigure 0
     mock_reply apt 0
 }
@@ -175,6 +183,21 @@ test_apt_fast_keeps_changed_answers_in_an_upgrade() {
     assert_contains "$(cat -- "$MOCK_LOG")" "--only-upgrade -- apt-fast"
     assert_no_file "$SANDBOX/debconf"
     assert_not_contains "$(cat -- "$MOCK_LOG")" dpkg-reconfigure
+}
+
+test_vscode_keeps_its_package_from_adding_the_repository_again() {
+    __setup
+    __repository vscode https://packages.microsoft.com/repos/code/ stable
+
+    mp_run install vscode -y
+
+    assert_status 0
+    assert_eq "code code/add-microsoft-repo boolean false" "$(cat -- "$SANDBOX/debconf")"
+
+    mp_run install vscode -y --force --set vscode.channel=code-insiders
+
+    assert_status 0
+    assert_eq "code-insiders code-insiders/add-microsoft-repo boolean false" "$(cat -- "$SANDBOX/debconf")"
 }
 
 run_tests
