@@ -1,0 +1,4 @@
+To pass USB devices to a virtual machine, add yourself to its group, and log in again:
+  sudo usermod -aG vboxusers "$USER"
+The optional Extension Pack must have the version of VirtualBox:
+  https://www.virtualbox.org/wiki/Downloads
