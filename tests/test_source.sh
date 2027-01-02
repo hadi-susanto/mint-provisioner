@@ -954,13 +954,13 @@ test_resolve_finds_what_would_stop_the_install() {
     local -A FILES
 
     __setup
-    __assets v1 app.zip="$__A"
-    __resolve amd64 SOURCE=github REPOSITORY=o/app ASSET=app.zip
-    __assert_files app.zip "$__A"
+    __assets v1 app.tgz="$__A"
+    __resolve amd64 SOURCE=github REPOSITORY=o/app ASSET=app.tgz
+    __assert_files app.tgz "$__A"
 
     sed -i 's/^STRATEGY=.*/STRATEGY=deb\nDEB_PACKAGE=app/' "$MP_MODULES/app/module.conf"
     __resolve_again
-    __assert_unresolved "app.zip is not a .deb file"
+    __assert_unresolved "app.tgz is not a .deb or .zip file"
 
     : > "$MOCK_LOG"
     mock_missing aria2c

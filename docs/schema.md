@@ -159,8 +159,8 @@ This strategy has no keys of its own.
 
 ### `deb`
 
-Valid sources: `github`, `gitlab`, `external`. Installs the downloaded `.deb` and its dependencies with APT. The asset
-must have a name that ends in `.deb`.
+Valid sources: `github`, `gitlab`, `external`. Installs the downloaded `.deb` and its dependencies with APT. The name of
+the asset must end in `.deb`, or in `.zip` for a file that holds exactly one `.deb` (D168). A `.zip` file needs `unzip`.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|

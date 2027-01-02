@@ -75,7 +75,7 @@ vscode  OK       1.107.0-1765000000
 Packages are downloaded with `apt-fast` when it is installed, else with `apt-get` (D88). When `apt-fast` reports that it
 is already running although it is not, delete the lock file that it names.
 
-Files of a release are downloaded with `aria2c` (package `aria2`), which only these modules need. A `.zip` archive also
+Files of a release are downloaded with `aria2c` (package `aria2`), which only these modules need. A `.zip` file also
 needs `unzip`.
 
 Python applications (`STRATEGY=venv`) are downloaded by `pip`, into an environment of their own. They need the package

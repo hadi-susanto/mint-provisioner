@@ -141,16 +141,86 @@ test_a_package_on_hold_is_refused() {
         "$RUN_STDERR"
 }
 
-test_the_file_name_must_end_in_deb() {
+# Packs a file or folder of the sandbox into app.zip, the download: __zip <path>...
+__zip() {
+    config[DOWNLOAD_FILE]="$SANDBOX/app.zip"
+    rm -f -- "$SANDBOX/app.zip"
+    (cd -- "$SANDBOX" && zip -qry app.zip -- "$@")
+}
+
+test_a_deb_in_a_zip() {
+    local -A record
+    local -A config
+
+    __setup
+    printf 'sum\n' > "$SANDBOX/app.deb.sha256sum"
+    mkdir -- "$SANDBOX/sub" "$SANDBOX/work"
+    cp -- "$FILE" "$SANDBOX/sub/app.deb"
+
+    __zip app.deb app.deb.sha256sum
+    strategy_install app config "$SANDBOX/work" record
+    assert_contains "$(__apt_calls)" " -- $SANDBOX/work/.deb/app.deb"
+    assert_eq "2.0 app" "${record[VERSION]} ${record[PACKAGE]}"
+
+    # What an earlier step unpacked is gone.
+    : > "$MOCK_LOG"
+    __zip sub
+    strategy_upgrade app config "$SANDBOX/work" record
+    assert_contains "$(__apt_calls)" " -- $SANDBOX/work/.deb/sub/app.deb"
+}
+
+test_a_zip_without_exactly_one_deb() {
+    local -A record
+    local -A config
+
+    __setup
+    mkdir -- "$SANDBOX/sub" "$SANDBOX/work"
+    cp -- "$FILE" "$SANDBOX/sub/b.deb"
+    printf 'x\n' > "$SANDBOX/readme"
+    ln -s -- "$FILE" "$SANDBOX/link.deb"
+
+    __zip app.deb sub
+    run_cmd strategy_install app config "$SANDBOX/work" record
+    assert_status 1
+    assert_eq "[ERR ] [app] app.zip must hold exactly one .deb file, but has app.deb, sub/b.deb" "$RUN_STDERR"
+
+    __zip readme link.deb
+    run_cmd strategy_install app config "$SANDBOX/work" record
+    assert_status 1
+    assert_eq "[ERR ] [app] app.zip must hold exactly one .deb file, but has none" "$RUN_STDERR"
+
+    printf 'text\n' > "$SANDBOX/app.zip"
+    run_cmd strategy_install app config "$SANDBOX/work" record
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] [app] cannot extract app.zip"
+
+    config[DEB_PACKAGE]=other
+    __zip app.deb
+    run_cmd strategy_install app config "$SANDBOX/work" record
+    assert_status 1
+    assert_eq "[ERR ] [app] app.deb holds the package app, not DEB_PACKAGE=other" "$RUN_STDERR"
+
+    assert_eq "" "$(__apt_calls)"
+    assert_eq 0 "${#record[@]}"
+}
+
+test_the_file_name_must_end_in_deb_or_zip() {
     use_lib dispatch/strategy.sh
 
     run_cmd strategy_check_file app deb app_1.0_amd64.deb
+    assert_status 0
+    run_cmd strategy_check_file app deb app_1.0_amd64.zip
     assert_status 0
     run_cmd strategy_check_file app archive app.tar.gz
     assert_status 0
     run_cmd strategy_check_file app deb app.tar.gz
     assert_status 1
-    assert_eq "[ERR ] [app] app.tar.gz is not a .deb file, so STRATEGY=deb cannot install it" "$RUN_STDERR"
+    assert_eq "[ERR ] [app] app.tar.gz is not a .deb or .zip file, so STRATEGY=deb cannot install it" "$RUN_STDERR"
+
+    mock_missing unzip
+    run_cmd strategy_check_file app deb app_1.0_amd64.zip
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] [app] unzip is not installed"
 }
 
 # shellcheck disable=SC2034 # read through namerefs
