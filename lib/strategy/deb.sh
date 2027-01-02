@@ -129,6 +129,32 @@ deb_install() {
 }
 
 ##
+# deb_has_version <registry_name> <version>
+#
+# Checks whether the installed package already has the version of a release. APT or the Update Manager can upgrade it
+# without mp when the package brings its own APT source. dpkg may add an epoch and a Debian revision to the version.
+#
+# Parameters:
+#   registry_name    Associative array filled by registry_load.
+#   version          Version of the release.
+#
+# Returns:
+#   1 when it has another version or is not installed.
+#
+deb_has_version() {
+    local -n registry_ref="$1"
+    local _version="$2"
+
+    local deb_installed
+
+    # The first package is that of the module; others are left from an earlier DEB_PACKAGE (D77).
+    dpkg_version "${registry_ref[PACKAGE]%%$'\n'*}" deb_installed || return 1
+    deb_installed="${deb_installed#*:}"
+
+    [[ "$deb_installed" == "$_version" || "${deb_installed%-*}" == "$_version" ]]
+}
+
+##
 # __deb_unpack <id> <file> <folder> <result_name>
 #
 # Unpacks a .zip file and finds the .deb file in it, also below its top. A link is not one.

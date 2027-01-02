@@ -223,6 +223,34 @@ test_the_file_name_must_end_in_deb_or_zip() {
     assert_contains "$RUN_STDERR" "[ERR ] [app] unzip is not installed"
 }
 
+# shellcheck disable=SC2034 # read through a nameref
+test_the_installed_version_of_a_release() {
+    local -A entry=([PACKAGE]=$'app\nold-app')
+    local installed
+    local want
+
+    use_lib strategy/deb.sh
+
+    # The version of dpkg, and whether it is release 2.0.
+    while read -r installed want; do
+        mock_reply dpkg-query 0 --stdout $'installed\t'"$installed"$'\n'
+        run_cmd deb_has_version entry 2.0
+        assert_eq "$want" "$RUN_STATUS" "$installed"
+    done <<< "2.0 0
+2.0-1 0
+1:2.0 0
+1:2.0-1~ubuntu 0
+1.9 1
+2.0.1 1
+2.0~rc1-1 1
+12.0 1"
+
+    assert_not_contains "$(cat -- "$MOCK_LOG")" old-app
+    mock_reply dpkg-query 1
+    run_cmd deb_has_version entry 2.0
+    assert_status 1
+}
+
 # shellcheck disable=SC2034 # read through namerefs
 test_detect_version_and_remove() {
     local -A record

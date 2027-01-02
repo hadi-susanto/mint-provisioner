@@ -119,6 +119,29 @@ strategy_version() {
 }
 
 ##
+# strategy_has_version <registry_name> <version>
+#
+# Checks whether a recorded module has a version installed that the network found. For a .deb, dpkg is asked too: its
+# record is old when APT upgraded the package without mp.
+#
+# Parameters:
+#   registry_name    Associative array filled by registry_load.
+#   version          Version to look for.
+#
+# Returns:
+#   1 when another version is installed.
+#
+strategy_has_version() {
+    local -n registry_ref="$1"
+
+    if [[ "${registry_ref[VERSION]:-}" == "$2" ]]; then
+        return 0
+    fi
+
+    [[ "${registry_ref[STRATEGY]}" == "deb" ]] && deb_has_version "$1" "$2"
+}
+
+##
 # strategy_needs_sudo <strategy>
 #
 # Checks whether a strategy changes the system with sudo. Hooks may use sudo besides.

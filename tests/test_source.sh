@@ -310,6 +310,37 @@ __assert_nothing_left() {
     assert_eq "" "$(jobs -p)" "worker left"
 }
 
+# APT upgraded some of them without mp (D170).
+test_a_deb_has_the_version_that_dpkg_knows() {
+    local id
+
+    __setup
+
+    for id in record epoch older gone; do
+        __release "$id" github 1.0
+        __latest "$id" v2.0
+        sed -i 's/^STRATEGY=.*/STRATEGY=deb/; /^BIN=/d; $a DEB_PACKAGE='"$id" "$MP_MODULES/$id/module.conf"
+        rm -- "$MP_MODULES/$id/installed.sh"
+        printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=deb "PACKAGE=$id" \
+            > "$MP_STATE_DIR/registry/$id.conf"
+    done
+
+    sed -i 's/^VERSION=.*/VERSION=2.0/' "$MP_STATE_DIR/registry/record.conf"
+    mock_reply dpkg-query 0 --stdout $'record\tinstall\tinstalled\t7\nepoch\tinstall\tinstalled\t1:2.0-1
+older\tinstall\tinstalled\t1.9\n'
+
+    __find record epoch older gone
+
+    assert_status 0
+    __assert_result record up-to-date 2.0 2.0
+    __assert_result epoch up-to-date 2.0 2.0
+    __assert_result older outdated 1.0 2.0
+    assert_eq missing "${SOURCE_STATE[gone]}"
+    assert_eq "2.0 1.0 1.0" "${SOURCE_RECORDED[record]} ${SOURCE_RECORDED[epoch]} ${SOURCE_RECORDED[older]}"
+    assert_eq 1 "$(grep -c '^dpkg-query ' "$MOCK_LOG")"
+    hook_cleanup
+}
+
 test_releases_of_both_sources() {
     __setup
     __release new github 1.0
