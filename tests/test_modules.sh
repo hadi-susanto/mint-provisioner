@@ -357,6 +357,10 @@ test_postgresql_deletes_its_data_only_with_purge() {
     assert_eq "postgresql-18 postgresql-18/postrm_purge_data boolean true" "$(cat -- "$SANDBOX/debconf")"
 }
 
+test_redis_deletes_its_data_only_with_purge() {
+    __assert_data redis "stays in /var/lib/redis" /var/lib/redis /var/log/redis
+}
+
 test_insync_leaves_no_key_behind() {
     local key="$SANDBOX/root/etc/apt/trusted.gpg.d/insynchq.gpg"
 
