@@ -4,9 +4,6 @@ set -euo pipefail
 # shellcheck source=tests/lib/harness.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
 
-# One test interrupts mp many times, which takes a busy machine more than the usual 10 seconds.
-HARNESS_TIMEOUT="${HARNESS_TIMEOUT:-30}"
-
 readonly __OPTIONS='-y -o DPkg::Lock::Timeout=120 --'
 readonly __SOURCE=/etc/apt/sources.list.d/mp-vscode.sources
 readonly __KEY=/etc/apt/keyrings/mp-vscode.gpg
@@ -823,6 +820,8 @@ test_a_registry_that_cannot_be_written_undoes_the_binary() {
 }
 
 # A user who presses Ctrl-C twice, or timeout, which passes it on: the first one must not lose its cleanup to the next.
+# More signals would find a lost cleanup sooner, but Bash before 5.3 can hang when one arrives just as it starts to wait
+# for a command: its handler then sends the signal to itself forever. 1500 signals did that in about 1 of 100 runs.
 # shellcheck disable=SC2016 # expanded by the hook
 test_many_interrupts_do_not_skip_the_cleanup() {
     # shellcheck disable=SC2034 # read through a nameref
@@ -835,7 +834,7 @@ mp_record_file "$HOME/hook-file"
 : > "$HOME/hook-file"
 (
     trap "" INT
-    for (( i = 0; i < 1500; i++ )); do kill -INT 0; done
+    for (( i = 0; i < 100; i++ )); do kill -INT 0; done
 ) >/dev/null 2>&1 3>&- &
 sleep 5'
 
