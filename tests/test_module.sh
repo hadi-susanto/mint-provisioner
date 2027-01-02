@@ -192,8 +192,8 @@ test_load_reports_repeated_key_outside_its_pair() {
     __write_module tool2 $'NAME=tool2\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=pypi\nSTRATEGY=venv\nPIP_PACKAGE=t\nBIN=a\nKEEP_PATH=a\nKEEP_PATH=b\n'
     __assert_invalid tool2 "key KEEP_PATH is not valid with SOURCE=pypi STRATEGY=venv"
 
-    __write_module tool3 $'NAME=tool3\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=git\nSTRATEGY=venv\nREPOSITORY_URL=https://example.com/r\nPIP_PACKAGE=t\nBIN=a\nSHALLOW=0\n'
-    __assert_invalid tool3 "key SHALLOW is not valid with SOURCE=git STRATEGY=venv"
+    __write_module tool3 $'NAME=tool3\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=git\nSTRATEGY=git\nREPOSITORY_URL=https://example.com/r\nREQUIRES_PACKAGE=a\nREQUIRES_PACKAGE=b\nPIP_PACKAGE=t\n'
+    __assert_invalid tool3 "key PIP_PACKAGE is not valid with SOURCE=git STRATEGY=git"
 
     __write_module tool4 $'NAME=tool4\nDESCRIPTION=x\nCATEGORY=cli\nSOURCE=github\nSTRATEGY=venv\nREPOSITORY=o/r\nASSET=a\nPIP_PACKAGE=t\nBIN=a\n'
     __assert_invalid tool4 "invalid SOURCE/STRATEGY pair: github/venv"
