@@ -10,6 +10,8 @@ source "$MP_LIB/core/log.sh"
 source "$MP_LIB/core/category.sh"
 # shellcheck source=lib/core/module.sh
 source "$MP_LIB/core/module.sh"
+# shellcheck source=lib/core/notes.sh
+source "$MP_LIB/core/notes.sh"
 # shellcheck source=lib/core/schema.sh
 source "$MP_LIB/core/schema.sh"
 # shellcheck source=lib/core/resolver.sh
@@ -412,6 +414,7 @@ main() {
         fi
 
         __print_block "$module_id" conf state || status=1
+        notes_print "$module_id"
         printed=1
     done
 

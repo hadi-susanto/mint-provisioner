@@ -10,7 +10,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib/contract.sh"
 
 # contract_hooks is last, because a test reads all of its output after __assert_only_fails.
 readonly __CHECKS=(contract_entries contract_modules contract_categories contract_questions contract_purge_paths
-    contract_resolvers contract_hooks)
+    contract_resolvers contract_notes contract_hooks)
 
 # Builds a valid sandbox catalog in $SANDBOX/catalog: two categories, two modules (one with hooks and a lib.sh without
 # strict mode), and README.md files.
@@ -162,6 +162,25 @@ test_invalid_category_file_fails() {
     printf 'NAME=TUI\n' > "$SANDBOX/catalog/categories/tui.conf"
 
     __assert_only_fails contract_categories "tui.conf: missing required key DESCRIPTION"
+}
+
+test_notes_are_plain_text() {
+    local module="$SANDBOX/catalog/modules/bat"
+
+    __make_catalog
+    printf 'Größe: %s\n' "$(printf '%093d' 0)" > "$module/NOTES.txt"
+    run_cmd contract_notes "$SANDBOX/catalog"
+    assert_status 0
+
+    printf '%0101d\n' 0 > "$module/NOTES.txt"
+    __assert_only_fails contract_notes "contract: modules/bat/NOTES.txt must be a NOTES.txt"
+    printf 'a\tb\n' > "$module/NOTES.txt"
+    __assert_only_fails contract_notes "contract: modules/bat/NOTES.txt must be"
+    : > "$module/NOTES.txt"
+    __assert_only_fails contract_notes "contract: modules/bat/NOTES.txt must be"
+    rm -- "$module/NOTES.txt"
+    printf '# Notes\n' > "$module/NOTES.md"
+    __assert_only_fails contract_notes "contract: modules/bat/NOTES.md must be"
 }
 
 test_hook_without_strict_mode_fails() {

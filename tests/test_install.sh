@@ -547,6 +547,25 @@ __publish() {
             \"digest\": \"sha256:$2\", \"browser_download_url\": \"https://example.com/$1\"}]}"
 }
 
+test_notes_follow_the_summary() {
+    __setup
+    printf 'Log in first.\n' | tee "$MP_MODULES/htop/NOTES.txt" > "$MP_MODULES/vscode/NOTES.txt"
+    __hook vscode post-install.sh 'exit 1'
+
+    # Only those of a module that was installed.
+    mp_run install htop vscode -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" $'post-install.sh\n\nNotes for htop:\n  Log in first.'
+    assert_not_contains "$RUN_STDOUT" "Notes for vscode"
+
+    mp_run install htop -y
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" "Notes for"
+
+    mp_run install htop --force -y
+    assert_contains "$RUN_STDOUT" "Notes for htop:"
+}
+
 test_a_release_with_a_deb_in_a_zip() {
     __setup
     __use_release

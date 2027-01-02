@@ -86,6 +86,9 @@ distribution to a new Python release, these modules count as not installed; `mp 
 Modules with `STRATEGY=git` are a checkout of a Git repository, and need `git`. Every upgrade is a new checkout: changes
 that you made in the install folder are lost, local commits included (D165).
 
+When a module has a `NOTES.txt`, its text follows the table: what to do before the program is useful. Only for a module
+that this run installed, and not in `mp upgrade`. `mp info <module>` shows it again.
+
 ## `mp hold` and `mp unhold`
 
 ```
