@@ -351,6 +351,12 @@ test_pgadmin_web_is_disabled_in_apache_before_it_is_removed() {
         "$(grep -oE 'sudo (a2disconf|systemctl|apt-get remove)' "$MOCK_LOG" | awk '{ print $2 }' | paste -sd' ')"
 }
 
+test_postgresql_deletes_its_data_only_with_purge() {
+    __assert_data postgresql "stay in /var/lib/postgresql/18" /var/lib/postgresql/18
+
+    assert_eq "postgresql-18 postgresql-18/postrm_purge_data boolean true" "$(cat -- "$SANDBOX/debconf")"
+}
+
 test_insync_leaves_no_key_behind() {
     local key="$SANDBOX/root/etc/apt/trusted.gpg.d/insynchq.gpg"
 
