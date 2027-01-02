@@ -91,7 +91,14 @@ written as a deb822 `.sources` file with its key in `/etc/apt/keyrings/`.
 | `REPO_URL` | yes | | Repository URL |
 | `REPO_SUITE` | yes | | Suite, such as `stable`; it ends in `/` for a flat repository |
 | `REPO_COMPONENT` | | | Component, such as `main`, or several separated by spaces; required, except for a flat repository, which has none |
+| `APT_SOURCE_NAME` | | | Name of the source file and its key, as `mp-<name>`, for modules with the same repository; the module ID by default. See below |
 | `PACKAGE` | yes | yes | APT package name; every line is installed |
+
+Two source files with the same repository and component make APT print warnings. So modules with the same repository share
+one: they have the same `APT_SOURCE_NAME`, which may be the ID of one of them. That one then needs no such key, and does
+not have to be installed. The file stays until the last of these modules is removed (D184). Their `REPO_*` keys must be
+the same, or one module would overwrite the repository of another; a contract test checks it. Modules that use different
+components of a repository each keep their own file.
 
 ### `github`
 
