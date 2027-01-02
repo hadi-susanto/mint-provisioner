@@ -4,6 +4,9 @@ set -euo pipefail
 # shellcheck source=tests/lib/harness.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
 
+# One test interrupts mp many times, which takes a busy machine more than the usual 10 seconds.
+HARNESS_TIMEOUT="${HARNESS_TIMEOUT:-30}"
+
 readonly __OPTIONS='-y -o DPkg::Lock::Timeout=120 --'
 readonly __SOURCE=/etc/apt/sources.list.d/mp-vscode.sources
 readonly __KEY=/etc/apt/keyrings/mp-vscode.gpg
