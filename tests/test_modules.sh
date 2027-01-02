@@ -273,4 +273,42 @@ test_firefox_needs_its_own_pin() {
     assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get install"
 }
 
+# What a remove without --purge says, and what it deletes with it: __assert_data <id> <text> <folder>...
+__assert_data() {
+    local folder
+
+    __setup
+    __debconf
+
+    for folder in "${@:3}"; do
+        mkdir -p -- "$SANDBOX/root$folder"
+        : > "$SANDBOX/root$folder/data"
+    done
+
+    __record "$1" PACKAGE=server
+    mp_run remove "$1" -y
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT$RUN_STDERR" "$2"
+    assert_no_file "$SANDBOX/debconf"
+
+    for folder in "${@:3}"; do
+        assert_file "$SANDBOX/root$folder/data"
+    done
+
+    __record "$1" PACKAGE=server
+    mp_run remove "$1" -y --purge
+
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT$RUN_STDERR" "$2"
+
+    for folder in "${@:3}"; do
+        assert_no_file "$SANDBOX/root$folder"
+    done
+}
+
+test_docker_deletes_its_data_only_with_purge() {
+    __assert_data docker "stay in /var/lib/docker and /var/lib/containerd" /var/lib/docker /var/lib/containerd
+}
+
 run_tests
