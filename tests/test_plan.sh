@@ -176,23 +176,6 @@ test_targets_that_fail_are_left_out() {
     assert_contains "$RUN_STDERR" "[nerd-font] installed.sh failed with status 7"
 }
 
-test_unsupported_strategy_is_an_error_also_with_installed_sh() {
-    __copy_catalog basic
-    __no_packages
-    sed -i 's|^SOURCE=.*|SOURCE=git\nREPOSITORY_URL=https://example.com/maven.git|; s/^STRATEGY=.*/STRATEGY=git/
-        /^\(REPOSITORY\|ASSET\|ARCHIVE_ROOT\|BIN\|KEEP_PATH\)/d' "$MP_MODULES/apache-maven/module.conf"
-
-    mp_run plan apache-maven htop --porcelain
-    assert_status 1
-    assert_eq $'htop\tinstall\tnative\tpackage\t-' "$RUN_STDOUT"
-    assert_contains "$RUN_STDERR" "[apache-maven] strategy git is not supported yet"
-
-    __installed_sh apache-maven 'exit 0'
-    mp_run plan apache-maven --porcelain
-    assert_status 1
-    assert_eq "" "$RUN_STDOUT"
-}
-
 test_a_changed_strategy_is_refused_unless_skipped() {
     __copy_catalog questions
     __no_packages

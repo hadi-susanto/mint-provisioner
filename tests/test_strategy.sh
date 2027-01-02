@@ -19,30 +19,6 @@ test_package_is_detected_by_its_packages() {
     assert_eq "" "$RUN_STDERR"
 }
 
-# shellcheck disable=SC2034 # read through namerefs
-test_a_strategy_that_does_not_exist_yet_is_an_error() {
-    local strategy
-    local -A registry
-
-    use_lib dispatch/strategy.sh
-
-    for strategy in package deb archive binary venv; do
-        run_cmd strategy_check htop "$strategy"
-        assert_status 0
-        assert_eq "" "$RUN_STDERR"
-    done
-
-    registry=([STRATEGY]=git)
-
-    run_cmd strategy_check htop git
-    assert_status 1
-    assert_eq "[ERR ] [htop] strategy git is not supported yet" "$RUN_STDERR"
-
-    run_cmd strategy_detect htop registry
-    assert_status 2
-    assert_eq "[ERR ] [htop] strategy git is not supported yet" "$RUN_STDERR"
-}
-
 # shellcheck disable=SC2034 # values is read through a nameref
 test_version_is_live_for_packages_and_recorded_for_the_rest() {
     local version
@@ -78,24 +54,6 @@ test_install_and_undo_reach_the_strategy_of_the_module() {
     assert_eq "undo htop /work" "$RUN_STDOUT"
 }
 
-# shellcheck disable=SC2034 # read through namerefs
-test_install_and_undo_of_a_strategy_that_does_not_exist_yet() {
-    local -A config=([STRATEGY]=git)
-    local -A record=()
-
-    use_lib dispatch/strategy.sh
-    local -A MODULE_STRATEGY=([maven]=git)
-
-    run_cmd strategy_install maven config /work record
-    assert_status 1
-    assert_eq "[ERR ] [maven] strategy git is not supported yet" "$RUN_STDERR"
-
-    run_cmd strategy_undo maven /work
-    assert_status 0
-    assert_eq "" "$RUN_STDERR"
-    assert_mock_log ""
-}
-
 # shellcheck disable=SC2034,SC2329 # read through namerefs; the functions are called by the library
 test_an_upgrade_is_an_install_except_for_packages() {
     local -A config=([STRATEGY]=package)
@@ -113,11 +71,6 @@ test_an_upgrade_is_an_install_except_for_packages() {
     run_cmd strategy_upgrade htop config /work record
     assert_status 0
     assert_eq "install htop config /work record" "$RUN_STDOUT"
-
-    config[STRATEGY]=git
-    run_cmd strategy_upgrade htop config /work record
-    assert_status 1
-    assert_eq "[ERR ] [htop] strategy git is not supported yet" "$RUN_STDERR"
 }
 
 test_which_strategies_record_the_version() {
@@ -158,27 +111,6 @@ test_remove_uses_the_recorded_strategy() {
     run_cmd strategy_remove_plan ids rows --purge
     assert_status 0
     assert_eq "plan htop gone rows --purge" "$RUN_STDOUT"
-}
-
-# shellcheck disable=SC2034 # read through namerefs
-test_remove_of_a_strategy_that_does_not_exist_yet() {
-    local -A rows
-    local -A entry
-    local -a ids=(app)
-
-    use_lib dispatch/strategy.sh
-
-    entry=([STRATEGY]=git)
-    __record app git
-
-    run_cmd strategy_remove app entry
-    assert_status 1
-    assert_eq "[ERR ] [app] strategy git is not supported yet" "$RUN_STDERR"
-
-    run_cmd strategy_remove_plan ids rows
-    assert_status 1
-    assert_eq "[ERR ] [app] strategy git is not supported yet" "$RUN_STDERR"
-    assert_eq unset "${rows[app]-unset}"
 }
 
 # Adds an install folder, a link, a menu entry and the file of a hook to a registry entry, and creates them: __record_files <id>.

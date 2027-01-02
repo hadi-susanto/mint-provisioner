@@ -1182,4 +1182,58 @@ test_a_package_that_a_new_version_needs() {
     __assert_untouched "missing package"
 }
 
+# Adds the module app, which follows the branch main, and publishes its first commit: __use_git
+__use_git() {
+    use_repository
+    publish_program one
+    mkdir -- "$MP_MODULES/app"
+    printf '%s\n' NAME=app DESCRIPTION=x CATEGORY=dev SOURCE=git STRATEGY=git \
+        REPOSITORY_URL=https://example.com/o/app.git BIN=app > "$MP_MODULES/app/module.conf"
+}
+
+# Prints the latest commit that was published.
+__commit() {
+    git -C "$SANDBOX/source" rev-parse HEAD
+}
+
+# shellcheck disable=SC2016 # expanded by the hook
+test_a_checkout_is_upgraded_as_the_user() {
+    local old
+
+    __setup
+    __use_git
+    mp_run install app -y
+    assert_status 0
+    old="$(__commit)"
+    : > "$MOCK_LOG"
+    mp_run upgrade app -y
+    assert_contains "$RUN_STDERR" "nothing to upgrade"
+
+    # A history that does not continue the old one.
+    git -C "$SANDBOX/source" commit --quiet --amend -m other
+    publish_program two
+    printf 'mine\n' > "$MP_INSTALL_DIR/app/app.local"
+    mp_run upgrade app -y --non-interactive
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "app  OK      $(__commit)"
+    assert_eq two "$("$MP_BIN_DIR/app")"
+    assert_eq app "$(ls -A -- "$MP_INSTALL_DIR")"
+    assert_no_file "$MP_INSTALL_DIR/app/app.local"
+    assert_not_contains "$(< "$REGISTRY/app.conf")" "$old"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+
+    # A build that fails brings the old version back, with what was built for it.
+    printf 'built\n' > "$MP_INSTALL_DIR/app/built"
+    old="$(__commit)"
+    publish_program three
+    __hook app post-install.sh 'echo "$MP_ACTION" > "$MP_INSTALL_DIR/app/app"; exit 3'
+    mp_run upgrade app -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" "app  FAILED  post-install.sh"
+    assert_eq two "$("$MP_BIN_DIR/app")"
+    assert_file "$MP_INSTALL_DIR/app/built" --content built
+    assert_eq app "$(ls -A -- "$MP_INSTALL_DIR")"
+    assert_contains "$(< "$REGISTRY/app.conf")" "VERSION=\"$old\""
+}
+
 run_tests
