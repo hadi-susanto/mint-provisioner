@@ -404,11 +404,11 @@ mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES,
 install.sh              curl | bash installer
 cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks,
-                        hook API, lock, sudo, report, purge
+                        hook API, lock, sudo, report, notes, purge
 lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab, pypi
 lib/pkg/                apt, ppa, apt repositories, dpkg, git
-lib/integrate/          desktop entries, symlinks, PATH
+lib/integrate/          desktop entries, symlinks, install folders
 lib/strategy/           package, deb, archive, binary, venv, git; entries (BIN and DESKTOP_* for those with an install
                         folder)
 lib/vendor/             shared resolvers: jetbrains, hashicorp
@@ -476,7 +476,7 @@ The contract layer replaces v1's manual "Sync Check Procedure".
 
 - `docs/catalog/<category>.md`, one page per category: a heading `<ICON> <NAME>`, the category `DESCRIPTION`, then one
   entry per module of that category, sorted by ID: name (linked to `HOMEPAGE`), ID, aliases, tags, source, and
-  `DESCRIPTION`, followed by the module's `modules/<id>/NOTES.md` when it has one.
+  `DESCRIPTION`, followed by the module's `modules/<id>/NOTES.txt` in a code block when it has one.
 - `docs/catalog/README.md`: the total count and one row per category (icon, linked name, description, module count).
 
 Output is deterministic (sorted, no dates), so `--check` can compare it with the committed files. No document holds a
@@ -497,7 +497,8 @@ hand-written module count.
 6. For each module: check again that it is not on hold, download and verify, `pre-install.sh`, strategy,
    `post-install.sh`, write the registry, delete the old version (`strategy_commit`) and the download. Framework cleanup
    always runs, also after a failure.
-7. Print the summary; exit non-zero when any module failed.
+7. Print the summary, then the `NOTES.txt` of each module that was installed (D177); exit non-zero when any module
+   failed.
 
 ## Upgrade flow
 
