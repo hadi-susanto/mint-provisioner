@@ -311,4 +311,29 @@ test_docker_deletes_its_data_only_with_purge() {
     __assert_data docker "stay in /var/lib/docker and /var/lib/containerd" /var/lib/docker /var/lib/containerd
 }
 
+test_insync_leaves_no_key_behind() {
+    local key="$SANDBOX/root/etc/apt/trusted.gpg.d/insynchq.gpg"
+
+    __setup
+    mkdir -p -- "${key%/*}" "$SANDBOX/root/etc/apt/sources.list.d"
+    : > "$key"
+    __record insync PACKAGE=insync
+
+    mp_run remove insync -y
+
+    assert_status 0
+    assert_no_file "$key"
+
+    # A source file of the user needs the key.
+    : > "$key"
+    echo "deb [signed-by=/etc/apt/trusted.gpg.d/insynchq.gpg] http://apt.insync.io/mint zena non-free contrib" \
+        > "$SANDBOX/root/etc/apt/sources.list.d/insync.list"
+    __record insync PACKAGE=insync
+
+    mp_run remove insync -y
+
+    assert_status 0
+    assert_file "$key"
+}
+
 run_tests

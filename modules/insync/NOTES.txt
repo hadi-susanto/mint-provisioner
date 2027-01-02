@@ -1,0 +1,2 @@
+Start Insync from the menu to add an account. To see the state of files in the file manager too,
+install its package: insync-nemo, insync-caja, insync-nautilus, insync-dolphin or insync-thunar.
