@@ -200,4 +200,77 @@ test_vscode_keeps_its_package_from_adding_the_repository_again() {
     assert_eq "code-insiders code-insiders/add-microsoft-repo boolean false" "$(cat -- "$SANDBOX/debconf")"
 }
 
+# The package must not add its repository beside that of mp: __assert_defaults <id> <url> <channel>...
+__assert_defaults() {
+    local defaults
+    local channel
+
+    __setup
+    __repository "$1" "$2" stable
+    mkdir -p -- "$SANDBOX/root/etc/default"
+
+    for channel in "${@:3}"; do
+        defaults="/etc/default/$1-$channel"
+
+        mp_run install "$1" -y --force --set "$1.channel=$channel"
+
+        assert_status 0
+        assert_eq 'repo_add_once="false"' "$(cat -- "$SANDBOX/root${defaults%-stable}")"
+        assert_contains "$(cat -- "$REGISTRY/$1.conf")" "${defaults%-stable}"
+    done
+}
+
+test_google_chrome_keeps_its_package_from_adding_the_repository_again() {
+    __assert_defaults google-chrome https://dl.google.com/linux/chrome-stable/deb/ stable beta unstable canary
+}
+
+test_microsoft_edge_keeps_its_package_from_adding_the_repository_again() {
+    __assert_defaults microsoft-edge https://packages.microsoft.com/repos/edge/ stable beta dev canary
+}
+
+# Makes the repository of Mozilla work.
+__mozilla() {
+    __repository firefox https://packages.mozilla.org/apt/ mozilla
+    mkdir -p -- "$SANDBOX/root/etc/apt/preferences.d" "$SANDBOX/root/etc/apt/apt.conf.d"
+}
+
+test_firefox_allows_an_older_version_only_while_it_is_installed() {
+    local steps
+
+    __setup
+    __mozilla
+
+    mp_run install firefox -y
+
+    assert_status 0
+    assert_contains "$(cat -- "$SANDBOX/root/etc/apt/preferences.d/mozilla.pref")" "Pin-Priority: 1000"
+    steps="$(grep -oE 'sudo (install .*99mp-firefox|apt-get install|rm .*99mp-firefox)' "$MOCK_LOG")"
+    assert_eq "install apt-get rm" "$(awk '{ print $2 }' <<< "$steps" | paste -sd' ')"
+    assert_no_file "$SANDBOX/root/etc/apt/apt.conf.d/99mp-firefox"
+}
+
+test_firefox_leaves_no_option_of_apt_after_a_failure() {
+    __setup
+    __mozilla
+    mock_reply apt-get 100 --args "install *"
+
+    mp_run install firefox -y
+
+    assert_status 1
+    assert_no_file "$SANDBOX/root/etc/apt/apt.conf.d/99mp-firefox"
+    assert_no_file "$SANDBOX/root/etc/apt/preferences.d/mozilla.pref"
+}
+
+test_firefox_needs_its_own_pin() {
+    __setup
+    __mozilla
+    echo "of the user" > "$SANDBOX/root/etc/apt/preferences.d/mozilla.pref"
+
+    mp_run install firefox -y
+
+    assert_status 1
+    assert_eq "of the user" "$(cat -- "$SANDBOX/root/etc/apt/preferences.d/mozilla.pref")"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get install"
+}
+
 run_tests

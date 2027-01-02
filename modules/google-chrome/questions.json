@@ -1,0 +1,16 @@
+{
+  "questions": [
+    {
+      "name": "CHANNEL",
+      "type": "choice",
+      "prompt": "Which channel of Google Chrome?",
+      "choices": [
+        { "value": "stable", "label": "Stable (recommended)" },
+        { "value": "beta", "label": "Beta, a preview of the next version" },
+        { "value": "unstable", "label": "Unstable, for developers" },
+        { "value": "canary", "label": "Canary, a new build every day" }
+      ],
+      "default": "stable"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+Firefox is in English. For another language, install its package, such as German:
+  sudo apt-get install firefox-l10n-de
