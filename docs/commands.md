@@ -75,7 +75,7 @@ vscode  OK       1.107.0-1765000000
 Packages are downloaded with `apt-fast` when it is installed, else with `apt-get` (D88). When `apt-fast` reports that it
 is already running although it is not, delete the lock file that it names.
 
-Files of a release are downloaded with `aria2c` (package `aria2`), which only these modules need. A `.zip` archive also
+Files of a release are downloaded with `aria2c` (package `aria2`), which only these modules need. A `.zip` file also
 needs `unzip`.
 
 Python applications (`STRATEGY=venv`) are downloaded by `pip`, into an environment of their own. They need the package
@@ -432,7 +432,10 @@ vscode  OK       1.107.0-1765000000
 - A module on [hold](#mp-hold-and-mp-unhold) is skipped; a message names the command that ends the hold.
 - It upgrades the packages that are installed, from the repository that is configured. When the catalog has another
   package or repository now, `mp install --force` installs it.
-- When the recorded version is not the installed one, such as after `apt upgrade`, `mp upgrade` corrects it (D122).
+- When the recorded version is not the installed one, such as after `apt upgrade`, `mp upgrade` corrects it (D122). That
+  includes a `STRATEGY=deb` module whose package brings its own APT source, once APT has installed the latest release
+  (D170). Until then, `mp info` shows the old version. A `deb` module with a `post-install.sh` is upgraded instead, so
+  that the hook runs for the new version.
 - **Ctrl-C** ends the whole run with status 130. A message names `mp install --force` when `post-install.sh` of the
   current `STRATEGY=package` module may have to run again.
 

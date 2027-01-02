@@ -547,6 +547,31 @@ __publish() {
             \"digest\": \"sha256:$2\", \"browser_download_url\": \"https://example.com/$1\"}]}"
 }
 
+test_a_release_with_a_deb_in_a_zip() {
+    __setup
+    __use_release
+    sed -i 's/^ASSET=.*/ASSET="tool-{UBUNTU_CODENAME}.zip"/' "$MP_MODULES/tool/module.conf"
+    mkdir -p -- "$SANDBOX/root/etc"
+    printf 'UBUNTU_CODENAME=noble\n' > "$SANDBOX/root/etc/os-release"
+    (cd -- "$SANDBOX" && zip -q tool.zip tool.deb)
+    mock_download https://example.com/tool-noble.zip "$SANDBOX/tool.zip"
+    __publish tool-noble.zip "$(sha256sum "$SANDBOX/tool.zip" | cut -d' ' -f1)"
+
+    mp_run install tool -y
+
+    assert_status 0
+    assert_contains "$(grep '^sudo apt-get install' "$MOCK_LOG")" "/.deb/tool.deb"
+    assert_contains "$(cat -- "$MP_STATE_DIR/registry/tool.conf")" 'VERSION="2.0"'
+
+    # Found before the confirmation.
+    : > "$MOCK_LOG"
+    mock_missing unzip
+    mp_run install tool --force -y
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[tool] unzip is not installed"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" aria2c
+}
+
 test_a_release_is_downloaded_installed_and_recorded() {
     local file="$MP_CACHE_DIR/tool/2.0/tool_2.0.deb"
 

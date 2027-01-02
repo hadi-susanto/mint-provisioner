@@ -63,6 +63,7 @@ readonly __SOURCE_JOBS=6
 # Results of source_find_states; see there.
 declare -gA SOURCE_STATE=()
 declare -gA SOURCE_INSTALLED=()
+declare -gA SOURCE_RECORDED=()
 declare -gA SOURCE_LATEST=()
 
 # Results of source_resolve, keyed by <id>.<KEY>; see there.
@@ -70,9 +71,6 @@ declare -gA SOURCE_RELEASE=()
 
 # Recorded packages of the modules of the current source_find_states call, newline-joined, keyed by module ID.
 declare -gA __SOURCE_PACKAGES=()
-
-# Recorded version of the same modules, or empty.
-declare -gA __SOURCE_VERSIONS=()
 
 # Process IDs and work directory of the lookups that are running, for source_cleanup.
 declare -ga __SOURCE_WORKERS=()
@@ -105,6 +103,7 @@ declare -g __SOURCE_WARNED=0
 #                       error        The registry entry is broken, the strategy changed (D98), or a version cannot be
 #                                    found (logged).
 #   SOURCE_INSTALLED    The installed version, or empty.
+#   SOURCE_RECORDED     The recorded version, or empty. It is another one when the module was upgraded without mp.
 #   SOURCE_LATEST       The latest version, or empty.
 #
 # Returns:
@@ -137,12 +136,13 @@ source_find_states() {
 
     SOURCE_STATE=()
     SOURCE_INSTALLED=()
+    SOURCE_RECORDED=()
     SOURCE_LATEST=()
     __SOURCE_PACKAGES=()
-    __SOURCE_VERSIONS=()
 
     for module_id in "${ids_ref[@]}"; do
         SOURCE_INSTALLED[$module_id]=""
+        SOURCE_RECORDED[$module_id]=""
         SOURCE_LATEST[$module_id]=""
 
         if __source_read_record "$module_id"; then
@@ -580,7 +580,7 @@ __source_prepare_hook() {
     fi
 }
 
-# Reads the registry entry of a module into __SOURCE_PACKAGES and __SOURCE_VERSIONS. Returns 1 when the state is known
+# Reads the registry entry of a module into __SOURCE_PACKAGES and SOURCE_RECORDED. Returns 1 when the state is known
 # already.
 __source_read_record() {
     local module_id="$1"
@@ -601,7 +601,7 @@ __source_read_record() {
     fi
 
     __SOURCE_PACKAGES[$module_id]="${registry[PACKAGE]:-}"
-    __SOURCE_VERSIONS[$module_id]="${registry[VERSION]:-}"
+    SOURCE_RECORDED[$module_id]="${registry[VERSION]:-}"
 }
 
 # Checks that a recorded module is still installed. Returns 1 when that already decides its state; otherwise the state
@@ -748,13 +748,15 @@ __source_compare_packages() {
 # __source_compare_network <jobs> [<id>...]
 #
 # Fills the results of installed modules whose latest version comes from the network. A version that differs from the
-# recorded one is newer, also when it looks older (D29), and so is any version when none is recorded.
+# recorded one is newer, also when it looks older (D29), and so is any version when none is recorded. A .deb that APT
+# upgraded to the latest version is up to date, although the record is old, unless the module has a post-install.sh.
 #
-# shellcheck disable=SC2034 # callers read the results
+# shellcheck disable=SC2034 # callers read the results, and registry is read through namerefs
 __source_compare_network() {
     local jobs="$1"
     shift
 
+    local -A registry
     local module_id
     local latest
     local index=0
@@ -775,7 +777,7 @@ __source_compare_network() {
 
     # In the order of the modules, whatever finished first.
     for module_id in "$@"; do
-        SOURCE_INSTALLED[$module_id]="${__SOURCE_VERSIONS[$module_id]}"
+        SOURCE_INSTALLED[$module_id]="${SOURCE_RECORDED[$module_id]}"
         cat -- "$__SOURCE_WORK_DIR/log.$index" >&2 2>/dev/null || true
 
         if [[ ! -s "$__SOURCE_WORK_DIR/result.$index" ]]; then
@@ -789,8 +791,9 @@ __source_compare_network() {
             SOURCE_LATEST[$module_id]="$latest"
             SOURCE_STATE[$module_id]=outdated
 
-            if [[ "$latest" == "${__SOURCE_VERSIONS[$module_id]}" ]]; then
+            if registry_load "$module_id" registry && strategy_has_version "$module_id" registry "$latest"; then
                 SOURCE_STATE[$module_id]=up-to-date
+                SOURCE_INSTALLED[$module_id]="$latest"
             fi
         fi
 

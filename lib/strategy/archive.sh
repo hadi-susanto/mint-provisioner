@@ -18,13 +18,14 @@ source "$MP_LIB/integrate/link.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/integrate/tree.sh"
 # shellcheck source=/dev/null
+source "$MP_LIB/pkg/extract.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/strategy/entries.sh"
 
 ##
 # archive_check_file <id> <name>
 #
-# Checks that the program which extracts a file is installed: unzip for a .zip file. Every other file goes to tar, which
-# finds out itself whether it is an archive (D136).
+# Checks before the download that the archive can be unpacked. Every name is valid (D136).
 #
 # Parameters:
 #   id      Module ID, for errors.
@@ -34,11 +35,7 @@ source "$MP_LIB/strategy/entries.sh"
 #   1 when unzip is needed but missing (logged with how to install it).
 #
 archive_check_file() {
-    if [[ "$2" == *.zip ]] && ! command -v unzip >/dev/null 2>&1; then
-        log_error "[$1] unzip is not installed; install it with: sudo apt-get install unzip"
-
-        return 1
-    fi
+    extract_require "$1" "$2"
 }
 
 ##
@@ -93,7 +90,7 @@ archive_install() {
 
     tree_stage "$module_id" "$_work_dir" stage_path || return 1
     log_info "[$module_id] extracting ${config_ref[DOWNLOAD_FILE]##*/}"
-    __archive_extract "$module_id" "${config_ref[DOWNLOAD_FILE]}" "$stage_path/.mp-extract" || return 1
+    extract_archive "$module_id" "${config_ref[DOWNLOAD_FILE]}" "$stage_path/.mp-extract" || return 1
     __archive_move_root "$module_id" "${config_ref[ARCHIVE_ROOT]:-}" "$stage_path" || return 1
     entries_check_files "$module_id" "$2" "$stage_path" --before-hook || return 1
     __archive_keep "$module_id" "${config_ref[KEEP_PATH]:-}" "${stage_path%/*}/$module_id" "$stage_path" || return 1
@@ -131,41 +128,6 @@ __archive_check_running() {
 
     if [[ "${config_ref[UPGRADE_WHILE_RUNNING]:-}" != "1" ]]; then
         tree_check_running "$1"
-    fi
-}
-
-# Extracts an archive into a new folder: __archive_extract <id> <file> <folder>. Returns 1 when that fails, or the
-# archive is empty (logged).
-__archive_extract() {
-    local module_id="$1"
-    local file="$2"
-    local folder="$3"
-
-    # Without --force-local, tar takes a path with a colon for a file on another host.
-    local -a command=(tar --force-local -xf "$file" -C "$folder")
-
-    if [[ "$file" == *.zip ]]; then
-        command=(unzip -qo "$file" -d "$folder")
-    fi
-
-    if ! mkdir -- "$folder" || ! "${command[@]}" </dev/null >&2; then
-        log_error "[$module_id] cannot extract ${file##*/}"
-
-        return 1
-    fi
-
-    # A folder that the user cannot write to could not be moved, upgraded or removed later.
-    if ! chmod -R u+rwX -- "$folder"; then
-        log_error "[$module_id] cannot change the files in $folder"
-
-        return 1
-    fi
-
-    # tar accepts some small files that are no archives.
-    if [[ -z "$(find "$folder" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
-        log_error "[$module_id] ${file##*/} is empty, or not an archive"
-
-        return 1
     fi
 }
 

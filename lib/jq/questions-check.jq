@@ -102,7 +102,7 @@ def problems($earlier):
         (.name as $name
             | if ($name | type) != "string" or ($name | test("\\A[A-Z][A-Z0-9_]*\\z") | not) then
                 "name must be capital letters, digits and _, starting with a letter"
-            elif $name == "VERSION" then "the name VERSION is reserved"
+            elif any("VERSION", "UBUNTU_CODENAME", "UBUNTU_VERSION"; . == $name) then "the name \($name) is reserved"
             elif any($earlier[]; .name == $name) then "the name is used twice"
             else empty end),
         (if .prompt | line then empty else "prompt must be one line of text" end),

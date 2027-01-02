@@ -310,6 +310,41 @@ __assert_nothing_left() {
     assert_eq "" "$(jobs -p)" "worker left"
 }
 
+# APT upgraded some of them without mp (D170).
+test_a_deb_has_the_version_that_dpkg_knows() {
+    local id
+
+    __setup
+
+    for id in record epoch hook older gone; do
+        __release "$id" github 1.0
+        __latest "$id" v2.0
+        sed -i 's/^STRATEGY=.*/STRATEGY=deb/; /^BIN=/d; $a DEB_PACKAGE='"$id" "$MP_MODULES/$id/module.conf"
+        rm -- "$MP_MODULES/$id/installed.sh"
+        printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=github STRATEGY=deb "PACKAGE=$id" \
+            > "$MP_STATE_DIR/registry/$id.conf"
+    done
+
+    sed -i 's/^VERSION=.*/VERSION=2.0/' "$MP_STATE_DIR/registry/record.conf"
+    printf '#!/usr/bin/env bash\nset -euo pipefail\n' > "$MP_MODULES/hook/post-install.sh"
+    mock_reply dpkg-query 0 --stdout $'record\tinstall\tinstalled\t7\nepoch\tinstall\tinstalled\t1:2.0-1
+hook\tinstall\tinstalled\t2.0
+older\tinstall\tinstalled\t1.9\n'
+
+    __find record epoch hook older gone
+
+    assert_status 0
+    __assert_result record up-to-date 2.0 2.0
+    __assert_result epoch up-to-date 2.0 2.0
+    # Its hook may have failed, so it has to run again.
+    __assert_result hook outdated 1.0 2.0
+    __assert_result older outdated 1.0 2.0
+    assert_eq missing "${SOURCE_STATE[gone]}"
+    assert_eq "2.0 1.0 1.0" "${SOURCE_RECORDED[record]} ${SOURCE_RECORDED[epoch]} ${SOURCE_RECORDED[older]}"
+    assert_eq 1 "$(grep -c '^dpkg-query ' "$MOCK_LOG")"
+    hook_cleanup
+}
+
 test_releases_of_both_sources() {
     __setup
     __release new github 1.0
@@ -954,13 +989,13 @@ test_resolve_finds_what_would_stop_the_install() {
     local -A FILES
 
     __setup
-    __assets v1 app.zip="$__A"
-    __resolve amd64 SOURCE=github REPOSITORY=o/app ASSET=app.zip
-    __assert_files app.zip "$__A"
+    __assets v1 app.tgz="$__A"
+    __resolve amd64 SOURCE=github REPOSITORY=o/app ASSET=app.tgz
+    __assert_files app.tgz "$__A"
 
     sed -i 's/^STRATEGY=.*/STRATEGY=deb\nDEB_PACKAGE=app/' "$MP_MODULES/app/module.conf"
     __resolve_again
-    __assert_unresolved "app.zip is not a .deb file"
+    __assert_unresolved "app.tgz is not a .deb or .zip file"
 
     : > "$MOCK_LOG"
     mock_missing aria2c

@@ -24,7 +24,7 @@ order. [Sample](#sample) shows every type.
 
 | Field | Types | Meaning |
 |---|---|---|
-| `name` | all, required | Capital letters, digits and `_`, starting with a letter; unique in the file. `VERSION` is reserved. |
+| `name` | all, required | Capital letters, digits and `_`, starting with a letter; unique in the file. `VERSION`, `UBUNTU_CODENAME` and `UBUNTU_VERSION` are reserved. |
 | `type` | all, required | See below |
 | `prompt` | all, required | Question text |
 | `choices` | `choice`, `multi` | List of `{ "value", "label" }`. A value is unique and has no comma. Without it, `choices.sh` provides them. |

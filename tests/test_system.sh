@@ -53,6 +53,48 @@ test_unknown_ubuntu_codename_is_an_error() {
     assert_no_file ran
 }
 
+test_ubuntu_version_on_mint_and_ubuntu() {
+    use_lib core/system.sh
+    local version
+
+    # Mint's own version is not that of Ubuntu.
+    __os_release $'ID=linuxmint\nID_LIKE="ubuntu debian"\nVERSION_ID="22.3"\n'
+    mkdir -- "$SANDBOX/root/etc/upstream-release"
+    printf 'DISTRIB_ID=Ubuntu\nDISTRIB_RELEASE=24.04\nDISTRIB_CODENAME=noble\n' \
+        > "$SANDBOX/root/etc/upstream-release/lsb-release"
+    ubuntu_version version
+    assert_eq 24.04 "$version"
+
+    # In any order, quoted, and the last line without a newline.
+    rm -r -- "$SANDBOX/root/etc/upstream-release"
+    __os_release $'VERSION_ID="26.04"\nID=ubuntu'
+    ubuntu_version version
+    assert_eq 26.04 "$version"
+}
+
+test_unknown_ubuntu_version_is_an_error() {
+    use_lib core/system.sh
+    local version
+    local text
+
+    # No file, Mint without the file for Ubuntu, and Ubuntu without a version.
+    # shellcheck disable=SC2016 # the text is never expanded
+    for text in "" $'ID=linuxmint\nID_LIKE=ubuntu\nVERSION_ID="22.3"\n' $'ID=ubuntu\nVERSION_ID=$(touch ran)\n'; do
+        if [[ -n "$text" ]]; then
+            __os_release "$text"
+        fi
+
+        version=old
+        run_cmd ubuntu_version version
+        assert_status 1
+        assert_eq "" "$version"
+        assert_eq "[ERR ] cannot find the version of Ubuntu in /etc/upstream-release/lsb-release or /etc/os-release" \
+            "$RUN_STDERR"
+    done
+
+    assert_no_file ran
+}
+
 test_architecture_is_asked_once() {
     use_lib core/system.sh
     local architecture

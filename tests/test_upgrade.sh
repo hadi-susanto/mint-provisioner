@@ -686,6 +686,59 @@ post 2.0 tool_2.0.deb" "$(grep -E '^(aria2c|pre|sudo apt|post)' "$MOCK_LOG" | se
     assert_not_contains "$(cat -- "$MOCK_LOG")" api.github.com
 }
 
+test_a_release_that_apt_upgraded_is_only_recorded() {
+    local version
+
+    for version in 2.0 2.0-1 1:2.0-1~ubuntu; do
+        __reset_tool
+        __installed $'tool\tinstall\tinstalled\t'"$version"
+
+        mp_run upgrade tool -y
+
+        assert_status 0
+        assert_contains "$RUN_STDERR" "[tool] the recorded version is corrected from 1.0 to 2.0"
+        assert_contains "$(cat -- "$REGISTRY/tool.conf")" 'VERSION="2.0"'
+        assert_not_contains "$(cat -- "$MOCK_LOG")" aria2c
+        assert_not_contains "$(cat -- "$MOCK_LOG")" apt-get
+    done
+
+    # Any other version is upgraded.
+    for version in 1.9 2.0.1 2.0~rc1-1 12.0; do
+        __reset_tool
+        __installed $'tool\tinstall\tinstalled\t'"$version"
+        mp_run outdated
+        assert_contains "$RUN_STDOUT" "1.0        2.0" "$version"
+    done
+}
+
+# Another run upgrades the module after the lookup has read its entry.
+# shellcheck disable=SC2016 # expanded by the mock
+test_a_record_that_another_run_changed_stays() {
+    __reset_tool
+    __installed $'tool\tinstall\tinstalled\t2.0'
+    printf '#!/usr/bin/env bash\nsed -i "s/^VERSION=.*/VERSION=3.0/" %q\nexec %q "$@"\n' \
+        "$REGISTRY/tool.conf" "$(command -v flock)" > "$SANDBOX/bin/flock"
+    chmod +x -- "$SANDBOX/bin/flock"
+
+    mp_run upgrade tool -y
+
+    assert_status 0
+    assert_contains "$(cat -- "$REGISTRY/tool.conf")" "VERSION=3.0"
+    assert_not_contains "$RUN_STDERR" "corrected"
+}
+
+# Starts again with the module tool recorded as 1.0.
+__reset_tool() {
+    if [[ ! -d "$MP_MODULES/tool" ]]; then
+        __setup
+        __use_release
+    fi
+
+    rm -f -- "$MP_MODULES/tool/post-install.sh"
+    __record_tool
+    : > "$MOCK_LOG"
+}
+
 # shellcheck disable=SC2016 # expanded by the hook
 test_a_release_with_a_failed_hook_is_tried_again() {
     __setup
@@ -699,6 +752,8 @@ test_a_release_with_a_failed_hook_is_tried_again() {
     assert_not_contains "$RUN_STDERR" "--force"
     assert_file "$MP_CACHE_DIR/tool/2.0/tool_2.0.deb"
 
+    # dpkg has the new version by now, but the hook is still due.
+    __installed $'tool\tinstall\tinstalled\t2.0'
     __hook tool post-install.sh 'echo again >> "$MOCK_LOG"'
     mp_run upgrade tool -y
     assert_status 0

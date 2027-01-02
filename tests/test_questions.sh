@@ -162,6 +162,10 @@ test_common_field_errors() {
     use_lib core/questions.sh
 
     __assert_refused '{ "name": "VERSION", "type": "text", "prompt": "x" }' "VERSION: the name VERSION is reserved"
+    __assert_refused '{ "name": "UBUNTU_CODENAME", "type": "text", "prompt": "x" }' \
+        "UBUNTU_CODENAME: the name UBUNTU_CODENAME is reserved"
+    __assert_refused '{ "name": "UBUNTU_VERSION", "type": "text", "prompt": "x" }' \
+        "UBUNTU_VERSION: the name UBUNTU_VERSION is reserved"
     __assert_refused '{ "name": "A\n", "type": "text", "prompt": "x" }' \
         "question 1: name must be capital letters, digits and _, starting with a letter"
     __assert_refused '{ "name": "A", "type": "text", "prompt": "x\ny" }' "A: prompt must be one line of text"
@@ -376,6 +380,29 @@ test_placeholders() {
 [ERR ] [app] module.conf: PURGE_PATH: "{" must start a placeholder such as {CHANNEL}
 [ERR ] [app] module.conf: REPO_SUITE: "{" must start a placeholder such as {CHANNEL}
 [ERR ] [app] module.conf: REPO_URL: {VERSION} is allowed only in ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA RELEASE_TAG' "$RUN_STDERR"
+}
+
+test_placeholders_of_the_ubuntu_release() {
+    use_lib core/questions.sh
+    # shellcheck disable=SC2034 # read through a nameref
+    local -A config
+    local key
+    local name
+
+    for name in UBUNTU_CODENAME UBUNTU_VERSION; do
+        for key in REPO_URL REPO_KEY_URL REPO_SUITE ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA; do
+            config=(["$key"]="x-{$name}-{$name}")
+            run_cmd questions_check_placeholders app config
+            assert_status 0
+        done
+
+        for key in PACKAGE REPO_COMPONENT DEB_PACKAGE BIN PURGE_PATH RELEASE_TAG; do
+            config=(["$key"]="{$name}")
+            run_cmd questions_check_placeholders app config
+            assert_status 1
+            assert_contains "$RUN_STDERR" "[app] module.conf: $key: {$name} is allowed only in REPO_URL REPO_KEY_URL"
+        done
+    done
 }
 
 test_purge_path_takes_only_a_choice() {

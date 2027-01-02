@@ -518,8 +518,8 @@ __upgrade_or_report() {
 # __correct_versions <id>...
 #
 # Records the version of every up-to-date module whose record has another one (D122): it was upgraded without mp, or an
-# upgrade ended before it was recorded. Takes the lock only when there is one. A version that cannot be recorded is a
-# warning.
+# upgrade ended before it was recorded. Takes the lock only when there is one. An entry that another run changed since
+# the lookup stays. A version that cannot be recorded is a warning.
 #
 # Returns:
 #   1 when the lock is refused (logged).
@@ -529,30 +529,28 @@ __correct_versions() {
     local -A registry
     local -A recorded
     local module_id
-    local installed_version
     local old
 
     for module_id in "$@"; do
-        if [[ "${SOURCE_STATE[$module_id]:-}" != "up-to-date" ]] || ! registry_exists "$module_id" \
-            || ! registry_load "$module_id" registry \
-            || [[ "${registry[VERSION]:-}" == "${SOURCE_INSTALLED[$module_id]}" ]]; then
+        old="${SOURCE_RECORDED[$module_id]:-}"
+
+        if [[ "${SOURCE_STATE[$module_id]:-}" != "up-to-date" || "$old" == "${SOURCE_INSTALLED[$module_id]}" ]]; then
             continue
         fi
 
         __take_lock || return 1
 
-        # Read again, now that no other run can change it.
+        # Read now that no other run can change it.
         if ! registry_exists "$module_id"; then
             continue
         fi
 
-        if registry_load "$module_id" registry && registry_answers "$module_id" recorded \
-            && strategy_version registry installed_version; then
-            old="${registry[VERSION]:-}"
-            registry[VERSION]="$installed_version"
+        if registry_load "$module_id" registry && registry_answers "$module_id" recorded; then
+            [[ "${registry[VERSION]:-}" == "$old" ]] || continue
+            registry[VERSION]="${SOURCE_INSTALLED[$module_id]}"
 
             if registry_write "$module_id" registry recorded; then
-                log_info "[$module_id] the recorded version is corrected${old:+ from $old} to $installed_version"
+                log_info "[$module_id] the recorded version is corrected${old:+ from $old} to ${registry[VERSION]}"
                 continue
             fi
         fi
