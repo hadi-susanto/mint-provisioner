@@ -1,0 +1,14 @@
+{
+  "questions": [
+    {
+      "name": "CHANNEL",
+      "type": "choice",
+      "prompt": "Which channel of Visual Studio Code?",
+      "choices": [
+        { "value": "code", "label": "Stable (recommended)" },
+        { "value": "code-insiders", "label": "Insiders, a new build every day" }
+      ],
+      "default": "code"
+    }
+  ]
+}
