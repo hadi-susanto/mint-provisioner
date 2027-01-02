@@ -224,4 +224,8 @@ test_google_chrome_keeps_its_package_from_adding_the_repository_again() {
     __assert_defaults google-chrome https://dl.google.com/linux/chrome-stable/deb/ stable beta unstable canary
 }
 
+test_microsoft_edge_keeps_its_package_from_adding_the_repository_again() {
+    __assert_defaults microsoft-edge https://packages.microsoft.com/repos/edge/ stable beta dev canary
+}
+
 run_tests
