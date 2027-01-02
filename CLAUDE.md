@@ -71,18 +71,18 @@ mp                      entrypoint: exports MP_ROOT, MP_CMD, MP_LIB, MP_MODULES,
 install.sh              curl | bash installer, standalone (sources no lib)
 cmd/                    one script per command; cmd/main.sh routes explicitly
 lib/core/               log, jq, conf parser, module loader, resolver, registry, questions, answers, prompt, hooks,
-                        hook API, files of hooks, lock, sudo, report, purge
+                        hook API, files of hooks, lock, sudo, report, notes, purge
 lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab, pypi
 lib/pkg/                apt, ppa, apt repositories, dpkg, git, extract (unpacks archives)
-lib/integrate/          desktop entries, symlinks, PATH
+lib/integrate/          desktop entries, symlinks, install folders
 lib/strategy/           package, deb, archive, binary, venv, git; entries (BIN and DESKTOP_* for those with an install
                         folder)
 lib/vendor/             SOURCE=external: shared resolvers (jetbrains, hashicorp), resolve.sh of a module
 lib/dispatch/           picks the strategy or source of a module: strategy (calls its functions), detect (is it
                         installed), source (installed and latest version), plan (install plan)
 categories/             one <category-id>.conf per category: NAME, DESCRIPTION, ICON
-modules/<id>/           module.conf and optional hooks
+modules/<id>/           module.conf, optional hooks and NOTES.txt
 ui/mp-ui                whiptail frontend over mp
 tools/gen-catalog       writes docs/catalog/; --check fails when stale
 tools/shellcheck-all    shellcheck -x on every Bash file

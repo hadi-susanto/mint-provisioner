@@ -12,6 +12,8 @@ source "$MP_LIB/core/category.sh"
 source "$MP_LIB/core/module.sh"
 # shellcheck source=lib/core/resolver.sh
 source "$MP_LIB/core/resolver.sh"
+# shellcheck source=lib/core/notes.sh
+source "$MP_LIB/core/notes.sh"
 # shellcheck source=lib/core/questions.sh
 source "$MP_LIB/core/questions.sh"
 # shellcheck source=lib/core/registry.sh
@@ -378,22 +380,29 @@ __start() {
     fi
 }
 
-# Installs every module of the plan in order and prints the summary. Returns 1 when a module failed.
+# Installs every module of the plan in order, and prints the summary and the notes of those that were installed. Returns
+# 1 when a module failed.
 __install_plan() {
+    local -a installed=()
     local module_id
     local module_detail
+    local status=0
 
     for module_id in "${PLAN_IDS[@]}"; do
         if [[ "${PLAN_ACTION[$module_id]}" == "skip" ]]; then
             report_add "$module_id" SKIPPED --message "already installed"
         elif __install_module "$module_id" module_detail; then
             report_add "$module_id" OK --message "$module_detail"
+            installed+=("$module_id")
         else
             report_add "$module_id" FAILED --message "$module_detail"
         fi
     done
 
-    report_print
+    report_print || status=$?
+    notes_print "${installed[@]}"
+
+    return "$status"
 }
 
 # shellcheck disable=SC2034,SC2119 # the arrays are filled and read through namerefs, and plan_print needs no arguments

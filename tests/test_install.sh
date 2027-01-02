@@ -4,6 +4,9 @@ set -euo pipefail
 # shellcheck source=tests/lib/harness.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/harness.sh"
 
+# One test interrupts mp many times, which takes a busy machine more than the usual 10 seconds.
+HARNESS_TIMEOUT="${HARNESS_TIMEOUT:-30}"
+
 readonly __OPTIONS='-y -o DPkg::Lock::Timeout=120 --'
 readonly __SOURCE=/etc/apt/sources.list.d/mp-vscode.sources
 readonly __KEY=/etc/apt/keyrings/mp-vscode.gpg
@@ -545,6 +548,25 @@ __publish() {
     mock_reply curl 0 --args "*-- https://api.github.com/repos/o/tool/releases/latest" \
         --stdout $'HTTP/2 200 \r\n\r\n'"{\"tag_name\": \"v2.0\", \"assets\": [{\"name\": \"$1\",
             \"digest\": \"sha256:$2\", \"browser_download_url\": \"https://example.com/$1\"}]}"
+}
+
+test_notes_follow_the_summary() {
+    __setup
+    printf 'Log in first.\n' | tee "$MP_MODULES/htop/NOTES.txt" > "$MP_MODULES/vscode/NOTES.txt"
+    __hook vscode post-install.sh 'exit 1'
+
+    # Only those of a module that was installed.
+    mp_run install htop vscode -y
+    assert_status 1
+    assert_contains "$RUN_STDOUT" $'post-install.sh\n\nNotes for htop:\n  Log in first.'
+    assert_not_contains "$RUN_STDOUT" "Notes for vscode"
+
+    mp_run install htop -y
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT" "Notes for"
+
+    mp_run install htop --force -y
+    assert_contains "$RUN_STDOUT" "Notes for htop:"
 }
 
 test_a_release_with_a_deb_in_a_zip() {

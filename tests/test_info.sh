@@ -42,6 +42,20 @@ test_block_shows_every_key_in_order_with_aligned_labels() {
     assert_eq "" "$RUN_STDERR"
 }
 
+test_notes_end_the_block() {
+    use_catalog basic
+    cp -r -- "$MP_MODULES" "$SANDBOX/copy"
+    export MP_MODULES="$SANDBOX/copy"
+    printf 'Run this once:\n\n  code login' > "$MP_MODULES/vscode/NOTES.txt"
+
+    mp_run info vscode
+    assert_status 0
+    assert_contains "$RUN_STDOUT" $'Installed:      no\n\nNotes for vscode:\n  Run this once:\n\n    code login'
+
+    mp_run info vscode --porcelain
+    assert_not_contains "$RUN_STDOUT" "Run this once"
+}
+
 test_aliases_resolve_and_modules_follow_argument_order_once() {
     use_catalog basic
 

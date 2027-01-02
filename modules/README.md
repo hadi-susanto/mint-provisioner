@@ -8,7 +8,7 @@ modules/
   <id>/
     module.conf          required: metadata, SOURCE, STRATEGY (KEY=value, parsed in pure Bash)
     questions.json       optional: questions, read with jq
-    NOTES.md             optional: extra text for the generated catalog page
+    NOTES.txt            optional: what the user has to do after the install, as plain text
     resolve.sh           optional hooks, see docs/hooks.md
     choices.sh
     installed.sh

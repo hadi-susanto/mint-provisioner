@@ -170,6 +170,37 @@ contract_hooks() {
     fi
 }
 
+##
+# contract_notes <catalog>
+#
+# Checks that every NOTES.txt is text that a terminal shows well: not empty, no tab or other control character, and at
+# most 100 characters in a line. A NOTES.md would never be shown.
+#
+# Returns:
+#   1 when one is not.
+#
+contract_notes() {
+    local catalog="$1"
+    local file
+    local failed=0
+
+    for file in "$catalog"/modules/*/NOTES.*; do
+        if [[ ! -e "$file" && ! -L "$file" ]]; then
+            continue
+        fi
+
+        if [[ "${file##*/}" != "NOTES.txt" || ! -f "$file" || -L "$file" || ! -s "$file" ]] \
+            || LC_ALL=C.UTF-8 grep -qE '[[:cntrl:]]|.{101}' "$file"; then
+            printf 'contract: %s must be a NOTES.txt with lines of at most 100 characters\n' "${file#"$catalog"/}" >&2
+            failed=1
+        fi
+    done
+
+    if (( failed )); then
+        return 1
+    fi
+}
+
 # Folders that hold the files of many programs, as a pattern for the start of a PURGE_PATH value.
 readonly __CONTRACT_SHARED='^(\.config|\.cache|\.local(/(bin|share|state))?)(/|$)'
 
