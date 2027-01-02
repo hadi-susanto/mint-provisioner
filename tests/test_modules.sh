@@ -228,4 +228,49 @@ test_microsoft_edge_keeps_its_package_from_adding_the_repository_again() {
     __assert_defaults microsoft-edge https://packages.microsoft.com/repos/edge/ stable beta dev canary
 }
 
+# Makes the repository of Mozilla work.
+__mozilla() {
+    __repository firefox https://packages.mozilla.org/apt/ mozilla
+    mkdir -p -- "$SANDBOX/root/etc/apt/preferences.d" "$SANDBOX/root/etc/apt/apt.conf.d"
+}
+
+test_firefox_allows_an_older_version_only_while_it_is_installed() {
+    local steps
+
+    __setup
+    __mozilla
+
+    mp_run install firefox -y
+
+    assert_status 0
+    assert_contains "$(cat -- "$SANDBOX/root/etc/apt/preferences.d/mozilla.pref")" "Pin-Priority: 1000"
+    steps="$(grep -oE 'sudo (install .*99mp-firefox|apt-get install|rm .*99mp-firefox)' "$MOCK_LOG")"
+    assert_eq "install apt-get rm" "$(awk '{ print $2 }' <<< "$steps" | paste -sd' ')"
+    assert_no_file "$SANDBOX/root/etc/apt/apt.conf.d/99mp-firefox"
+}
+
+test_firefox_leaves_no_option_of_apt_after_a_failure() {
+    __setup
+    __mozilla
+    mock_reply apt-get 100 --args "install *"
+
+    mp_run install firefox -y
+
+    assert_status 1
+    assert_no_file "$SANDBOX/root/etc/apt/apt.conf.d/99mp-firefox"
+    assert_no_file "$SANDBOX/root/etc/apt/preferences.d/mozilla.pref"
+}
+
+test_firefox_needs_its_own_pin() {
+    __setup
+    __mozilla
+    echo "of the user" > "$SANDBOX/root/etc/apt/preferences.d/mozilla.pref"
+
+    mp_run install firefox -y
+
+    assert_status 1
+    assert_eq "of the user" "$(cat -- "$SANDBOX/root/etc/apt/preferences.d/mozilla.pref")"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get install"
+}
+
 run_tests
