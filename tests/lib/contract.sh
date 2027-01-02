@@ -325,6 +325,63 @@ contract_questions() {
 }
 
 ##
+# contract_apt_sources <catalog>
+#
+# Checks, for every valid module with SOURCE=apt, that modules with the same source file have the same repository. The
+# file is named after APT_SOURCE_NAME, or after the module.
+#
+# Returns:
+#   1 when two modules would overwrite the repository of each other.
+#
+contract_apt_sources() {
+    local catalog="$1"
+    local -x MP_MODULES="$catalog/modules"
+    local -x MP_CATEGORIES="$catalog/categories"
+    local -a valid
+    # shellcheck disable=SC2034 # filled through a nameref
+    local -a invalid
+    local -A config
+    local -A owners=()
+    local -A repositories=()
+    local module_id
+    local name
+    local key
+    local repository
+    local failed=0
+
+    use_lib core/module.sh
+    module_load_all valid invalid 2>/dev/null || return $?
+
+    for module_id in "${valid[@]}"; do
+        module_load "$module_id" config || return $?
+
+        if [[ "${config[SOURCE]}" != "apt" ]]; then
+            continue
+        fi
+
+        name="${config[APT_SOURCE_NAME]:-$module_id}"
+        repository=""
+
+        for key in REPO_KEY_URL REPO_URL REPO_SUITE REPO_COMPONENT; do
+            repository+="${config[$key]:-}"$'\n'
+        done
+
+        if [[ -z "${owners[$name]:-}" ]]; then
+            owners[$name]="$module_id"
+            repositories[$name]="$repository"
+        elif [[ "${repositories[$name]}" != "$repository" ]]; then
+            printf 'contract: modules/%s and modules/%s use mp-%s.sources for different repositories\n' \
+                "${owners[$name]}" "$module_id" "$name" >&2
+            failed=1
+        fi
+    done
+
+    if (( failed )); then
+        return 1
+    fi
+}
+
+##
 # contract_resolvers <catalog>
 #
 # Checks, for every valid module, that a SOURCE=external module has either a RESOLVER or a resolve.sh, and that no other

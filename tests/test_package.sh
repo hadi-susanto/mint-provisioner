@@ -392,11 +392,54 @@ test_the_last_module_removes_a_shared_package_and_key() {
     assert_no_file "$ROOT$key"
 }
 
+test_the_last_module_removes_a_shared_source() {
+    local -A record entry
+
+    __setup
+    __apt_files chrome
+    __record_as chrome PACKAGE=google-chrome "APT_SOURCE=$__CHROME_SOURCE" "APT_KEY=$__CHROME_KEY"
+    __record_as tools PACKAGE=chrome-tools "APT_SOURCE=$__CHROME_SOURCE" "APT_KEY=$__CHROME_KEY"
+
+    registry_load chrome entry
+    run_cmd package_remove chrome entry
+    assert_status 0
+    assert_contains "$RUN_STDERR" "[chrome] keeping the APT source $__CHROME_SOURCE: used by tools"
+    assert_file "$ROOT$__CHROME_SOURCE"
+    assert_file "$ROOT$__CHROME_KEY"
+
+    registry_delete chrome
+    registry_load tools entry
+    package_remove tools entry 2>/dev/null
+    assert_no_file "$ROOT$__CHROME_SOURCE"
+    assert_no_file "$ROOT$__CHROME_KEY"
+}
+
+# shellcheck disable=SC2034 # read through a nameref
+test_plan_of_a_shared_source() {
+    local -A record
+    local -A rows=()
+    local -a ids=(chrome)
+
+    __setup
+    __record_as chrome PACKAGE=google-chrome "APT_SOURCE=$__CHROME_SOURCE" "APT_KEY=$__CHROME_KEY"
+    __record_as tools PACKAGE=chrome-tools "APT_SOURCE=$__CHROME_SOURCE" "APT_KEY=$__CHROME_KEY"
+    mock_reply apt-get 0 --args "-s remove *"
+
+    package_remove_plan ids rows
+    assert_eq $'package\tgoogle-chrome\nkeep source\t'"$__CHROME_SOURCE"$' (used by tools)\nkeep key\t'"$__CHROME_KEY \
+(used by tools)"$'\n' "${rows[chrome]}"
+
+    ids=(chrome tools)
+    package_remove_plan ids rows
+    assert_contains "${rows[chrome]}" $'\nsource\t'"$__CHROME_SOURCE"$'\nkey\t'
+    assert_contains "${rows[tools]}" $'\nsource\t'"$__CHROME_SOURCE"$'\nkey\t'
+}
+
 test_remove_errors() {
     local -A record entry
 
     __setup
-    __record_as htop PACKAGE=htop "APT_SOURCE=$__CHROME_SOURCE" "APT_KEY=$__CHROME_KEY"
+    __record_as htop PACKAGE=htop APT_SOURCE=/etc/apt/sources.list "APT_KEY=$__CHROME_KEY"
     registry_load htop entry
 
     run_cmd package_remove htop entry --force
@@ -404,7 +447,7 @@ test_remove_errors() {
 
     run_cmd package_remove htop entry
     assert_status 1
-    assert_contains "$RUN_STDERR" "refusing to delete $__CHROME_SOURCE"
+    assert_contains "$RUN_STDERR" "refusing to delete /etc/apt/sources.list"
 
     mock_reply apt-get 100 --args "remove *"
     run_cmd package_remove htop entry

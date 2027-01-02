@@ -298,6 +298,70 @@ test_another_module_shares_its_key_path() {
     assert_file "$ROOT$__KEYS/mp-mysql.gpg" --content "old key"
 }
 
+test_modules_with_the_same_name_share_both_files() {
+    local -A config record
+
+    __setup
+    config[APT_SOURCE_NAME]=brave
+
+    apt_repo_add origin config "$WORK" record
+
+    assert_eq "$__SOURCES/mp-brave.sources" "${record[APT_SOURCE]}"
+    assert_eq "$__KEYS/mp-brave.gpg" "${record[APT_KEY]}"
+    assert_contains "$(< "$ROOT$__SOURCES/mp-brave.sources")" "Signed-By: $__KEYS/mp-brave.gpg"
+    assert_no_file "$ROOT$__SOURCES/mp-origin.sources"
+
+    # Another module replaces them, and its failure puts them back.
+    printf 'earlier\n' > "$ROOT$__SOURCES/mp-brave.sources"
+    mkdir -p -- "$WORK/browser"
+    apt_repo_add browser config "$WORK/browser" record
+    apt_repo_undo browser "$WORK/browser"
+
+    assert_file "$ROOT$__SOURCES/mp-brave.sources" --content earlier
+    assert_file "$ROOT$__KEYS/mp-brave.gpg" --content "binary key"
+}
+
+test_a_known_repository_needs_no_second_update() {
+    local -A config record
+
+    __setup
+    mock_reply apt-get 0 --args "update*"
+    config[APT_SOURCE_NAME]=brave
+    apt_repo_add browser config "$WORK" record
+    apt_update_if_needed
+    : > "$MOCK_LOG"
+    record=()
+
+    apt_repo_add origin config "$WORK" record
+    apt_update_if_needed
+
+    assert_eq "$__SOURCES/mp-brave.sources $__KEYS/mp-brave.gpg" "${record[APT_SOURCE]} ${record[APT_KEY]}"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+
+    # A new key does.
+    mock_reply gpg 0 --args "*--dearmor*" --stdout "renewed key"
+    apt_repo_add origin config "$WORK" record
+    apt_update_if_needed
+
+    assert_contains "$(cat -- "$MOCK_LOG")" "apt-get update"
+    assert_file "$ROOT$__KEYS/mp-brave.gpg" --content "renewed key"
+}
+
+# The lists of an earlier run may be days old, and a repository may no longer have the packages that they name.
+test_a_known_repository_is_updated_once_per_run() {
+    local -A config record
+
+    __setup
+    mock_reply apt-get 0 --args "update*"
+    apt_repo_add vscode config "$WORK" record
+    __APT_STALE=0
+
+    apt_repo_add vscode config "$WORK" record
+    apt_update_if_needed
+
+    assert_contains "$(cat -- "$MOCK_LOG")" "apt-get update"
+}
+
 test_strange_key_path_of_another_module_is_refused() {
     local -A config record
 
@@ -511,7 +575,7 @@ test_remove_refuses_other_paths() {
 
     __setup
 
-    for path in "$__SOURCES/vscode.sources" "$__SOURCES/mp-edge.sources" "$__SOURCES/../mp-vscode.sources" ""; do
+    for path in "$__SOURCES/vscode.sources" "$__SOURCES/mp-.sources" "$__SOURCES/../mp-vscode.sources" ""; do
         run_cmd apt_repo_remove vscode "$path" "$__KEYS/mp-vscode.gpg"
         assert_status 1
         assert_contains "$RUN_STDERR" "refusing to delete"

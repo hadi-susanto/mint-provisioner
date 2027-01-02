@@ -61,8 +61,9 @@ Four v1 modules with a question for the package become several modules without o
 | | `pgadmin-web` | `pgadmin4-web`, `pgadmin4-server` |
 
 - They can be installed side by side. A shared package stays until the last module that recorded it is removed (02h),
-  and modules with the same repository use one key path (D85). That is also how `brave-origin` shares the repository of
-  `brave-browser` in each channel.
+  and so does the source file of modules with the same repository, which name it with `APT_SOURCE_NAME` (04g):
+  `brave-browser` in `brave-origin`, and the same for the other channels, `mkvtoolnix` in `mkvtoolnix-gui`,
+  `pgadmin-desktop` in `pgadmin-web`.
 - `mkvtoolnix-gui` and both `pgadmin` modules list the package that they depend on, because it holds software too (D96).
   The metapackage `pgadmin4` is not used.
 - `pgadmin-web` installs Apache. Only its `post-remove.sh` deletes `/var/lib/pgadmin`, with `--purge`.
@@ -322,7 +323,7 @@ first installed version, so new defaults in it do not arrive.
 ### Batches
 
 Each batch is its own branch and pull request into `main-v2`, with its contract tests green. One commit per module
-(D41). 04e and 04f come first.
+(D41). 04e and 04f come first, and 04g before 5e.
 
 | Batch | Branch | Modules | Count |
 |---|---|---|---|

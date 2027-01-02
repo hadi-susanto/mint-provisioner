@@ -371,6 +371,21 @@ test_load_checks_id_format_values() {
         assert_contains "$RUN_STDERR" "is not a valid ID"
     done
 
+    # The name becomes part of a system path.
+    __write_module shared 'NAME=x
+DESCRIPTION=x
+CATEGORY=cli
+SOURCE=apt
+REPO_KEY_URL=https://example.com/key
+REPO_URL=https://example.com
+REPO_SUITE=stable
+REPO_COMPONENT=main
+APT_SOURCE_NAME=../x
+STRATEGY=package
+PACKAGE=x
+'
+    __assert_invalid shared "[shared] module.conf: APT_SOURCE_NAME ../x is not a valid ID"
+
     __write_module bad $'NAME=bad\nDESCRIPTION=x\nCATEGORY=Cli\nSOURCE=native\nSTRATEGY=package\nPACKAGE=bad\n'
     run_cmd module_load bad config
     assert_status 1
