@@ -233,7 +233,8 @@ __plan_find_action() {
 # __plan_find_answers <id> [--ask]
 #
 # Resolves the answers of a module. When none is missing, it also checks what would otherwise fail only during the
-# install: that every required key of module.conf has a value left, and that no package to install is on hold.
+# install: that every required key of module.conf has a value left, that the Ubuntu release is known when one needs it,
+# and what strategy_check_install finds.
 #
 # Returns:
 #   1 when the module failed (logged), or the user cancelled a prompt.
@@ -252,11 +253,7 @@ __plan_find_answers() {
     fi
 
     module_load "$module_id" config || return 1
-
-    if [[ -n "${QUESTION_NAMES[$module_id]:-}" ]]; then
-        answers_substitute "$module_id" config || return 1
-    fi
-
+    answers_substitute "$module_id" config || return 1
     strategy_check_install "$module_id" config
 }
 

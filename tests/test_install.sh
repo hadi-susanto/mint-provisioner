@@ -550,10 +550,12 @@ __publish() {
 test_a_release_with_a_deb_in_a_zip() {
     __setup
     __use_release
-    sed -i 's/^ASSET=.*/ASSET=tool.zip/' "$MP_MODULES/tool/module.conf"
+    sed -i 's/^ASSET=.*/ASSET="tool-{UBUNTU_CODENAME}.zip"/' "$MP_MODULES/tool/module.conf"
+    mkdir -p -- "$SANDBOX/root/etc"
+    printf 'UBUNTU_CODENAME=noble\n' > "$SANDBOX/root/etc/os-release"
     (cd -- "$SANDBOX" && zip -q tool.zip tool.deb)
-    mock_download https://example.com/tool.zip "$SANDBOX/tool.zip"
-    __publish tool.zip "$(sha256sum "$SANDBOX/tool.zip" | cut -d' ' -f1)"
+    mock_download https://example.com/tool-noble.zip "$SANDBOX/tool.zip"
+    __publish tool-noble.zip "$(sha256sum "$SANDBOX/tool.zip" | cut -d' ' -f1)"
 
     mp_run install tool -y
 

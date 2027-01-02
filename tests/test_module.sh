@@ -233,8 +233,16 @@ test_load_checks_the_component_of_a_repository() {
     __repo_module $'REPO_SUITE=/\nREPO_COMPONENT=main'
     __assert_invalid repo "[repo] module.conf: REPO_COMPONENT is not valid with a REPO_SUITE that ends in /"
 
-    # The answer decides about the last one, so apt_repo_add checks it.
-    for lines in $'REPO_SUITE=stable\nREPO_COMPONENT=main' 'REPO_SUITE=/' 'REPO_SUITE="{SUITE}"'; do
+    # The Ubuntu release does not matter for it.
+    __repo_module $'REPO_SUITE="{UBUNTU_CODENAME}-pgdg"'
+    __assert_invalid repo "[repo] module.conf: missing required key REPO_COMPONENT"
+    __repo_module $'REPO_SUITE="{UBUNTU_VERSION}/"\nREPO_COMPONENT=main'
+    __assert_invalid repo "[repo] module.conf: REPO_COMPONENT is not valid with a REPO_SUITE that ends in /"
+
+    # The answer decides about the last two, so apt_repo_add checks them.
+    for lines in $'REPO_SUITE=stable\nREPO_COMPONENT=main' 'REPO_SUITE=/' \
+        $'REPO_SUITE="{UBUNTU_CODENAME}"\nREPO_COMPONENT=main' 'REPO_SUITE="{UBUNTU_VERSION}/"' \
+        'REPO_SUITE="{SUITE}"' 'REPO_SUITE="{UBUNTU_CODENAME}{SUITE}"'; do
         __repo_module "$lines"
         run_cmd module_load repo config
         assert_status 0

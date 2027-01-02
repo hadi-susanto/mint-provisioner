@@ -78,6 +78,63 @@ ubuntu_codename() {
 }
 
 ##
+# ubuntu_version <result_name>
+#
+# Finds the version of the Ubuntu release, such as 24.04. On Linux Mint it is that of the Ubuntu release that Mint is
+# based on, from /etc/upstream-release/lsb-release: VERSION_ID in /etc/os-release is Mint's own.
+#
+# Parameters:
+#   result_name    Variable to fill; empty when the version is not known.
+#
+# Returns:
+#   1 when neither file has a valid version of Ubuntu (logged).
+#
+# shellcheck disable=SC2034 # result_ref fills the caller's variable
+ubuntu_version() {
+    local -n result_ref="$1"
+
+    local _upstream
+    local _release
+    local _line
+    local _is_ubuntu=0
+    local _version=""
+
+    result_ref=""
+    _upstream="$(mp_system_path /etc/upstream-release/lsb-release)" || return $?
+    _release="$(mp_system_path /etc/os-release)" || return $?
+
+    if [[ -r "$_upstream" ]]; then
+        while IFS= read -r _line || [[ -n "$_line" ]]; do
+            if [[ "$_line" =~ ^DISTRIB_RELEASE=[\"\']?([0-9]+\.[0-9]+)[\"\']?$ ]]; then
+                result_ref="${BASH_REMATCH[1]}"
+
+                return 0
+            fi
+        done < "$_upstream"
+    fi
+
+    if [[ -r "$_release" ]]; then
+        while IFS= read -r _line || [[ -n "$_line" ]]; do
+            if [[ "$_line" =~ ^ID=[\"\']?ubuntu[\"\']?$ ]]; then
+                _is_ubuntu=1
+            elif [[ "$_line" =~ ^VERSION_ID=[\"\']?([0-9]+\.[0-9]+)[\"\']?$ ]]; then
+                _version="${BASH_REMATCH[1]}"
+            fi
+        done < "$_release"
+
+        if (( _is_ubuntu )) && [[ -n "$_version" ]]; then
+            result_ref="$_version"
+
+            return 0
+        fi
+    fi
+
+    log_error "cannot find the version of Ubuntu in /etc/upstream-release/lsb-release or /etc/os-release"
+
+    return 1
+}
+
+##
 # system_architecture <result_name>
 #
 # Finds the architecture of the system as dpkg names it, such as amd64 or arm64. dpkg is asked once per run.

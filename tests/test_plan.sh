@@ -349,6 +349,28 @@ test_ask_stops_before_the_first_question_when_a_detection_fails() {
     assert_not_contains "$RUN_STDOUT" "Number"
 }
 
+# Found here, and not after the confirmation, also for a module without questions.
+test_an_unknown_ubuntu_release_fails_the_module() {
+    __copy_catalog questions
+    __no_packages
+    rm -f -- "$MP_MODULES/htop/questions.json"
+    sed -i 's/^SOURCE=.*/SOURCE=apt/' "$MP_MODULES/htop/module.conf"
+    printf '%s\n' REPO_KEY_URL=https://example.com/key REPO_URL=https://example.com/apt \
+        'REPO_SUITE="{UBUNTU_CODENAME}"' REPO_COMPONENT=main >> "$MP_MODULES/htop/module.conf"
+    mkdir -p -- "$SANDBOX/root/etc"
+    printf 'ID=debian\n' > "$SANDBOX/root/etc/os-release"
+
+    mp_run plan htop vscode --porcelain
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[htop] module.conf: REPO_SUITE needs the Ubuntu release"
+    assert_eq $'vscode\tinstall\tnative\tpackage\t{"CHANNEL":"code"}' "$RUN_STDOUT"
+
+    printf 'UBUNTU_CODENAME=noble\n' > "$SANDBOX/root/etc/os-release"
+    mp_run plan htop --porcelain
+    assert_status 0
+    assert_eq $'htop\tinstall\tapt\tpackage\t-' "$RUN_STDOUT"
+}
+
 test_a_required_key_without_a_value_fails_the_module() {
     local questions='{"questions": [{"name": "MORE", "type": "confirm", "prompt": "More?"%s},
         {"name": "NAME", "type": "text", "prompt": "Name", "when": {"MORE": true}}]}'

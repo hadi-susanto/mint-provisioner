@@ -32,6 +32,11 @@ declare -gra __QUESTIONS_VERSION_KEYS=(
     ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA RELEASE_TAG
 )
 
+# Keys that may hold the reserved placeholders {UBUNTU_CODENAME} and {UBUNTU_VERSION} (D169).
+declare -gra __QUESTIONS_UBUNTU_KEYS=(
+    REPO_URL REPO_KEY_URL REPO_SUITE ASSET ASSET_ARM64 SHA256_ASSET SHA256_ASSET_ARM64 ASSET_EXTRA
+)
+
 # Results of questions_load; see there. All but QUESTION_NAMES are keyed by <id>.<NAME>.
 declare -gA QUESTION_NAMES=()
 declare -gA QUESTION_TYPE=()
@@ -240,8 +245,9 @@ questions_check_answer() {
 # questions_check_placeholders <id> <config_name>
 #
 # Checks that every "{" in a module.conf value starts a placeholder: {NAME} of a question of the module that is neither
-# a secret nor a multi, in a source or strategy key or PURGE_PATH, or {VERSION} in an asset key or RELEASE_TAG. PURGE_PATH
-# takes only a choice: a typed answer such as "*" would delete too much (D92).
+# a secret nor a multi, in a source or strategy key or PURGE_PATH; {VERSION} in an asset key or RELEASE_TAG; or
+# {UBUNTU_CODENAME} or {UBUNTU_VERSION} in an asset key or one for a repository of APT. PURGE_PATH takes only a choice:
+# a typed answer such as "*" would delete too much (D92).
 #
 # Parameters:
 #   id             Module ID, loaded with questions_load.
@@ -308,6 +314,14 @@ __questions_placeholder_problem() {
     if [[ "$name" == "VERSION" ]]; then
         if ! __questions_in "$key" "${__QUESTIONS_VERSION_KEYS[@]}"; then
             printf '{VERSION} is allowed only in %s' "${__QUESTIONS_VERSION_KEYS[*]}"
+        fi
+
+        return 0
+    fi
+
+    if [[ "$name" == @(UBUNTU_CODENAME|UBUNTU_VERSION) ]]; then
+        if ! __questions_in "$key" "${__QUESTIONS_UBUNTU_KEYS[@]}"; then
+            printf '{%s} is allowed only in %s' "$name" "${__QUESTIONS_UBUNTU_KEYS[*]}"
         fi
 
         return 0

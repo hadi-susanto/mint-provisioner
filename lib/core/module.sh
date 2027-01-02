@@ -334,9 +334,9 @@ __module_check_keys() {
 # Checks value formats: ALIAS, TAG, VENDOR and CATEGORY are IDs (D5), HOMEPAGE starts with https://, no value holds a
 # tab, CATEGORY has a category file, REPOSITORY is a path on GitHub or GitLab, REPO_COMPONENT fits REPO_SUITE, RESOLVER
 # is known and has a PRODUCT, the keys of SOURCE=git and each PIP_PACKAGE are valid, and the first BIN of STRATEGY=binary
-# has a file name. A suite or a BIN with a placeholder is checked by apt_repo_add or binary_check_install, once the
-# answers are known. REPOSITORY, the keys of git and PIP_PACKAGE cannot have one: the latest version is looked up without
-# the answers.
+# has a file name. A suite or a BIN with the answer to a question is checked by apt_repo_add or binary_check_install,
+# once the answers are known. REPOSITORY, the keys of git and PIP_PACKAGE cannot have one: the latest version is looked
+# up without the answers.
 #
 # Returns:
 #   1 when any value is wrong (logged).
@@ -395,8 +395,13 @@ __module_check_values() {
         fi
     fi
 
-    if [[ -n "${config_ref[REPO_SUITE]+set}" && "${config_ref[REPO_SUITE]}" != *"{"* ]]; then
-        _problem="$(schema_component_problem "${config_ref[REPO_SUITE]}" "${config_ref[REPO_COMPONENT]:-}")"
+    # The Ubuntu release never has a "/", so it does not matter which one it is.
+    _line="${config_ref[REPO_SUITE]:-}"
+    _line="${_line//"{UBUNTU_CODENAME}"/x}"
+    _line="${_line//"{UBUNTU_VERSION}"/x}"
+
+    if [[ -n "$_line" && "$_line" != *"{"* ]]; then
+        _problem="$(schema_component_problem "$_line" "${config_ref[REPO_COMPONENT]:-}")"
 
         if [[ -n "$_problem" ]]; then
             log_error "[$module_id] module.conf: $_problem"

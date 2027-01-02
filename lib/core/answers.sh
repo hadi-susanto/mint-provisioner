@@ -26,6 +26,8 @@ source "$MP_LIB/core/registry.sh"
 source "$MP_LIB/core/questions.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/prompt.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/system.sh"
 
 # Results of answers_resolve and answers_load_recorded; see answers_resolve.
 declare -gA ANSWERS_VALUE=()
@@ -403,7 +405,8 @@ answers_record() {
 #
 # Replaces every {NAME} in the values of a loaded module.conf with its answer, literally: braces in an answer are not
 # replaced again. A line with a placeholder that has no answer is left out, so a PURGE_PATH never loses its last part
-# and names the folder above. {VERSION} stays; it belongs to the asset keys.
+# and names the folder above. {VERSION} stays; it belongs to the asset keys. {UBUNTU_CODENAME} and {UBUNTU_VERSION} are
+# those of the system (D169).
 #
 # Parameters:
 #   id             Module ID, after answers_resolve or answers_load_recorded.
@@ -412,13 +415,15 @@ answers_record() {
 #                  the install has no answer, which must not matter for a key that a removal does not use.
 #
 # Returns:
-#   1 when a required key has no line left, or the module was not resolved (logged).
+#   1 when a required key has no line left, the Ubuntu release is needed but not known, or the module was not resolved
+#     (logged).
 #   2 when an option is unknown.
 #
 # shellcheck disable=SC2178 # config_ref changes the caller's array
 answers_substitute() {
     local module_id="$1"
     local -n config_ref="$2"
+    local _config_name="$2"
     shift 2
 
     local _only=""
@@ -445,6 +450,8 @@ answers_substitute() {
             continue
         fi
 
+        # Before the answers: what one of them contains is not replaced.
+        __answers_fill_ubuntu "$module_id" "$_config_name" "$_key" || return 1
         _lines=""
 
         while IFS= read -r _line; do
@@ -802,6 +809,39 @@ __answers_is_asked() {
             [[ "${ANSWERS_VALUE[$other]}" == "$wanted" ]] || return 1
         fi
     done <<< "${QUESTION_WHEN[$module_id.$name]}"
+}
+
+##
+# __answers_fill_ubuntu <id> <config_name> <key>
+#
+# Replaces {UBUNTU_CODENAME} and {UBUNTU_VERSION} in one value of a loaded module.conf. Looks up only what it has.
+#
+# Returns:
+#   1 when the Ubuntu release is not known (logged).
+#
+# shellcheck disable=SC2178 # config_ref changes the caller's array
+__answers_fill_ubuntu() {
+    local module_id="$1"
+    local -n config_ref="$2"
+    local _key="$3"
+
+    local ubuntu_release
+    local _name
+
+    for _name in UBUNTU_CODENAME UBUNTU_VERSION; do
+        if [[ "${config_ref[$_key]}" != *"{$_name}"* ]]; then
+            continue
+        fi
+
+        # Such as ubuntu_codename.
+        if ! "${_name,,}" ubuntu_release; then
+            log_error "[$module_id] module.conf: $_key needs the Ubuntu release"
+
+            return 1
+        fi
+
+        config_ref["$_key"]="${config_ref[$_key]//"{$_name}"/"$ubuntu_release"}"
+    done
 }
 
 ##

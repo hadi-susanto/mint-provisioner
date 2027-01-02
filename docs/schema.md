@@ -27,7 +27,9 @@ PACKAGE=htop
 - A key that is not listed for the module's source and strategy is an error, and so is a missing required key.
 - A value of a source or strategy key or `PURGE_PATH` may contain `{NAME}`, where `NAME` is a question in the module's
   `questions.json` (see [`questions.md`](questions.md)). The asset keys and `RELEASE_TAG` may
-  contain `{VERSION}`. `{` has no other use.
+  contain `{VERSION}`. `{UBUNTU_CODENAME}` and `{UBUNTU_VERSION}` are the Ubuntu release of the system, also on Linux
+  Mint, such as `noble` and `24.04`: in the asset keys, `REPO_URL`, `REPO_KEY_URL` and `REPO_SUITE` (D169). `{` has no
+  other use.
 
 ## Common keys
 

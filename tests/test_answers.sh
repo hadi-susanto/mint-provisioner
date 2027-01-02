@@ -392,6 +392,49 @@ test_substitution_is_literal() {
     assert_eq $'.config/code\n.x/{CHANNEL} & \\1 $HOME */y' "${config[PURGE_PATH]}"
 }
 
+# Makes the sandbox a Linux Mint that is based on Ubuntu 24.04.
+__use_mint() {
+    mkdir -p -- "$SANDBOX/root/etc/upstream-release"
+    printf 'ID=linuxmint\nVERSION_ID="22.3"\nUBUNTU_CODENAME=noble\n' > "$SANDBOX/root/etc/os-release"
+    printf 'DISTRIB_RELEASE=24.04\n' > "$SANDBOX/root/etc/upstream-release/lsb-release"
+}
+
+test_the_ubuntu_release_is_replaced() {
+    __setup
+    __use_mint
+    # What an answer contains stays.
+    ANSWERS_VALUE=([vscode.CHANNEL]="{UBUNTU_VERSION}")
+    ANSWERS_MISSING=([vscode]="")
+    local -A config=(
+        [SOURCE]=github [STRATEGY]=deb [NAME]=x [DESCRIPTION]=x [CATEGORY]=x [REPOSITORY]=a/b [DEB_PACKAGE]=x
+        [ASSET]="{CHANNEL}-{VERSION}-{UBUNTU_CODENAME}.deb" [ASSET_EXTRA]=$'{UBUNTU_VERSION}/{UBUNTU_VERSION}\n{UBUNTU_CODENAME}'
+    )
+
+    answers_substitute vscode config
+
+    assert_eq "{UBUNTU_VERSION}-{VERSION}-noble.deb" "${config[ASSET]}"
+    assert_eq $'24.04/24.04\nnoble' "${config[ASSET_EXTRA]}"
+}
+
+test_an_unknown_ubuntu_release_fails_only_where_it_is_needed() {
+    __setup
+    ANSWERS_VALUE=([vscode.CHANNEL]=code)
+    ANSWERS_MISSING=([vscode]="")
+    local -A config=([REPO_SUITE]="{UBUNTU_CODENAME}" [PURGE_PATH]=".config/{CHANNEL}")
+
+    # The file of this sandbox names no Ubuntu release.
+    rm -rf -- "$SANDBOX/root/etc"
+    run_cmd answers_substitute vscode config --only PURGE_PATH
+    assert_status 0
+    assert_eq "" "$RUN_STDERR"
+    assert_eq .config/code "${config[PURGE_PATH]}"
+
+    run_cmd answers_substitute vscode config
+    assert_status 1
+    assert_eq "[ERR ] cannot find the Ubuntu release: /etc/os-release has no UBUNTU_CODENAME
+[ERR ] [vscode] module.conf: REPO_SUITE needs the Ubuntu release" "$RUN_STDERR"
+}
+
 test_lines_without_an_answer_are_left_out() {
     __setup
     ANSWERS_VALUE=([vscode.CHANNEL]=code)
