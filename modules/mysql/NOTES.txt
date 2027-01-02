@@ -1,0 +1,5 @@
+To log in as root, without a password:
+  sudo mysql
+With the password that you have set:
+  mysql -u root -p
+Databases that were there before keep their accounts and passwords.

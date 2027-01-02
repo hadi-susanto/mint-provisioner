@@ -315,6 +315,13 @@ test_mongodb_deletes_its_data_only_with_purge() {
     __assert_data mongodb-community "stay in /var/lib/mongodb" /var/lib/mongodb /var/log/mongodb
 }
 
+test_mysql_deletes_its_data_only_with_purge() {
+    __assert_data mysql "stay in /var/lib/mysql" /var/lib/mysql
+
+    assert_eq "mysql-community-server mysql-community-server/remove-data-dir boolean true" \
+        "$(cat -- "$SANDBOX/debconf")"
+}
+
 test_insync_leaves_no_key_behind() {
     local key="$SANDBOX/root/etc/apt/trusted.gpg.d/insynchq.gpg"
 
@@ -365,6 +372,84 @@ test_onedrive_warns_about_a_service_that_starts_for_every_user() {
 __ubuntu() {
     mkdir -p -- "$SANDBOX/root/etc"
     printf 'UBUNTU_CODENAME=noble\nID=ubuntu\nVERSION_ID="24.04"\n' > "$SANDBOX/root/etc/os-release"
+}
+
+# Makes the repository of MySQL work, with no other server installed.
+__mysql() {
+    local url=https://repo.mysql.com/apt/ubuntu/
+
+    __setup
+    __ubuntu
+    __repository mysql "$url" noble
+    mock_reply apt-get 0 --args "indextargets --format *" \
+        --stdout "$url|noble|mysql-9.7-lts|/etc/apt/sources.list.d/mp-mysql.sources:1"$'\n'
+    mock_reply dpkg-query 1 --args "*mysql-server-core-*"
+    mock_reply dpkg-query 1 --args "*mariadb-server-core*"
+}
+
+# The answers of debconf for a root password: __mysql_answers <password>.
+__mysql_answers() {
+    printf '%s\n' "mysql-community-server mysql-community-server/data-dir note" \
+        "mysql-community-server mysql-community-server/root-pass password $1" \
+        "mysql-community-server mysql-community-server/re-root-pass password $1"
+}
+
+test_mysql_answers_the_questions_of_its_package() {
+    __mysql
+
+    mp_run install mysql -y
+
+    assert_status 0
+    assert_eq "$(__mysql_answers "")" "$(cat -- "$SANDBOX/debconf")"
+
+    printf '%s' "a 'b' \$c" > "$SANDBOX/password"
+    mp_run install mysql -y --force --set mysql.set_root_password=true \
+        --set-file "mysql.root_password=$SANDBOX/password"
+
+    assert_status 0
+    assert_eq "$(__mysql_answers "a 'b' \$c")" "$(cat -- "$SANDBOX/debconf")"
+    assert_not_contains "$RUN_STDOUT$RUN_STDERR$(cat -- "$MOCK_LOG" "$REGISTRY"/mysql.*)" "a 'b'"
+}
+
+test_mysql_refuses_a_password_that_its_package_would_change() {
+    local password
+
+    __mysql
+
+    for password in 'back\slash' 'pässword'; do
+        printf '%s' "$password" > "$SANDBOX/password"
+        mp_run install mysql -y --set mysql.set_root_password=true --set-file "mysql.root_password=$SANDBOX/password"
+
+        assert_status 1
+        assert_contains "$RUN_STDERR" "the root password may have only ASCII characters"
+        assert_no_file "$SANDBOX/debconf"
+    done
+
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get install"
+}
+
+test_mysql_keeps_the_accounts_of_databases_that_are_there() {
+    __mysql
+    mkdir -p -- "$SANDBOX/root/var/lib/mysql"
+    printf secret > "$SANDBOX/password"
+
+    mp_run install mysql -y --set mysql.set_root_password=true --set-file "mysql.root_password=$SANDBOX/password"
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "/var/lib/mysql is there already"
+    assert_eq "$(__mysql_answers "")" "$(cat -- "$SANDBOX/debconf")"
+}
+
+test_mysql_refuses_the_server_of_the_distribution() {
+    __mysql
+    mock_reply dpkg-query 0 --args "*mariadb-server-core*" --stdout $'installed\t10\n'
+
+    mp_run install mysql -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "(mariadb-server-core)"
+    assert_no_file "$SANDBOX/debconf"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get install"
 }
 
 run_tests
