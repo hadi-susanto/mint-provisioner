@@ -1,0 +1,3 @@
+pgAdmin is not set up yet. This asks for the first account and configures Apache:
+  sudo /usr/pgadmin4/bin/setup-web.sh
+Then open http://localhost/pgadmin4
