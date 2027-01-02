@@ -20,6 +20,8 @@ source "$MP_LIB/core/id.sh"
 source "$MP_LIB/core/conf.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/core/paths.sh"
+# shellcheck source=/dev/null
+source "$MP_LIB/core/schema.sh"
 
 # Every key of <id>.conf, in the order they are written. PACKAGE, APT_SOURCE and APT_KEY are what mp created (D15);
 # PURGE_PATH is a copy from module.conf (D65). A module has one repository or PPA (D83) with one source file (D20) and
@@ -127,6 +129,12 @@ registry_load() {
             _failed=1
         fi
     done
+
+    # Every function of dispatch/strategy.sh relies on this.
+    if [[ -n "${values_ref[STRATEGY]:-}" ]] && ! schema_has_strategy "${values_ref[STRATEGY]}"; then
+        log_error "$_dir/$module_id.conf: unknown STRATEGY ${values_ref[STRATEGY]}"
+        _failed=1
+    fi
 
     if [[ "${values_ref[HOLD]:-1}" != "1" ]]; then
         log_error "$_dir/$module_id.conf: HOLD must be 1"

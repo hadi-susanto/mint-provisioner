@@ -1271,4 +1271,84 @@ test_ctrl_c_while_pip_runs() {
     assert_contains "$(< "$REGISTRY/app.conf")" VERSION=1.0
 }
 
+# Adds the module app, which follows the branch main, and publishes its first commit: __use_git
+__use_git() {
+    use_repository
+    publish_program one
+    mkdir -- "$MP_MODULES/app"
+    printf '%s\n' NAME=app DESCRIPTION=x CATEGORY=dev SOURCE=git STRATEGY=git \
+        REPOSITORY_URL=https://example.com/o/app.git BIN=app > "$MP_MODULES/app/module.conf"
+}
+
+# Prints the latest commit that was published.
+__commit() {
+    git -C "$SANDBOX/source" rev-parse HEAD
+}
+
+test_a_checkout_is_installed_as_the_user() {
+    __setup
+    __use_git
+    mock_missing aria2c
+
+    mp_run install app -y --non-interactive
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "app  OK      $(__commit)"
+    assert_eq one "$("$MP_BIN_DIR/app")"
+    assert_eq app "$(ls -A -- "$MP_INSTALL_DIR")"
+    assert_eq "VERSION=\"$(__commit)\"
+SOURCE=\"git\"
+STRATEGY=\"git\"
+INSTALL_PATH=\"$MP_INSTALL_DIR/app\"
+LINK=\"$MP_BIN_DIR/app\"" "$(grep -v INSTALLED_AT "$REGISTRY/app.conf")"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+
+    mp_run install app -y
+    assert_status 0
+    assert_contains "$RUN_STDERR" "already installed"
+}
+
+# The hooks get the version that is installed, also when the branch moves on after the lookup.
+# shellcheck disable=SC2016 # expanded by the hooks
+test_a_commit_that_is_pushed_after_the_lookup() {
+    local commit
+
+    __setup
+    __use_git
+    commit="$(__commit)"
+    __hook app pre-install.sh 'cd -- "$SANDBOX/source"; git commit -q --allow-empty -m two; git push -q origin HEAD:main'
+    __hook app post-install.sh 'printf "%s %s\n" "$MP_VERSION" "$(git rev-parse HEAD)" > "$SANDBOX/versions"'
+    sed -i 's|git rev-parse|git -C "$MP_INSTALL_DIR/app" rev-parse|' "$MP_MODULES/app/post-install.sh"
+
+    mp_run install app -y
+
+    assert_status 0
+    assert_file "$SANDBOX/versions" --content "$commit $commit"
+    assert_contains "$(< "$REGISTRY/app.conf")" "VERSION=\"$commit\""
+    assert_not_contains "$(__commit)" "$commit"
+}
+
+test_ctrl_c_while_git_fetches() {
+    # shellcheck disable=SC2034 # read through a nameref
+    local -a steps=("git fetches" $'\x03')
+
+    __setup
+    __use_git
+    mp_run install app -y
+    assert_status 0
+    publish_program two
+
+    # shellcheck disable=SC2016 # expanded by the script
+    printf '#!/usr/bin/env bash\nreal=%q\n%s\n' "$(type -P git)" \
+        'if [[ " $* " == *" fetch "* ]]; then echo "git fetches" >&2; sleep 5; fi; exec "$real" "$@"' \
+        > "$SANDBOX/bin/git"
+    chmod +x -- "$SANDBOX/bin/git"
+
+    __dialog steps app --force -y
+
+    assert_status 130
+    assert_eq one "$("$MP_BIN_DIR/app")"
+    assert_eq "app app" "$(ls -A -- "$MP_INSTALL_DIR") $(ls -A -- "$MP_BIN_DIR")"
+}
+
 run_tests

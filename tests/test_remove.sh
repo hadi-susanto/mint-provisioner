@@ -306,7 +306,7 @@ test_a_module_whose_strategy_changed_is_removed() {
     assert_no_file "$REGISTRY/htop.conf"
 }
 
-test_unsafe_recorded_path_and_unsupported_strategy_are_refused() {
+test_unsafe_recorded_path_and_unknown_strategy_are_refused() {
     __setup
     __record htop
     __record gone PURGE_PATH=/etc
@@ -315,11 +315,11 @@ test_unsafe_recorded_path_and_unsupported_strategy_are_refused() {
     assert_contains "$RUN_STDERR" '[gone] refusing to purge "/etc"'
     __assert_untouched "unsafe recorded path"
 
-    sed -i 's/^STRATEGY=.*/STRATEGY=git/' "$REGISTRY/gone.conf"
+    sed -i 's/^STRATEGY=.*/STRATEGY=pipx/' "$REGISTRY/gone.conf"
     mp_run remove htop gone -y
     assert_status 1
-    assert_contains "$RUN_STDERR" "[gone] strategy git is not supported yet"
-    __assert_untouched "git"
+    assert_contains "$RUN_STDERR" "gone.conf: unknown STRATEGY pipx"
+    __assert_untouched "unknown strategy"
     assert_eq gone.conf,htop.conf "$(__recorded)"
 }
 
@@ -811,6 +811,24 @@ test_a_python_application_is_removed_as_the_user() {
         "INSTALL_PATH=$MP_INSTALL_DIR/app" "LINK=$MP_BIN_DIR/app" > "$REGISTRY/app.conf"
 
     # Neither the module nor the Python that it was built for is needed.
+    mp_run remove app -y --non-interactive
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT" "app  OK      removed"
+    assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")"
+    assert_eq "" "$(__recorded)"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" sudo
+}
+
+test_a_checkout_is_removed_as_the_user() {
+    __setup
+    mock_missing git
+    mkdir -p -- "$MP_INSTALL_DIR/app/.git" "$MP_BIN_DIR"
+    printf 'mine\n' > "$MP_INSTALL_DIR/app/edited"
+    ln -s -- "$MP_INSTALL_DIR/app/app" "$MP_BIN_DIR/app"
+    printf '%s\n' VERSION=1.0 INSTALLED_AT=2026-01-01T00:00:00Z SOURCE=git STRATEGY=git \
+        "INSTALL_PATH=$MP_INSTALL_DIR/app" "LINK=$MP_BIN_DIR/app" > "$REGISTRY/app.conf"
+
     mp_run remove app -y --non-interactive
 
     assert_status 0

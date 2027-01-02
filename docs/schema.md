@@ -4,9 +4,6 @@ Every module is a folder `modules/<id>/` with a `module.conf`. This page lists t
 `SOURCE` (where the latest version and the artifact come from) and `STRATEGY` (how the artifact is put on the system).
 `lib/core/schema.sh` holds the same schema, and `tests/test_schema.sh` fails when this page and the schema disagree.
 
-**Status** says from which phase a source or strategy installs. The loader and the contract tests accept every key
-listed here since phase 01, so a module can be written and checked before its strategy exists.
-
 ## Format
 
 ```ini
@@ -65,7 +62,7 @@ Every module may use these, whatever its source and strategy.
 
 ### `native`
 
-Status: phase 02. Latest version: `apt-cache policy`. Packages from the distribution's own repositories.
+Latest version: `apt-cache policy`. Packages from the distribution's own repositories.
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
@@ -73,7 +70,7 @@ Status: phase 02. Latest version: `apt-cache policy`. Packages from the distribu
 
 ### `ppa`
 
-Status: phase 02. Latest version: `apt-cache policy`, after adding the PPA. `mp` finds its signing key on Launchpad and
+Latest version: `apt-cache policy`, after adding the PPA. `mp` finds its signing key on Launchpad and
 writes the same two files as for `apt`; `add-apt-repository` is not used.
 
 | Key | Required | Repeatable | Meaning |
@@ -83,7 +80,7 @@ writes the same two files as for `apt`; `add-apt-repository` is not used.
 
 ### `apt`
 
-Status: phase 02. Latest version: `apt-cache policy`, after adding the repository. A third-party APT repository,
+Latest version: `apt-cache policy`, after adding the repository. A third-party APT repository,
 written as a deb822 `.sources` file with its key in `/etc/apt/keyrings/`.
 
 | Key | Required | Repeatable | Meaning |
@@ -155,7 +152,7 @@ the keys can have the answer to a question.
 
 ### `package`
 
-Status: phase 02. Valid sources: `native`, `ppa`, `apt`. Installs every `PACKAGE` with `apt-get install`; upgrades
+Valid sources: `native`, `ppa`, `apt`. Installs every `PACKAGE` with `apt-get install`; upgrades
 with `--only-upgrade`; removal also drops the PPA or repository.
 
 This strategy has no keys of its own.
@@ -213,14 +210,15 @@ Also takes the keys of [Commands and menu entry](#commands-and-menu-entry).
 
 ### `git`
 
-Status: phase 04. Valid sources: `git`. Clones the repository; upgrades with `pull --ff-only`. Builds run in the
-module's `post-install.sh`.
+Valid sources: `git`. Installs a checkout of the repository, without its history. Every upgrade is a new checkout that
+replaces the folder of the module, also what the user changed there (D165). Builds run in the module's
+`post-install.sh`. Git submodules are not fetched.
 
 Also takes the keys of [Commands and menu entry](#commands-and-menu-entry).
 
 | Key | Required | Repeatable | Meaning |
 |---|---|---|---|
-| `SHALLOW` | | | `1` (default) for a shallow clone, `0` for a full one |
+| `REQUIRES_PACKAGE` | | yes | As for [`venv`](#venv): an APT package that the build or the program needs |
 
 ### Commands and menu entry
 
@@ -252,7 +250,7 @@ files after it (D149).
 
 ## Examples
 
-A third-party APT repository with a question (phase 02):
+A third-party APT repository with a question:
 
 ```ini
 NAME="Visual Studio Code"

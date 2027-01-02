@@ -321,6 +321,11 @@ test_load_refuses_empty_incomplete_and_broken_files() {
     assert_status 1
     assert_eq "[ERR ] $REGISTRY/htop.conf: STRATEGY is missing" "$RUN_STDERR"
 
+    __put htop.conf $'INSTALLED_AT=x\nSOURCE=apt\nSTRATEGY=pipx'
+    run_cmd registry_load htop loaded
+    assert_status 1
+    assert_eq "[ERR ] $REGISTRY/htop.conf: unknown STRATEGY pipx" "$RUN_STDERR"
+
     __put htop.conf "$__VALID"$'\nFOO=1'
     run_cmd registry_load htop loaded
     assert_status 1

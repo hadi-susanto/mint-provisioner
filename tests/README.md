@@ -106,6 +106,8 @@ The contract tests run the `resolve.sh` of every module. Each needs `fixtures/re
 | `mock_redirect <url> <target>` | Makes `http_redirect` find a target for a URL |
 | `mock_download <url> <file>` | Makes `aria2c` write a copy of a file to its `-d` and `-o` |
 | `mock_python <command>...` | Installs a Python into `MP_SYSTEM_ROOT` whose `venv` and `pip` create these commands; logs to `$SANDBOX/python.log`, and sources `$SANDBOX/venv.hook` or `$SANDBOX/pip.hook` first |
+| `use_repository` | Puts the real `git` in place of the mock, and creates the repository `https://example.com/o/app.git`, with a clone in `$SANDBOX/source` |
+| `publish_program <text>` | Pushes a commit to it, whose program `app` prints the text |
 | `build_deb <package> <file>` | Builds a small package with the real `dpkg-deb` |
 | `start_program <file> <pid_name>` | Starts a program that runs until the test ends it, and fills the variable with its process ID |
 | `mock_hold <package>...` | Makes packages on hold for `dpkg_held`; `mock_hold_at_sudo <package>` only from the first call of `sudo` on |

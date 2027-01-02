@@ -690,17 +690,18 @@ __pypi() {
         --stdout $'HTTP/2 200 \r\n\r\n{ "info": { "version": "'"$2"$'" } }'
 }
 
-# Resolves a Python application, then downloads it: __resolve_python <conf line>...
+# Resolves a module whose files pip or git fetches, then downloads it: __resolve_ref <strategy> <conf line>...
 # shellcheck disable=SC2034 # filled through namerefs
-__resolve_python() {
+__resolve_ref() {
     local -A config=()
 
     mkdir -p -- "$MP_MODULES/app"
-    printf '%s\n' NAME=x DESCRIPTION=x CATEGORY=cli STRATEGY=venv BIN=bin/app "$@" > "$MP_MODULES/app/module.conf"
+    printf '%s\n' NAME=x DESCRIPTION=x CATEGORY=cli "STRATEGY=$1" BIN=bin/app "${@:2}" \
+        > "$MP_MODULES/app/module.conf"
     __resolve_again
     module_load app config
     source_download app config
-    DOWNLOADED="${config[VERSION]:-}|${config[REQUIREMENT]:-}|${config[DOWNLOAD_DIR]:-}"
+    DOWNLOADED="${config[VERSION]:-}|${config[REQUIREMENT]:-}${config[REF]:-}|${config[DOWNLOAD_DIR]:-}"
 }
 
 test_resolve_a_package_of_pypi() {
@@ -712,7 +713,7 @@ test_resolve_a_package_of_pypi() {
     mock_missing aria2c
     __pypi app 4.8.1
 
-    __resolve_python SOURCE=pypi 'PIP_PACKAGE=app[gui]' PIP_PACKAGE=more
+    __resolve_ref venv SOURCE=pypi 'PIP_PACKAGE=app[gui]' PIP_PACKAGE=more
     assert_status 0
     assert_eq "2|4.8.1|app[gui]==4.8.1" "${#FILES[@]}|${FILES[VERSION]}|${FILES[REQUIREMENT]}"
     assert_eq "4.8.1|app[gui]==4.8.1|" "$DOWNLOADED"
@@ -720,7 +721,7 @@ test_resolve_a_package_of_pypi() {
     assert_no_file "$MP_CACHE_DIR"
 
     __pypi app ""
-    __resolve_python SOURCE=pypi PIP_PACKAGE=app
+    __resolve_ref venv SOURCE=pypi PIP_PACKAGE=app
     __assert_unresolved "cannot find the latest version"
     assert_eq "||" "$DOWNLOADED"
 }
@@ -736,20 +737,33 @@ test_resolve_a_tag_and_a_branch() {
     mock_reply git 0 --args "ls-remote --tags *" --stdout "$commit"$'\trefs/tags/v2.4.0RC1\n'"$commit"$'\trefs/tags/v2.4.0\n'
     mock_reply git 0 --args "ls-remote -- $url refs/heads/main" --stdout "$commit"$'\trefs/heads/main\n'
 
-    __resolve_python SOURCE=git "REPOSITORY_URL=$url" "RELEASE_TAG=v{VERSION}" PIP_PACKAGE=app
+    __resolve_ref venv SOURCE=git "REPOSITORY_URL=$url" "RELEASE_TAG=v{VERSION}" PIP_PACKAGE=app
     assert_status 0
     assert_eq "2.4.0|app @ git+$url@v2.4.0|" "$DOWNLOADED"
 
     # The commit, so that pip installs what was confirmed.
-    __resolve_python SOURCE=git "REPOSITORY_URL=$url" BRANCH=main PIP_PACKAGE=app
+    __resolve_ref venv SOURCE=git "REPOSITORY_URL=$url" BRANCH=main PIP_PACKAGE=app
     assert_status 0
     assert_eq "$commit|app @ git+$url@$commit|" "$DOWNLOADED"
 
-    __resolve_python SOURCE=git "REPOSITORY_URL=$url" "RELEASE_TAG=x{VERSION}" PIP_PACKAGE=app
+    __resolve_ref venv SOURCE=git "REPOSITORY_URL=$url" "RELEASE_TAG=x{VERSION}" PIP_PACKAGE=app
     __assert_unresolved "$url has no tag like RELEASE_TAG=x{VERSION}"
 
+    # A checkout gets the full name of the tag. What pip needed before is gone.
+    __resolve_ref git SOURCE=git "REPOSITORY_URL=$url" "RELEASE_TAG=v{VERSION}"
+    assert_status 0
+    assert_eq "2|2.4.0|refs/tags/v2.4.0" "${#FILES[@]}|${FILES[VERSION]}|${FILES[REF]}"
+    assert_eq "2.4.0|refs/tags/v2.4.0|" "$DOWNLOADED"
+
+    __resolve_ref git SOURCE=git "REPOSITORY_URL=$url" BRANCH=main
+    assert_status 0
+    assert_eq "$commit|$commit|" "$DOWNLOADED"
+
+    __resolve_ref venv SOURCE=git "REPOSITORY_URL=$url" BRANCH=main PIP_PACKAGE=app
+    assert_eq "2|unset" "${#FILES[@]}|${FILES[REF]-unset}"
+
     mock_missing git
-    __resolve_python SOURCE=git "REPOSITORY_URL=$url" PIP_PACKAGE=app
+    __resolve_ref venv SOURCE=git "REPOSITORY_URL=$url" PIP_PACKAGE=app
     __assert_unresolved "git is not installed; install it with: sudo apt-get install git"
 }
 

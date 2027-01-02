@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Calls the functions of a module's STRATEGY. This is the only library that knows which strategies exist, so commands
-# never name one. A new strategy is a library in lib/strategy/ and one line in each `case` here.
+# never name one. A new strategy is a library in lib/strategy/ and one line in each `case` here. module_load and
+# registry_load refuse an unknown one.
 
 if [[ -n "${__MP_DISPATCH_STRATEGY_LOADED:-}" ]]; then
     return 0
@@ -32,33 +33,11 @@ source "$MP_LIB/strategy/deb.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/strategy/entries.sh"
 # shellcheck source=/dev/null
+source "$MP_LIB/strategy/git.sh"
+# shellcheck source=/dev/null
 source "$MP_LIB/strategy/package.sh"
 # shellcheck source=/dev/null
 source "$MP_LIB/strategy/venv.sh"
-
-##
-# strategy_check <id> <strategy>
-#
-# Checks that a strategy exists already. Not needed any more once all of them do (04), because module_load refuses
-# unknown ones.
-#
-# Parameters:
-#   id          Module ID, for errors.
-#   strategy    Value of STRATEGY, from module.conf or the registry.
-#
-# Returns:
-#   1 when the strategy is not supported yet (logged).
-#
-strategy_check() {
-    case "$2" in
-        package | deb | archive | binary | venv) ;;
-        *)
-            log_error "[$1] strategy $2 is not supported yet"
-
-            return 1
-            ;;
-    esac
-}
 
 ##
 # strategy_check_change <id> <registry_name>
@@ -96,19 +75,18 @@ strategy_check_change() {
 #
 # Returns:
 #   1 when it is not installed.
-#   2 when that cannot be found out, or the strategy is not supported yet (logged).
+#   2 when that cannot be found out (logged).
 #
 strategy_detect() {
     local module_id="$1"
     local -n registry_ref="$2"
-
-    strategy_check "$module_id" "${registry_ref[STRATEGY]}" || return 2
 
     case "${registry_ref[STRATEGY]}" in
         package | deb) package_detect "$module_id" "$2" ;;
         archive) archive_detect "$2" ;;
         binary) binary_detect "$2" ;;
         venv) venv_detect "$2" ;;
+        git) git_detect "$2" ;;
     esac
 }
 
@@ -229,8 +207,8 @@ strategy_check_held() {
 # strategy_check_install <id> <config_name>
 #
 # Checks what strategy_install would install, before the confirmation: nothing that it has to change may be on hold or,
-# for archive, running, no file that mp did not record may be in the way, and for venv, the packages that the module
-# needs must be installed.
+# for archive, running, no file that mp did not record may be in the way, and for venv and git, the packages that the
+# module needs must be installed.
 #
 # Parameters:
 #   id             Module ID.
@@ -248,6 +226,7 @@ strategy_check_install() {
         archive) archive_check_install "$1" "$2" ;;
         binary) binary_check_install "$1" "$2" ;;
         venv) venv_check_install "$1" "$2" ;;
+        git) git_check_install "$1" "$2" ;;
     esac
 }
 
@@ -343,13 +322,11 @@ strategy_unhold() {
 #   record_name    Associative array that gets what the strategy records in the registry, such as VERSION.
 #
 # Returns:
-#   1 when a step fails, or the strategy is not supported yet (logged).
+#   1 when a step fails (logged).
 #
 strategy_install() {
     local module_id="$1"
     local -n config_ref="$2"
-
-    strategy_check "$module_id" "${config_ref[STRATEGY]}" || return 1
 
     case "${config_ref[STRATEGY]}" in
         package) package_install "$module_id" "$2" "$3" "$4" ;;
@@ -357,6 +334,7 @@ strategy_install() {
         archive) archive_install "$module_id" "$2" "$3" "$4" ;;
         binary) binary_install "$module_id" "$2" "$3" "$4" ;;
         venv) venv_install "$module_id" "$2" "$3" "$4" ;;
+        git) git_install "$module_id" "$2" "$3" "$4" ;;
     esac
 }
 
@@ -375,7 +353,7 @@ strategy_install() {
 #                  entry.
 #
 # Returns:
-#   1 when a step fails, or the strategy is not supported yet (logged).
+#   1 when a step fails (logged).
 #
 strategy_upgrade() {
     local -n config_ref="$2"
@@ -410,7 +388,9 @@ strategy_finish() {
     local -n record_ref="$4"
 
     case "${config_ref[STRATEGY]}" in
-        archive | binary | venv) entries_check_files "$module_id" "$2" "${record_ref[INSTALL_PATH]}" || return 1 ;;
+        archive | binary | venv | git)
+            entries_check_files "$module_id" "$2" "${record_ref[INSTALL_PATH]}" || return 1
+            ;;
     esac
 
     files_record "$module_id" "$_work_dir" "$4"
@@ -508,7 +488,6 @@ strategy_remove_plan() {
 
     for module_id in "${ids_ref[@]}"; do
         if ! registry_load "$module_id" plan_registry \
-            || ! strategy_check "$module_id" "${plan_registry[STRATEGY]}" \
             || ! strategy_check_held "$module_id" plan_registry \
             || ! __strategy_check_files "$module_id" plan_registry; then
             _failed=1
@@ -549,7 +528,7 @@ strategy_remove_plan() {
 #   --purge          Also deletes the system configuration of the software.
 #
 # Returns:
-#   1 when a step fails, or the strategy is not supported yet (logged).
+#   1 when a step fails (logged).
 #   2 when an option is unknown.
 #
 strategy_remove() {
@@ -561,8 +540,6 @@ strategy_remove() {
     local _path="${registry_ref[INSTALL_PATH]:-}"
     local _link
     local _file
-
-    strategy_check "$module_id" "${registry_ref[STRATEGY]}" || return 1
 
     case "${registry_ref[STRATEGY]}" in
         package | deb) package_remove "$module_id" "$2" "${@:3}" || return $? ;;

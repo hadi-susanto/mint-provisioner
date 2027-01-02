@@ -31,7 +31,7 @@ that cut across phases; a spec details only its own phase. These are contributor
 | 4a | `04a-external.md` | `external` with `resolve.sh`, jetbrains and hashicorp resolvers | Implemented |
 | 4b | `04b-hook-records.md` | `mp_record_file`; `BIN` and menu entries for every strategy with an install folder; no `script` strategy | Implemented |
 | 4c | `04c-venv.md` | `pypi` and `git` sources; `venv` strategy for Python applications; `REQUIRES_PACKAGE` | Implemented |
-| 4d | `04d-git.md` | `git` strategy | Draft |
+| 4d | `04d-git.md` | `git` strategy | Implemented |
 | 5 | `05-catalog-port.md` | Port the v1 catalog in batches by strategy | Draft |
 | 6 | `06-frontends.md` | `mp-ui`, `gen-catalog`, `doctor`, completion, `install.sh`; cut over `main` | Draft |
 

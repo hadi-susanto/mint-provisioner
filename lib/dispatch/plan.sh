@@ -203,10 +203,6 @@ __plan_find_action() {
     local -A plan_registry
     local status=0
 
-    # The strategy of the catalog, which would install the module; detect_module checks the recorded one, which can
-    # differ.
-    strategy_check "$module_id" "${MODULE_STRATEGY[$module_id]}" || return 1
-
     detect_module "$module_id" || status=$?
 
     if (( status > 1 )); then

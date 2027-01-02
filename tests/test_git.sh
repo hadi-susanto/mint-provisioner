@@ -9,25 +9,15 @@ readonly __URL=https://example.com/o/app.git
 # Loads the library with the real git, and creates the repository that git finds at __URL. It has the branches main and
 # next, one commit each, whose IDs are in MAIN and NEXT.
 __setup() {
-    local repository="$SANDBOX/remote/o/app.git"
-
     use_lib pkg/git.sh
-    rm -- "$SANDBOX/bin/git"
-    hash -r
-    export GIT_CONFIG_NOSYSTEM=1
-    git config --global user.name test
-    git config --global user.email test@example.com
-    git config --global "url.$SANDBOX/remote/.insteadOf" https://example.com/
-
-    git init --quiet --bare --initial-branch=main "$repository"
-    git init --quiet --initial-branch=main "$SANDBOX/source"
+    use_repository
     cd -- "$SANDBOX/source"
     git commit --quiet --allow-empty -m one
     MAIN="$(git rev-parse HEAD)"
     git switch --quiet -c next
     git commit --quiet --allow-empty -m two
     NEXT="$(git rev-parse HEAD)"
-    git push --quiet "$repository" main next
+    git push --quiet origin main next
 }
 
 # Creates tags in the repository: __tag <name>...
@@ -38,7 +28,7 @@ __tag() {
         git tag -a -m x "$name"
     done
 
-    git push --quiet "$SANDBOX/remote/o/app.git" --tags
+    git push --quiet origin --tags
 }
 
 # Checks the release that a format finds: __assert_tag <format> <tag> <version>
@@ -79,7 +69,7 @@ test_the_latest_commit_of_a_branch() {
     local commit=old
 
     __setup
-    git push --quiet "$SANDBOX/remote/o/app.git" main:refs/heads/x/refs/heads/next
+    git push --quiet origin main:refs/heads/x/refs/heads/next
 
     git_latest_commit app "$__URL" next commit
     assert_eq "$NEXT" "$commit"
@@ -147,6 +137,78 @@ test_git_is_missing() {
     run_cmd git_latest_commit app "$__URL" "" commit
     assert_status 1
     assert_eq "[ERR ] [app] git is not installed; install it with: sudo apt-get install git" "$RUN_STDERR"
+}
+
+test_checkout_of_a_commit_and_a_tag() {
+    __setup
+
+    # Not the latest commit of any branch.
+    git commit --quiet --allow-empty -m three
+    git push --quiet origin next
+    mkdir -- "$SANDBOX/commit" "$SANDBOX/tag"
+    run_cmd git_checkout app "$__URL" "$NEXT" "$SANDBOX/commit"
+    assert_status 0
+    assert_eq "" "$RUN_STDOUT"
+    assert_eq "$NEXT 1" "$(git -C "$SANDBOX/commit" rev-parse HEAD) $(git -C "$SANDBOX/commit" rev-list --count HEAD)"
+
+    # A branch has the same name.
+    git tag -a -m x v1 "$MAIN"
+    git push --quiet origin refs/tags/v1 next:refs/heads/v1
+    run_cmd git_checkout app "$__URL" refs/tags/v1 "$SANDBOX/tag"
+    assert_status 0
+    assert_eq "$MAIN" "$(git -C "$SANDBOX/tag" rev-parse HEAD)"
+}
+
+test_checkout_fails() {
+    __setup
+    mkdir -- "$SANDBOX/folder"
+
+    run_cmd git_checkout app "$__URL" refs/tags/nope "$SANDBOX/folder"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "fatal:"
+    assert_contains "$RUN_STDERR" "[ERR ] [app] cannot fetch nope of $__URL"
+
+    run_cmd git_checkout app "$__URL" "$MAIN" "$SANDBOX/gone"
+    assert_status 1
+    assert_contains "$RUN_STDERR" "[ERR ] [app] cannot create a repository in $SANDBOX/gone"
+}
+
+# shellcheck disable=SC2016 # expanded by the Git hook
+test_checkout_leaves_the_user_alone() {
+    local before
+
+    __setup
+    mkdir -- "$SANDBOX/folder" "$SANDBOX/hooks"
+    printf '#!/bin/sh\n: > "%s"\n' "$SANDBOX/hook-ran" > "$SANDBOX/hooks/post-checkout"
+    chmod +x -- "$SANDBOX/hooks/post-checkout"
+    git config --global core.hooksPath "$SANDBOX/hooks"
+    before="$(git rev-parse HEAD) $(cat .git/config)"
+
+    GIT_DIR="$PWD/.git" GIT_WORK_TREE="$PWD" GIT_INDEX_FILE="$PWD/.git/index" \
+        GIT_OBJECT_DIRECTORY="$PWD/.git/objects" GIT_COMMON_DIR="$PWD/.git" \
+        git_checkout app "$__URL" "$MAIN" "$SANDBOX/folder" 2>/dev/null
+
+    assert_eq "$MAIN" "$(git -C "$SANDBOX/folder" rev-parse HEAD)"
+    assert_eq "$before" "$(git rev-parse HEAD) $(cat .git/config)"
+    assert_no_file "$PWD/.git/FETCH_HEAD"
+    assert_no_file "$SANDBOX/hook-ran"
+}
+
+# shellcheck disable=SC2016 # expanded by the script
+test_checkout_never_asks_or_hangs() {
+    use_lib pkg/git.sh
+    export GIT_ASKPASS=window
+    rm -- "$SANDBOX/bin/git"
+    printf '%s\n' '#!/usr/bin/env bash' \
+        'printf "%s %s %s|%s\n" "$GIT_TERMINAL_PROMPT" "$GIT_ASKPASS" "$(cat)" "$*" >> "$SANDBOX/env"' \
+        > "$SANDBOX/bin/git"
+    chmod +x -- "$SANDBOX/bin/git"
+
+    git_checkout app "$__URL" refs/tags/v1 "$SANDBOX" 2>/dev/null <<< "typed"
+
+    assert_eq 3 "$(grep -c '^0 true |' "$SANDBOX/env")"
+    assert_contains "$(< "$SANDBOX/env")" \
+        "-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --depth 1 -- $__URL refs/tags/v1"
 }
 
 run_tests

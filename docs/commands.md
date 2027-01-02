@@ -83,7 +83,8 @@ Python applications (`STRATEGY=venv`) are downloaded by `pip`, into an environme
 a missing one stops the run before the confirmation, with the command that installs it. After an upgrade of the
 distribution to a new Python release, these modules count as not installed; `mp install` builds them again (D160).
 
-Modules with `STRATEGY=git` cannot be installed yet.
+Modules with `STRATEGY=git` are a checkout of a Git repository, and need `git`. Every upgrade is a new checkout: changes
+that you made in the install folder are lost, local commits included (D165).
 
 ## `mp hold` and `mp unhold`
 
@@ -269,8 +270,6 @@ in `mp questions --json`; a missing answer is `null` and a secret is `"***"`:
 
 A release is not looked up, so a missing file, `aria2c` or `unzip` is found only by `mp install`.
 
-Modules with `STRATEGY=git` cannot be planned yet.
-
 ## `mp questions`
 
 ```
@@ -429,6 +428,7 @@ vscode  OK       1.107.0-1765000000
 - **The command of a `STRATEGY=venv` module is missing until `pip` is done** (D157). An application that runs meanwhile
   does not stop the upgrade, but may fail when it loads another file. When the new version needs a newer Python, `pip`
   says so and the old version stays.
+- **A running application of a `STRATEGY=git` module** does not stop the upgrade either, and may fail in the same way.
 - A module on [hold](#mp-hold-and-mp-unhold) is skipped; a message names the command that ends the hold.
 - It upgrades the packages that are installed, from the repository that is configured. When the catalog has another
   package or repository now, `mp install --force` installs it.

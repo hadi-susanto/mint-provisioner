@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 #
 # The module.conf schema: which keys each SOURCE and STRATEGY allows, requires and lets repeat, and which pairs are
-# valid. Every source and strategy of the design is listed, also those implemented in later phases, so the contract
-# tests cover the whole catalog from the start.
+# valid.
 
 if [[ -n "${__MP_CORE_SCHEMA_LOADED:-}" ]]; then
     return 0
@@ -71,7 +70,7 @@ declare -grA __SCHEMA_STRATEGY_KEYS=(
     [archive]="ARCHIVE_ROOT $__SCHEMA_ENTRY_KEYS KEEP_PATH UPGRADE_WHILE_RUNNING"
     [binary]="$__SCHEMA_ENTRY_KEYS"
     [venv]="PIP_PACKAGE $__SCHEMA_ENTRY_KEYS REQUIRES_PACKAGE"
-    [git]="SHALLOW $__SCHEMA_ENTRY_KEYS"
+    [git]="$__SCHEMA_ENTRY_KEYS REQUIRES_PACKAGE"
 )
 declare -grA __SCHEMA_STRATEGY_REQUIRED=(
     [package]=""
@@ -87,7 +86,7 @@ declare -grA __SCHEMA_STRATEGY_REPEATABLE=(
     [archive]="$__SCHEMA_ENTRY_REPEATABLE KEEP_PATH"
     [binary]="$__SCHEMA_ENTRY_REPEATABLE"
     [venv]="PIP_PACKAGE $__SCHEMA_ENTRY_REPEATABLE REQUIRES_PACKAGE"
-    [git]="$__SCHEMA_ENTRY_REPEATABLE"
+    [git]="$__SCHEMA_ENTRY_REPEATABLE REQUIRES_PACKAGE"
 )
 
 # Valid RESOLVER values of SOURCE=external, in display order.
