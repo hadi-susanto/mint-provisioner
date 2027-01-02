@@ -1,0 +1,2 @@
+Add the extension to Firefox. It then sets up the rest:
+  https://addons.mozilla.org/firefox/addon/pwas-for-firefox/
