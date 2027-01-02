@@ -1,0 +1,15 @@
+{
+  "questions": [
+    {
+      "name": "TOOLKIT",
+      "type": "choice",
+      "prompt": "Which version of Double Commander?",
+      "choices": [
+        { "value": "doublecmd-gtk", "label": "GTK, for Cinnamon, MATE and Xfce" },
+        { "value": "doublecmd-qt", "label": "Qt 5" },
+        { "value": "doublecmd-qt6", "label": "Qt 6, from Ubuntu 24.04 on" }
+      ],
+      "default": "doublecmd-gtk"
+    }
+  ]
+}
