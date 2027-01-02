@@ -311,6 +311,10 @@ test_docker_deletes_its_data_only_with_purge() {
     __assert_data docker "stay in /var/lib/docker and /var/lib/containerd" /var/lib/docker /var/lib/containerd
 }
 
+test_mongodb_deletes_its_data_only_with_purge() {
+    __assert_data mongodb-community "stay in /var/lib/mongodb" /var/lib/mongodb /var/log/mongodb
+}
+
 test_insync_leaves_no_key_behind() {
     local key="$SANDBOX/root/etc/apt/trusted.gpg.d/insynchq.gpg"
 

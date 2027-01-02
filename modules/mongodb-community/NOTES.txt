@@ -1,0 +1,2 @@
+The server does not run yet. To start it, now and with every start of the computer:
+  sudo systemctl enable --now mongod
