@@ -340,4 +340,31 @@ test_insync_leaves_no_key_behind() {
     assert_file "$key"
 }
 
+test_onedrive_warns_about_a_service_that_starts_for_every_user() {
+    local wants="$SANDBOX/root/etc/systemd/user/default.target.wants"
+
+    __setup
+    __repository onedrive \
+        https://download.opensuse.org/repositories/home:/npreining:/debian-ubuntu-onedrive/xUbuntu_24.04/ /
+    __ubuntu
+
+    mp_run install onedrive -y
+
+    assert_status 0
+    assert_not_contains "$RUN_STDERR" "starts for every user"
+
+    mkdir -p -- "$wants"
+    ln -s -- /usr/lib/systemd/user/onedrive.service "$wants/onedrive.service"
+    mp_run install onedrive -y --force
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "sudo rm /etc/systemd/user/default.target.wants/onedrive.service"
+}
+
+# Makes the system Ubuntu noble.
+__ubuntu() {
+    mkdir -p -- "$SANDBOX/root/etc"
+    printf 'UBUNTU_CODENAME=noble\nID=ubuntu\nVERSION_ID="24.04"\n' > "$SANDBOX/root/etc/os-release"
+}
+
 run_tests
