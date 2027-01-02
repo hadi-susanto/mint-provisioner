@@ -74,7 +74,7 @@ lib/core/               log, jq, conf parser, module loader, resolver, registry,
                         hook API, files of hooks, lock, sudo, report, purge
 lib/jq/                 jq programs, run with jq -f
 lib/fetch/              download (aria2c), text fetch (curl), checksums, github, gitlab, pypi
-lib/pkg/                apt, ppa, apt repositories, dpkg, git
+lib/pkg/                apt, ppa, apt repositories, dpkg, git, extract (unpacks archives)
 lib/integrate/          desktop entries, symlinks, PATH
 lib/strategy/           package, deb, archive, binary, venv, git; entries (BIN and DESKTOP_* for those with an install
                         folder)

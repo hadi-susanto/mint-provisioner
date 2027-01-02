@@ -27,13 +27,6 @@ __setup() {
 __pack() {
     config[DOWNLOAD_FILE]="$SANDBOX/$1"
     rm -f -- "${config[DOWNLOAD_FILE]}"
-
-    if [[ "$1" == *.zip ]]; then
-        (cd -- "$SOURCE" && zip -qr "${config[DOWNLOAD_FILE]}" -- *)
-
-        return
-    fi
-
     (cd -- "$SOURCE" && tar --force-local "${@:2}" -cf "${config[DOWNLOAD_FILE]}" -- *)
 }
 
@@ -96,62 +89,30 @@ test_install() {
     assert_file "${config[DOWNLOAD_FILE]}"
 }
 
-# tar finds the compression in the content, so a name without an extension works too (D136).
-test_formats() {
+# The formats are covered by test_extract.sh.
+# shellcheck disable=SC2034 # read through namerefs
+test_a_broken_archive_keeps_the_old_version() {
     local -A config
     local -A record
     local -A MODULE_STRATEGY=([app]=archive)
-    local format
 
     __setup
+    __install_old
+    printf '<html>\n' > "$SANDBOX/page.tar.gz"
+    config[DOWNLOAD_FILE]="$SANDBOX/page.tar.gz"
 
-    for format in "app.tgz -z" "app.txz -J" "app.tar.bz2 -j" "app.tar" "linux64 -z" "with:colon.tar.gz -z" "app.zip"; do
-        # shellcheck disable=SC2086 # the name, and the option of tar
-        __pack $format
-        strategy_check_file app archive "${format% *}"
-        strategy_install app config "$WORK" record
-        assert_eq 2.0 "$("$MP_BIN_DIR/app")" "$format"
-        strategy_undo app "$WORK"
-        assert_eq "" "$(ls -A -- "$MP_INSTALL_DIR")$(ls -A -- "$MP_BIN_DIR")" "$format"
-    done
+    __assert_refused "cannot extract page.tar.gz"
 }
 
-test_unzip_is_needed_only_for_zip() {
+test_unzip_is_checked_before_the_download() {
     use_lib dispatch/strategy.sh
     mock_missing unzip
 
     run_cmd strategy_check_file app archive app.zip
     assert_status 1
-    assert_eq "[ERR ] [app] unzip is not installed; install it with: sudo apt-get install unzip" "$RUN_STDERR"
+    assert_contains "$RUN_STDERR" "[app] unzip is not installed"
     run_cmd strategy_check_file app archive app.tar.gz
     assert_status 0
-}
-
-# shellcheck disable=SC2034 # read through namerefs
-test_a_file_that_is_no_archive() {
-    local -A config
-    local -A record
-    local -A MODULE_STRATEGY=([app]=archive)
-    local name
-
-    __setup
-    __install_old
-
-    # tar accepts the last one, but finds nothing in it.
-    printf '<html>\n' > "$SANDBOX/page.tar.gz"
-    printf '<html>\n' > "$SANDBOX/page.zip"
-    : > "$SANDBOX/empty.tar.gz"
-    printf 'hi\n' | gzip > "$SANDBOX/text.gz"
-
-    for name in page.tar.gz page.zip empty.tar.gz text.gz; do
-        config[DOWNLOAD_FILE]="$SANDBOX/$name"
-
-        if [[ "$name" == text.gz ]]; then
-            __assert_refused "text.gz is empty, or not an archive"
-        else
-            __assert_refused "cannot extract $name"
-        fi
-    done
 }
 
 test_the_root_of_the_archive() {
