@@ -273,4 +273,222 @@ test_firefox_needs_its_own_pin() {
     assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get install"
 }
 
+# What a remove without --purge says, and what it deletes with it: __assert_data <id> <text> <folder>...
+__assert_data() {
+    local folder
+
+    __setup
+    __debconf
+
+    for folder in "${@:3}"; do
+        mkdir -p -- "$SANDBOX/root$folder"
+        : > "$SANDBOX/root$folder/data"
+    done
+
+    __record "$1" PACKAGE=server
+    mp_run remove "$1" -y
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT$RUN_STDERR" "$2"
+    assert_no_file "$SANDBOX/debconf"
+
+    for folder in "${@:3}"; do
+        assert_file "$SANDBOX/root$folder/data"
+    done
+
+    __record "$1" PACKAGE=server
+    mp_run remove "$1" -y --purge
+
+    assert_status 0
+    assert_not_contains "$RUN_STDOUT$RUN_STDERR" "$2"
+
+    for folder in "${@:3}"; do
+        assert_no_file "$SANDBOX/root$folder"
+    done
+}
+
+test_docker_deletes_its_data_only_with_purge() {
+    __assert_data docker "stay in /var/lib/docker and /var/lib/containerd" /var/lib/docker /var/lib/containerd
+}
+
+test_mongodb_deletes_its_data_only_with_purge() {
+    __assert_data mongodb-community "stay in /var/lib/mongodb" /var/lib/mongodb /var/log/mongodb
+}
+
+test_mysql_deletes_its_data_only_with_purge() {
+    __assert_data mysql "stay in /var/lib/mysql" /var/lib/mysql
+
+    assert_eq "mysql-community-server mysql-community-server/remove-data-dir boolean true" \
+        "$(cat -- "$SANDBOX/debconf")"
+}
+
+test_pgadmin_web_deletes_its_data_only_with_purge() {
+    __assert_data pgadmin-web "stay in /var/lib/pgadmin" /var/lib/pgadmin /var/log/pgadmin
+}
+
+test_pgadmin_web_is_disabled_in_apache_before_it_is_removed() {
+    local enabled="$SANDBOX/root/etc/apache2/conf-enabled"
+
+    __setup
+    mock_reply a2disconf 0
+    __record pgadmin-web PACKAGE=pgadmin4-web
+
+    # Nobody has run its setup.
+    mp_run remove pgadmin-web -y
+
+    assert_status 0
+    assert_not_contains "$(cat -- "$MOCK_LOG")" a2disconf
+
+    mkdir -p -- "$enabled"
+    ln -s -- ../conf-available/pgadmin4.conf "$enabled/pgadmin4.conf"
+    : > "$MOCK_LOG"
+    __record pgadmin-web PACKAGE=pgadmin4-web
+
+    mp_run remove pgadmin-web -y
+
+    assert_status 0
+    assert_eq "a2disconf systemctl apt-get" \
+        "$(grep -oE 'sudo (a2disconf|systemctl|apt-get remove)' "$MOCK_LOG" | awk '{ print $2 }' | paste -sd' ')"
+}
+
+test_postgresql_deletes_its_data_only_with_purge() {
+    __assert_data postgresql "stay in /var/lib/postgresql/18" /var/lib/postgresql/18
+
+    assert_eq "postgresql-18 postgresql-18/postrm_purge_data boolean true" "$(cat -- "$SANDBOX/debconf")"
+}
+
+test_redis_deletes_its_data_only_with_purge() {
+    __assert_data redis "stays in /var/lib/redis" /var/lib/redis /var/log/redis
+}
+
+test_insync_leaves_no_key_behind() {
+    local key="$SANDBOX/root/etc/apt/trusted.gpg.d/insynchq.gpg"
+
+    __setup
+    mkdir -p -- "${key%/*}" "$SANDBOX/root/etc/apt/sources.list.d"
+    : > "$key"
+    __record insync PACKAGE=insync
+
+    mp_run remove insync -y
+
+    assert_status 0
+    assert_no_file "$key"
+
+    # A source file of the user needs the key.
+    : > "$key"
+    echo "deb [signed-by=/etc/apt/trusted.gpg.d/insynchq.gpg] http://apt.insync.io/mint zena non-free contrib" \
+        > "$SANDBOX/root/etc/apt/sources.list.d/insync.list"
+    __record insync PACKAGE=insync
+
+    mp_run remove insync -y
+
+    assert_status 0
+    assert_file "$key"
+}
+
+test_onedrive_warns_about_a_service_that_starts_for_every_user() {
+    local wants="$SANDBOX/root/etc/systemd/user/default.target.wants"
+
+    __setup
+    __repository onedrive \
+        https://download.opensuse.org/repositories/home:/npreining:/debian-ubuntu-onedrive/xUbuntu_24.04/ /
+    __ubuntu
+
+    mp_run install onedrive -y
+
+    assert_status 0
+    assert_not_contains "$RUN_STDERR" "starts for every user"
+
+    mkdir -p -- "$wants"
+    ln -s -- /usr/lib/systemd/user/onedrive.service "$wants/onedrive.service"
+    mp_run install onedrive -y --force
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "sudo rm /etc/systemd/user/default.target.wants/onedrive.service"
+}
+
+# Makes the system Ubuntu noble.
+__ubuntu() {
+    mkdir -p -- "$SANDBOX/root/etc"
+    printf 'UBUNTU_CODENAME=noble\nID=ubuntu\nVERSION_ID="24.04"\n' > "$SANDBOX/root/etc/os-release"
+}
+
+# Makes the repository of MySQL work, with no other server installed.
+__mysql() {
+    local url=https://repo.mysql.com/apt/ubuntu/
+
+    __setup
+    __ubuntu
+    __repository mysql "$url" noble
+    mock_reply apt-get 0 --args "indextargets --format *" \
+        --stdout "$url|noble|mysql-9.7-lts|/etc/apt/sources.list.d/mp-mysql.sources:1"$'\n'
+    mock_reply dpkg-query 1 --args "*mysql-server-core-*"
+    mock_reply dpkg-query 1 --args "*mariadb-server-core*"
+}
+
+# The answers of debconf for a root password: __mysql_answers <password>.
+__mysql_answers() {
+    printf '%s\n' "mysql-community-server mysql-community-server/data-dir note" \
+        "mysql-community-server mysql-community-server/root-pass password $1" \
+        "mysql-community-server mysql-community-server/re-root-pass password $1"
+}
+
+test_mysql_answers_the_questions_of_its_package() {
+    __mysql
+
+    mp_run install mysql -y
+
+    assert_status 0
+    assert_eq "$(__mysql_answers "")" "$(cat -- "$SANDBOX/debconf")"
+
+    printf '%s' "a 'b' \$c" > "$SANDBOX/password"
+    mp_run install mysql -y --force --set mysql.set_root_password=true \
+        --set-file "mysql.root_password=$SANDBOX/password"
+
+    assert_status 0
+    assert_eq "$(__mysql_answers "a 'b' \$c")" "$(cat -- "$SANDBOX/debconf")"
+    assert_not_contains "$RUN_STDOUT$RUN_STDERR$(cat -- "$MOCK_LOG" "$REGISTRY"/mysql.*)" "a 'b'"
+}
+
+test_mysql_refuses_a_password_that_its_package_would_change() {
+    local password
+
+    __mysql
+
+    for password in 'back\slash' 'pässword'; do
+        printf '%s' "$password" > "$SANDBOX/password"
+        mp_run install mysql -y --set mysql.set_root_password=true --set-file "mysql.root_password=$SANDBOX/password"
+
+        assert_status 1
+        assert_contains "$RUN_STDERR" "the root password may have only ASCII characters"
+        assert_no_file "$SANDBOX/debconf"
+    done
+
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get install"
+}
+
+test_mysql_keeps_the_accounts_of_databases_that_are_there() {
+    __mysql
+    mkdir -p -- "$SANDBOX/root/var/lib/mysql"
+    printf secret > "$SANDBOX/password"
+
+    mp_run install mysql -y --set mysql.set_root_password=true --set-file "mysql.root_password=$SANDBOX/password"
+
+    assert_status 0
+    assert_contains "$RUN_STDERR" "/var/lib/mysql is there already"
+    assert_eq "$(__mysql_answers "")" "$(cat -- "$SANDBOX/debconf")"
+}
+
+test_mysql_refuses_the_server_of_the_distribution() {
+    __mysql
+    mock_reply dpkg-query 0 --args "*mariadb-server-core*" --stdout $'installed\t10\n'
+
+    mp_run install mysql -y
+
+    assert_status 1
+    assert_contains "$RUN_STDERR" "(mariadb-server-core)"
+    assert_no_file "$SANDBOX/debconf"
+    assert_not_contains "$(cat -- "$MOCK_LOG")" "apt-get install"
+}
+
 run_tests

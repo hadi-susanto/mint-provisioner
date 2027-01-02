@@ -1,0 +1,27 @@
+{
+  "questions": [
+    {
+      "name": "SERIES",
+      "type": "choice",
+      "prompt": "Which series of MySQL?",
+      "choices": [
+        { "value": "mysql-9.7-lts", "label": "9.7, with long-term support (recommended)" },
+        { "value": "mysql-8.4-lts", "label": "8.4, with long-term support" },
+        { "value": "mysql-innovation", "label": "Innovation, the newest features" }
+      ],
+      "default": "mysql-9.7-lts"
+    },
+    {
+      "name": "SET_ROOT_PASSWORD",
+      "type": "confirm",
+      "prompt": "Set a password for the root account of MySQL? Without one, only sudo mysql can use it.",
+      "default": false
+    },
+    {
+      "name": "ROOT_PASSWORD",
+      "type": "secret",
+      "prompt": "Root password",
+      "when": { "SET_ROOT_PASSWORD": true }
+    }
+  ]
+}

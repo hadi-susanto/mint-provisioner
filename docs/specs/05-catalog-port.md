@@ -376,6 +376,24 @@ nothing for arm64.
 - `--purge` deletes the profile of a browser; v1 kept it. The exception is `firefox`, whose `~/.mozilla` also belongs to
   the system's Firefox. `firefox-pwa` keeps the web applications that the user made.
 
+5e differs from v1 in these places:
+
+- `docker` configures nothing (D172); its notes name the command for the group `docker`.
+- `mysql` asks with a `confirm` whether to set a root password, because no answer may be empty (D67). By default there
+  is none, and `sudo mysql` logs in. `mysql-tools` has no default, as in v1, so `-y` needs `--set`.
+- `insync`: the package makes APT trust its key for every repository and leaves it behind, so `post-remove.sh` deletes
+  it, unless a source file of the user names it. `REPO_URL` keeps `http`: the package looks for this address, and adds
+  its repository a second time without it.
+- `mongodb-community` and `redis` name the packages of the programs, not the metapackages (D96).
+- `postgresql` answers the question of its package about the databases when `--purge` is given.
+- `pgadmin-web`: `pre-remove.sh` disables it in Apache. Otherwise the web application still runs while
+  `pgadmin-desktop` is installed.
+- `--purge` also deletes the data of `redis`, and the logs of `mongodb-community` and `pgadmin-web`.
+
+Not every repository serves every system. `onedriver`, and the server of `mongodb-community` 8.0, have nothing for
+Ubuntu 26.04, and `otpclient` has nothing for 22.04. `insync`, both MySQL modules, `otpclient`, both pgAdmin modules
+and `virtual-box` have nothing for arm64.
+
 `deadbeef` is hosted on SourceForge, which refused the user agent of `aria2c` in v1. The default worked on 2027-01-02.
 Check it again in 5k; if it is refused, `download_file` has to send another one.
 

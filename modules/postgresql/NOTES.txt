@@ -1,0 +1,4 @@
+To log in as the administrator:
+  sudo -u postgres psql
+To get an account of your own:
+  sudo -u postgres createuser --createdb "$USER"

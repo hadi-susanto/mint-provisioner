@@ -1,0 +1,15 @@
+{
+  "questions": [
+    {
+      "name": "CONNECTOR",
+      "type": "choice",
+      "prompt": "Which connector?",
+      "choices": [
+        { "value": "mysql-connector-j", "label": "Connector/J, for Java" },
+        { "value": "mysql-connector-python-py3", "label": "Connector/Python, up to Ubuntu 24.04" },
+        { "value": "mysql-connector-odbc", "label": "Connector/ODBC" },
+        { "value": "libmysqlcppconn-dev", "label": "Connector/C++" }
+      ]
+    }
+  ]
+}

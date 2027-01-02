@@ -1,0 +1,4 @@
+Docker needs sudo, such as: sudo docker run hello-world
+To use it without sudo, add yourself to its group, and log in again. Members of the group have the
+rights of root:
+  sudo usermod -aG docker "$USER"

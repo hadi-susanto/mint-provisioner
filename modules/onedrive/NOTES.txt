@@ -1,0 +1,4 @@
+Log in once to your Microsoft account:
+  onedrive
+Then let it synchronize in the background:
+  systemctl --user enable --now onedrive
