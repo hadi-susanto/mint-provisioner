@@ -58,4 +58,48 @@ test_tlp_says_how_to_get_the_power_modes_back() {
     assert_contains "$RUN_STDOUT$RUN_STDERR" "sudo apt-get install power-profiles-daemon"
 }
 
+# Makes /sbin/resolvconf a link to a program: __resolvconf <name>.
+__resolvconf() {
+    mkdir -p -- "$SANDBOX/root/sbin" "$SANDBOX/root/bin"
+    : > "$SANDBOX/root/bin/$1"
+    ln -sfn -- "../bin/$1" "$SANDBOX/root/sbin/resolvconf"
+}
+
+test_dnscrypt_proxy_masks_the_helper_that_fails_with_systemd_resolved() {
+    __setup
+    __resolvconf resolvectl
+
+    mp_run install dnscrypt-proxy -y
+
+    assert_status 0
+    assert_contains "$(cat -- "$MOCK_LOG")" "sudo systemctl mask dnscrypt-proxy-resolvconf.service"
+    # It is masked before the package is there, so it never starts.
+    assert_contains "$(grep -E 'systemctl mask|apt-get install' "$MOCK_LOG" | head -n 1)" "systemctl mask"
+}
+
+test_dnscrypt_proxy_keeps_the_helper_with_another_resolvconf() {
+    __setup
+
+    mp_run install dnscrypt-proxy -y
+
+    assert_status 0
+    assert_not_contains "$(cat -- "$MOCK_LOG")" systemctl
+
+    __resolvconf resolvconf-real
+    mp_run install dnscrypt-proxy -y --force
+
+    assert_status 0
+    assert_not_contains "$(cat -- "$MOCK_LOG")" systemctl
+}
+
+test_dnscrypt_proxy_says_how_to_get_dns_back() {
+    __setup
+    __record dnscrypt-proxy PACKAGE=dnscrypt-proxy
+
+    mp_run remove dnscrypt -y
+
+    assert_status 0
+    assert_contains "$RUN_STDOUT$RUN_STDERR" "set it back to automatic DNS"
+}
+
 run_tests
