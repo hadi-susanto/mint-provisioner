@@ -7,7 +7,7 @@ One file per category. The file name without `.conf` is the category ID that a m
 # categories/ide.conf
 NAME="IDEs and editors"
 DESCRIPTION="Integrated development environments and code editors."
-ICON="🧑‍💻"
+ICON="📝"
 ```
 
 | Key | Required | Used by |

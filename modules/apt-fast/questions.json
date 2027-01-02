@@ -1,0 +1,29 @@
+{
+  "questions": [
+    {
+      "name": "PACKAGE_MANAGER",
+      "type": "choice",
+      "prompt": "Which package manager should apt-fast use?",
+      "choices": [
+        { "value": "apt-get", "label": "apt-get (recommended)" },
+        { "value": "apt", "label": "apt" },
+        { "value": "aptitude", "label": "aptitude, when it is installed" }
+      ],
+      "default": "apt-get"
+    },
+    {
+      "name": "CONNECTIONS",
+      "type": "number",
+      "prompt": "How many downloads at the same time?",
+      "min": 1,
+      "max": 10,
+      "default": 5
+    },
+    {
+      "name": "SKIP_CONFIRM",
+      "type": "confirm",
+      "prompt": "Download without asking first?",
+      "default": false
+    }
+  ]
+}

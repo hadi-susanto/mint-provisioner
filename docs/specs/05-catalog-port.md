@@ -29,7 +29,7 @@ One file per category. v1 had short IDs by rule; v2 uses a full word unless the 
 | `db` | `database` | Databases | Database servers, clients and management tools. | 🛢️ | 14 |
 | `dev` | `development` | Development tools | SDK managers, build systems, API clients and other tools for writing software. | 🛠️ | 11 |
 | `gui` | `desktop` | Desktop applications | Graphical applications for files, media, security and everyday work. | 🖥️ | 26 |
-| `ide` | `ide` | IDEs and editors | Integrated development environments and code editors. | 🧑‍💻 | 20 |
+| `ide` | `ide` | IDEs and editors | Integrated development environments and code editors. | 📝 | 20 |
 | `misc` | `ai` | AI coding agents | AI assistants that write and change code from the terminal. | 🤖 | 3 |
 | `ops` | `devops` | DevOps and cloud | Tools for containers, Kubernetes, cloud services, secrets and tunnels. | ☁️ | 13 |
 | `sys` | `system` | System | Tools that configure, maintain and tune the operating system. | ⚙️ | 6 |
@@ -345,6 +345,18 @@ about `tlp-ui` in 5m.
   socket of the proxy starts a disabled helper all the same.
 - `tlp` starts its service only in an install, so an upgrade does not turn it on again for a user who turned it off. APT
   removes `power-profiles-daemon` for it, as with v1; the notes and `mp remove` now say how to get it back.
+
+5b differs from v1 in these places:
+
+- `cryptomator`: `--purge` deletes the settings and the logs, but not `~/.local/share/Cryptomator` as v1 does. An open
+  vault is mounted below it, so its files would be deleted.
+- `apt-fast`: the module refuses `aptitude` when it is not installed, as on Ubuntu, because the setup of the package then
+  never ends. An upgrade does not set the answers again, and a reinstall applies new ones. The note about shell
+  completions is dropped, because the package has them now.
+- `geany` and `audacious` name the packages of the program's own files too (D96).
+
+Not every PPA serves every system: `ghostty` has nothing for Ubuntu 22.04, `geany` nothing for 26.04, and
+`dbeaver-community` nothing for arm64. The module fails there, and `mp` names the PPA or the package.
 
 `deadbeef` is hosted on SourceForge, which refused the user agent of `aria2c` in v1. The default worked on 2027-01-02.
 Check it again in 5k; if it is refused, `download_file` has to send another one.

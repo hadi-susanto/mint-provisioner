@@ -1,0 +1,14 @@
+{
+  "questions": [
+    {
+      "name": "CHANNEL",
+      "type": "choice",
+      "prompt": "Which .NET version?",
+      "choices": [
+        { "value": "10.0", "label": ".NET 10, long-term support (recommended)" },
+        { "value": "11.0", "label": ".NET 11, the newest" }
+      ],
+      "default": "10.0"
+    }
+  ]
+}
