@@ -289,8 +289,10 @@ source_needs_resolve() {
 #                                                                nothing.
 #                       EXTRA_URL, EXTRA_FILE, EXTRA_CHECKSUM    The same for further files, newline-joined in one
 #                                                                order.
-#                       REQUIREMENT                              For pypi and git, instead of the files: what pip has
-#                                                                to install for this version.
+#                       REQUIREMENT                              For the strategy venv, instead of the files: what pip
+#                                                                has to install for this version.
+#                       REF                                      For the strategy git, instead of the files: the full
+#                                                                name of the tag, or the commit (D166).
 #
 # Returns:
 #   1 when the version or a file cannot be found, there is none for this architecture, or it cannot be installed
@@ -308,14 +310,14 @@ source_resolve() {
     local _key
     local _found=1
 
-    for _key in VERSION URL FILE CHECKSUM EXTRA_URL EXTRA_FILE EXTRA_CHECKSUM REQUIREMENT; do
+    for _key in VERSION URL FILE CHECKSUM EXTRA_URL EXTRA_FILE EXTRA_CHECKSUM REQUIREMENT REF; do
         unset 'SOURCE_RELEASE[$module_id.$_key]'
     done
 
     case "${config_ref[SOURCE]}" in
         native | ppa | apt) return 0 ;;
         pypi | git)
-            __source_resolve_requirement "$module_id" "$2"
+            __source_resolve_ref "$module_id" "$2"
 
             return $?
             ;;
@@ -352,13 +354,13 @@ source_resolve() {
 # source_download <id> <config_name>
 #
 # Downloads and verifies the files that source_resolve found, into the cache. A pypi or git module has none, because pip
-# downloads the packages, and for an APT source this does nothing. A file that is complete there already is not
+# or git fetches what it needs, and for an APT source this does nothing. A file that is complete there already is not
 # downloaded again when it has a checksum. After a failure, the files stay for the next run (D26).
 #
 # Parameters:
 #   id             ID of a module after source_resolve.
 #   config_name    Associative array filled by module_load. It gets VERSION, DOWNLOAD_DIR and DOWNLOAD_FILE, the path of
-#                  the asset; for pypi and git, VERSION and REQUIREMENT. module.conf cannot have these keys.
+#                  the asset; for pypi and git, VERSION and REQUIREMENT or REF. module.conf cannot have these keys.
 #
 # Returns:
 #   1 when a file cannot be downloaded or has another checksum (logged).
@@ -384,6 +386,13 @@ source_download() {
     if [[ -n "${SOURCE_RELEASE[$module_id.REQUIREMENT]:-}" ]]; then
         config_ref[VERSION]="$_version"
         config_ref[REQUIREMENT]="${SOURCE_RELEASE[$module_id.REQUIREMENT]}"
+
+        return 0
+    fi
+
+    if [[ -n "${SOURCE_RELEASE[$module_id.REF]:-}" ]]; then
+        config_ref[VERSION]="$_version"
+        config_ref[REF]="${SOURCE_RELEASE[$module_id.REF]}"
 
         return 0
     fi
@@ -915,7 +924,7 @@ __source_take() {
 # Parameters:
 #   id              Module ID, for errors.
 #   config_name     Associative array filled by module_load.
-#   release_name    Associative array to fill, reset first: VERSION, and for git REF, the tag or commit to install.
+#   release_name    Associative array to fill, reset first: VERSION, and for git REF: refs/tags/<tag>, or the commit.
 #
 # Returns:
 #   1 when it cannot be found (logged).
@@ -940,7 +949,7 @@ __source_find_ref() {
     elif [[ -n "${config_ref[RELEASE_TAG]:-}" ]]; then
         git_latest_tag "$module_id" "${config_ref[REPOSITORY_URL]}" "${config_ref[RELEASE_TAG]}" git_release || return 1
         release_ref[VERSION]="${git_release[VERSION]}"
-        release_ref[REF]="${git_release[TAG]}"
+        release_ref[REF]="refs/tags/${git_release[TAG]}"
     else
         git_latest_commit "$module_id" "${config_ref[REPOSITORY_URL]}" "${config_ref[BRANCH]:-}" found_value || return 1
         release_ref[VERSION]="$found_value"
@@ -949,36 +958,42 @@ __source_find_ref() {
 }
 
 ##
-# __source_resolve_requirement <id> <config_name>
+# __source_resolve_ref <id> <config_name>
 #
-# Does the work of source_resolve for pypi and git, whose packages pip downloads. A branch gives the commit and not its
-# name, so pip installs what the user confirmed (D101).
+# Does the work of source_resolve for pypi and git, whose files pip or git fetches. A branch gives the commit and not
+# its name, so they install what the user confirmed (D101).
 #
 # Returns:
 #   1 when the version cannot be found (logged).
 #
 # shellcheck disable=SC2178 # config_ref is a nameref
-__source_resolve_requirement() {
+__source_resolve_ref() {
     local module_id="$1"
     local -n config_ref="$2"
 
-    local -A pip_release=()
-    local _package="${config_ref[PIP_PACKAGE]%%$'\n'*}"
+    local -A ref_release=()
+    local _package="${config_ref[PIP_PACKAGE]:-}"
+    local _tag
 
     log_info "[$module_id] looking up the latest release"
 
-    if ! __source_find_ref "$module_id" "$2" pip_release; then
+    if ! __source_find_ref "$module_id" "$2" ref_release; then
         log_error "[$module_id] cannot find the latest version"
 
         return 1
     fi
 
-    SOURCE_RELEASE[$module_id.VERSION]="${pip_release[VERSION]}"
+    SOURCE_RELEASE[$module_id.VERSION]="${ref_release[VERSION]}"
+    _package="${_package%%$'\n'*}"
 
     if [[ "${config_ref[SOURCE]}" == "pypi" ]]; then
-        SOURCE_RELEASE[$module_id.REQUIREMENT]="$_package==${pip_release[VERSION]}"
+        SOURCE_RELEASE[$module_id.REQUIREMENT]="$_package==${ref_release[VERSION]}"
+    elif [[ "${config_ref[STRATEGY]}" == "venv" ]]; then
+        # pip takes the name of a tag.
+        _tag="${ref_release[REF]#refs/tags/}"
+        SOURCE_RELEASE[$module_id.REQUIREMENT]="$_package @ git+${config_ref[REPOSITORY_URL]}@$_tag"
     else
-        SOURCE_RELEASE[$module_id.REQUIREMENT]="$_package @ git+${config_ref[REPOSITORY_URL]}@${pip_release[REF]}"
+        SOURCE_RELEASE[$module_id.REF]="${ref_release[REF]}"
     fi
 }
 
